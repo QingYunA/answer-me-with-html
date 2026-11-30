@@ -311,6 +311,10 @@ export const hasDelta = (html) => html.includes('class="am-delta-bar"');
 // A steps block (src/steps-panel.js) needs its own styles and script: the bar, the boxes and the clicks.
 export const hasSteps = (html) => html.includes('class="am-steps"');
 
+// An <img> element, not the text "<img" inside an HTML comment or a quoted attribute value that raw HTML kept.
+const TAG_OR_COMMENT = /<!--[\s\S]*?-->|<([a-z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const hasImageTag = (html) => [...html.matchAll(TAG_OR_COMMENT)].some((m) => m[1]?.toLowerCase() === 'img');
+
 // A chart (src/components/chart.js) needs its own styles, as a formula needs the math ones.
 export const hasChart = (html) => html.includes('class="am-diagram am-chart"');
 
@@ -355,7 +359,7 @@ function shell({ meta, language, body, source, embedded, update, closeAfter, col
   const root = { lang: language.htmlLang, dir: language.dir, theme: meta.theme, mode: meta.mode, style: meta.style, scale };
   // The one inline script, as the browser reads it: the policy pins a hash of exactly this text.
   const interactiveTable = body.includes('<table data-am-table=');
-  const hasImages = /<img\b/i.test(body);
+  const hasImages = hasImageTag(body);
   const imageAttrs = hasImages ? ` data-am-image-open="${esc(ui.image.open)}" data-am-image-close="${esc(ui.image.close)}" data-am-image-sep="${esc(ui.colon)}"` : '';
   const script = `\n${RUNTIME_JS}${interactiveTable ? TABLE_JS : ''}${hasDelta(body) ? DELTA_JS : ''}${hasSteps(body) ? STEPS_JS : ''}${hasImages ? IMAGE_LIGHTBOX_JS : ''}${update ? UPDATE_JS : ''}${closeAfter ? CLOSE_AFTER_JS : ''}`;
   return `<!doctype html>

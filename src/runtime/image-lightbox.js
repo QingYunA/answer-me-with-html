@@ -1,7 +1,8 @@
 // Pages with an image only: src/render.js adds this script after the page script.
 // A Markdown image fits its panel; click it, or press Enter / Space, to inspect the full image.
 (() => {
-  const images = [...document.querySelectorAll('.am-md img, .am-intro img, .am-panel-body img[src]')];
+  // A linked image keeps its link; the viewer is for images that stand on their own.
+  const images = [...document.querySelectorAll('.am-md img, .am-intro img, .am-panel-body img[src]')].filter((image) => !image.closest('a[href]'));
   if (!images.length || !document.body) return;
   const toolbar = document.querySelector('.am-toolbar');
   const closeLabel = toolbar?.getAttribute('data-am-image-close') || 'Close image';

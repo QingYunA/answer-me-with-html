@@ -19,6 +19,7 @@ const IMAGE = fileURLToPath(new URL('../docs/images/text-vs-page.png', import.me
 let tmp;
 let file;
 let cardsFile;
+let linkedFile;
 let chrome;
 let cdp;
 let session;
@@ -58,6 +59,8 @@ Which landing?
   :::
 \`\`\`
 `).html);
+  linkedFile = join(tmp, 'linked.html');
+  writeFileSync(linkedFile, renderDoc(`---\nlang: en\n---\n## A Image\n[![Linked image](${IMAGE})](#panel-A)\n`).html);
   chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${join(tmp, 'profile')}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   cdp = await connect(await devtoolsUrl(chrome));
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -142,4 +145,16 @@ test('image lightbox: a preview image opens without picking the card', { skip: S
     };
   })()`);
   assert.deepEqual(result, { open: true, picked: false, replyHidden: true, closeFocused: true });
+});
+
+test('image lightbox: a linked image keeps its link', { skip: SKIP }, async () => {
+  await load(pathToFileURL(linkedFile).href);
+  const result = await evaluate(`(async () => {
+    const image = document.querySelector('a[href="#panel-A"] img');
+    const before = { viewer: Boolean(document.querySelector('.am-image-lightbox')), role: image.getAttribute('role') };
+    image.click();
+    await new Promise((r) => setTimeout(r, 50));
+    return { before, hash: location.hash, role: image.getAttribute('role') };
+  })()`);
+  assert.deepEqual(result, { before: { viewer: false, role: null }, hash: '#panel-A', role: null });
 });

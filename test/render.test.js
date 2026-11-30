@@ -107,6 +107,7 @@ test('render: embedded images are responsive and open an enlarged view', () => {
   const { html } = renderDoc('---\nlang: zh\n---\n## A 图片\n![示例](https://example.com/large.png)');
   assert.match(html, /\.am-md img, \.am-intro img, \.am-panel-body img \{/);
   assert.match(html, /cursor: zoom-in/);
+  assert.match(html, /\.am-image-lightbox img \{[^}]*max-height: calc\(100dvh - 2 \* clamp\(16px, 4vw, 48px\)\);/);
   assert.match(html, /am-image-lightbox/);
   assert.match(html, /data-am-image-open="点击查看大图"/);
 
@@ -115,6 +116,11 @@ test('render: embedded images are responsive and open an enlarged view', () => {
 
   const upper = renderDoc('---\nlang: en\n---\n## A\n```html\n<IMG src="data:image/png;base64,AAAA" alt="Upper">\n```').html;
   assert.match(upper, /am-image-lightbox/);
+
+  for (const raw of ['<!-- <img src="data:image/png;base64,AAAA"> -->', '<span title="<img src=x>">hover</span>']) {
+    const none = renderDoc(`---\nlang: en\n---\n## A\n\`\`\`html\n${raw}\n\`\`\``).html;
+    assert.doesNotMatch(none, /am-image-lightbox|data-am-image/, raw);
+  }
 });
 
 test('render: a status word may be followed by inline HTML; only a leading word is a status', () => {
