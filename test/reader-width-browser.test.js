@@ -10,7 +10,7 @@ import { renderDoc } from '../src/render.js';
 const chromePath = findChrome();
 const skip = process.env.AM_E2E !== '1' ? 'set AM_E2E=1' : !chromePath ? 'Chrome not found' : typeof WebSocket === 'undefined' ? 'Node 22 required' : false;
 
-test('reader width drag, Escape persistence and 900px header', { skip }, async () => {
+test('reader width drag, Escape persistence and 900px header', { skip }, async t => {
   const dir = mkdtempSync(join(process.cwd(), '.reader-width-test-'));
   let chrome, cdp;
   try {
@@ -114,7 +114,19 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async (
     }
   } finally {
     cdp?.close();
-    if (chrome && chrome.exitCode === null) await new Promise(resolve => { chrome.once('exit', resolve); chrome.kill(); });
-    rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 3000);
+        chrome.once('close', () => { clearTimeout(timeout); resolve(); });
+        chrome.kill();
+      });
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (error) {
+      // Chrome helpers can still write to the profile after the browser exits.
+      if (error.code !== 'ENOTEMPTY') throw error;
+      t.diagnostic(`Chrome profile still busy during cleanup: ${error.message}`);
+    }
   }
 });
