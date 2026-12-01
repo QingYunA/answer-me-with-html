@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderDoc, RenderError } from '../src/render.js';
 import { themeNames } from '../src/themes/registry.js';
-import { readPage } from '../src/page.js';
+import { readPage, unescapeHtml } from '../src/page.js';
 import { replacePanel } from '../src/patch.js';
 import { main } from '../src/cli.js';
 import { Readable, Writable } from 'node:stream';
@@ -24,6 +24,9 @@ const errorOf = (src) => {
   }
   return null;
 };
+// What the Copy button copies: the text of each .am-ln row (src/runtime/page.js).
+const copiedText = (html) => [...html.matchAll(/<span class="am-ln[ "][^>]*>((?:(?!<span class="am-ln[ "])[\s\S])*?)<\/span>(?=<span class="am-ln[ "]|<\/code>)/g)]
+  .map(([, inner]) => unescapeHtml(inner.replace(/<[^>]+>/g, ''))).join('\n');
 const SAMPLE = [
   '@@ -60,3 +60,3 @@',
   ' export function parseCodeArgs(args) {',
@@ -40,7 +43,7 @@ test('diff: red and green lines, old and new gutters from the @@ header, a thin 
   assert.match(html, /<span class="am-ln am-ln--hunk">@@ -60,3 \+60,3 @@<\/span>/);
   assert.match(html, /<span class="am-ln am-ln--ctx" data-o="60" data-n="60"> export function parseCodeArgs\(args\) \{<\/span>/);
   assert.match(html, /<span class="am-ln am-ln--del" data-o="61">-  const attrs = parseAttrs\(args\);<\/span>/);
-  assert.match(html, /<span class="am-ln am-ln--add" data-n="61">\+  const attrs = parseAttrs\(args, \{ diff: true \}\);<\/span>/);
+  assert.match(html, /<span class="am-ln am-ln--add" data-n="61"><span class="am-ln-text">\+  const attrs = parseAttrs\(args<ins>, \{ diff: true \}<\/ins>\);<\/span><\/span>/);
   assert.match(html, /<span class="am-ln am-ln--ctx" data-o="62" data-n="62">   const opts = \{\};<\/span>/);
   assert.deepEqual(stats.codeWarnings, []);
 });
@@ -106,8 +109,8 @@ test('diff: diff --git, index, ---, +++ and "No newline" lines are kept out of t
 
 test('diff: a removed line that starts with -- inside a hunk is a line, not a file header', () => {
   const { html } = render(draft('```diff', '@@ -1,2 +1,2 @@\n--- old comment\n+++ new comment\n a'));
-  assert.match(html, /<span class="am-ln am-ln--del" data-o="1">--- old comment<\/span>/);
-  assert.match(html, /<span class="am-ln am-ln--add" data-n="1">\+\+\+ new comment<\/span>/);
+  assert.match(html, /<span class="am-ln am-ln--del" data-o="1"><span class="am-ln-text">-<del>-- old<\/del> comment<\/span><\/span>/);
+  assert.match(html, /<span class="am-ln am-ln--add" data-n="1"><span class="am-ln-text">\+<ins>\+\+ new<\/ins> comment<\/span><\/span>/);
 });
 
 test('diff: a blank line is a context line, and blank lines around the diff are dropped', () => {
@@ -118,8 +121,7 @@ test('diff: a blank line is a context line, and blank lines around the diff are 
 
 test('diff: the lines keep the diff as written, so Copy gives the diff back', () => {
   const { html } = render(draft('```diff', ['--- a/x.js', '+++ b/x.js', SAMPLE].join('\n')));
-  const lines = [...html.matchAll(/<span class="am-ln[^"]*"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.equal(lines.join('\n'), ['--- a/x.js', '+++ b/x.js', SAMPLE].join('\n'));
+  assert.equal(copiedText(html), ['--- a/x.js', '+++ b/x.js', SAMPLE].join('\n'));
 });
 
 test('diff: errors are line errors with a diff example', () => {
@@ -209,4 +211,58 @@ test('cli patch: a page with a diff block keeps it when another panel is patched
   const html = readFileSync(join(dir, 'out', 'diff.html'), 'utf8');
   assert.match(html, /<span class="am-ln am-ln--add" data-n="61">/);
   assert.match(html, /New text\./);
+});
+
+// Prose diffs: one paragraph or bullet per line, where a pair of - / + lines differs in a few words.
+const PROSE = [
+  '@@ -1,3 +1,3 @@',
+  ' ## Status',
+  '-- Release 2.1 notes: Fast search, Undo on save, drop old theme',
+  '+- Release 2.1 notes: fast search results, UNDO in SETTINGS, drop the old and Dark themes',
+  ' Scope: web app.',
+].join('\n');
+
+test('diff words: in a - / + pair, only the changed words are marked; the space between two changed words joins them', () => {
+  const { html } = render(draft('```diff', PROSE));
+  assert.match(html, /<span class="am-ln am-ln--del" data-o="2"><span class="am-ln-text">-- Release 2.1 notes: <del>Fast<\/del> search, <del>Undo on save<\/del>, drop old <del>theme<\/del><\/span><\/span>/);
+  assert.match(html, /<span class="am-ln am-ln--add" data-n="2"><span class="am-ln-text">\+- Release 2.1 notes: <ins>fast<\/ins> search<ins> results<\/ins>, <ins>UNDO in SETTINGS<\/ins>, drop <ins>the <\/ins>old <ins>and Dark themes<\/ins><\/span><\/span>/);
+  assert.match(html, /<span class="am-ln am-ln--ctx" data-o="1" data-n="1"> ## Status<\/span>/);
+  assert.equal(copiedText(html), PROSE);
+});
+
+test('diff words: a pair that shares few words, and a - or + line without a partner, stay whole lines', () => {
+  const { html } = render(draft('```diff', '-The old plan ships in May.\n-Second removed line.\n+Nothing like it at all here.'));
+  assert.ok(!/<(?:del|ins)>/.test(html), html);
+  assert.match(html, /<span class="am-ln am-ln--del">-Second removed line.<\/span>/);
+});
+
+test('diff words: the first - line pairs with the first + line of a run, the second with the second', () => {
+  const { html } = render(draft('```diff', '-alpha beta gamma\n-one two three\n+alpha beta delta\n+one two four\n+extra line'));
+  assert.match(html, /-alpha beta <del>gamma<\/del>/);
+  assert.match(html, /\+alpha beta <ins>delta<\/ins>/);
+  assert.match(html, /-one two <del>three<\/del>/);
+  assert.match(html, /\+one two <ins>four<\/ins>/);
+  assert.match(html, /<span class="am-ln am-ln--add">\+extra line<\/span>/);
+});
+
+test('diff words: a - line pairs with a later + line when the + line at its place is new text', () => {
+  const body = '-- Search shows the result count\n+- A new bullet about something else entirely\n+- Search shows the total result count';
+  const { html } = render(draft('```diff', body));
+  assert.match(html, /<span class="am-ln am-ln--add">\+- A new bullet about something else entirely<\/span>/);
+  assert.match(html, /\+- Search shows the <ins>total <\/ins>result count/);
+  assert.equal(copiedText(html), body);
+});
+
+test('diff words: Han and kana text compares one character at a time, and marked text is escaped', () => {
+  const { html } = render(draft('```diff', '-規則移到 v2 的頁面 <a>\n+規則改到 v2 的頁面 <b>\n context\n-ボタンを押す\n+ボタンを離す'));
+  assert.match(html, /-規則<del>移<\/del>到 v2 的頁面 &lt;<del>a<\/del>&gt;/);
+  assert.match(html, /\+規則<ins>改<\/ins>到 v2 的頁面 &lt;<ins>b<\/ins>&gt;/);
+  assert.match(html, /-ボタンを<del>押<\/del>す/);
+  assert.match(html, /\+ボタンを<ins>離<\/ins>す/);
+});
+
+test('diff words: a space joins two changes only on the side where both are changed', () => {
+  const { html } = render(draft('```diff', '-  return { get, delete: remove };\n+  return { get, delete: remove, size };'));
+  assert.match(html, /<span class="am-ln am-ln--del">-  return \{ get, delete: remove \};<\/span>/);
+  assert.match(html, /\+  return \{ get, delete: remove<ins>, size <\/ins>\};/);
 });

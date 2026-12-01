@@ -22,3 +22,14 @@
 .am-code--diff .am-ln--hunk { display: block; min-height: 0; padding: 1px 14px; font-size: var(--am-fs-fine); color: var(--ink-3); background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }
 .am-code--dnum .am-ln--hunk::before, .am-code--dnum .am-ln--hunk::after { content: none; }
 .am-code--diff .am-ln--meta { display: none; }
+/* Long lines wrap, so a change at the end of a long prose line is on screen. A row with word marks keeps its text in .am-ln-text. */
+.am-code--diff code { min-width: 0; }
+.am-code--diff .am-ln { white-space: pre-wrap; overflow-wrap: anywhere; }
+.am-ln-text { flex: 1 1 auto; min-width: 0; }
+/* Word marks: the words that changed inside a - / + pair. */
+.am-code--diff del, .am-code--diff ins { color: var(--ink); border-radius: 2px; }
+.am-code--diff del {
+  background: color-mix(in srgb, var(--diff-del) 34%, var(--fill));
+  text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--diff-del) 80%, var(--ink));
+}
+.am-code--diff ins { background: color-mix(in srgb, var(--diff-add) 34%, var(--fill)); text-decoration: none; }
