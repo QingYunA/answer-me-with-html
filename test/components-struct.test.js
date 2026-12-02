@@ -134,6 +134,8 @@ test('limits: 0 / 0 and max 0 render, and the scale step is greater than 0', { t
     assert.ok(at.every((p) => p <= 100), `${draft}: ${at}`);
     assert.ok((html.match(/<span style=/g) ?? []).length <= 12, `${draft}: few ticks`);
   }
+  // A peak just past a nice number rounds up, not down.
+  assert.equal(niceScale(1000000001, 1).max, 1500000000);
 });
 
 test('limits: a non-number or a missing column is an error', () => {

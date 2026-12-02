@@ -11,7 +11,8 @@ export function niceScale(peak, headroom = 1.4) {
   const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
-  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target * (1 - 1e-9)) ?? 10 * pow;
+  // The tolerance absorbs float noise in m * pow; the scale still never ends below the peak.
+  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target * (1 - 1e-9) && round(m) >= peak) ?? 10 * pow;
   const max = integral ? Math.ceil(nice) : nice;
   const stepPow = 10 ** Math.floor(Math.log10(max));
   const step = [...NICE_STEP.map((s) => (s * stepPow) / 10), ...NICE_STEP.map((s) => s * stepPow)]
