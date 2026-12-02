@@ -5761,7 +5761,7 @@ function niceScale(peak, headroom = 1.4) {
   const step = [...NICE_STEP.map((s) => s * stepPow / 10), ...NICE_STEP.map((s) => s * stepPow)].find((s) => max / s <= 7 && Number.isInteger(round(max / s)) && (integral ? s >= 1 : true)) ?? max;
   return { max: round(max), step: round(step) };
 }
-var round = (n) => Math.round(n * 1e3) / 1e3;
+var round = (n) => Number(n.toPrecision(12));
 var pct = (v2, max) => `${Math.round(v2 / max * 1e4) / 100}%`;
 var NUM = /^(?:max\s+)?(-?\d+(?:\.\d+)?)$/i;
 var limits_default = {

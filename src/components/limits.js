@@ -19,7 +19,8 @@ export function niceScale(peak, headroom = 1.4) {
   return { max: round(max), step: round(step) };
 }
 
-const round = (n) => Math.round(n * 1000) / 1000;
+// Drops floating-point noise (0.1 + 0.2) but keeps small limits such as 0.0004, which three decimals would round to 0.
+const round = (n) => Number(n.toPrecision(12));
 const pct = (v, max) => `${Math.round((v / max) * 10000) / 100}%`;
 const NUM = /^(?:max\s+)?(-?\d+(?:\.\d+)?)$/i;
 

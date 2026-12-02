@@ -125,6 +125,8 @@ test('limits: 0 / 0 and max 0 render, and the scale step is greater than 0', { t
   assert.match(render('limits', 'x | 0 / 0'), /am-lim/);
   assert.match(render('limits', 'y | max 0'), /am-lim-val">max 0/);
   assert.doesNotMatch(render('limits', 'x | 0 / 0'), /NaN|Infinity/);
+  // A small decimal limit keeps a positive scale with or without headroom.
+  for (const draft of ['x | 0.0004 / 0.0004', 'x | 0.0005 / 0.0004']) assert.doesNotMatch(render('limits', draft), /NaN|Infinity/, draft);
 });
 
 test('limits: a non-number or a missing column is an error', () => {
