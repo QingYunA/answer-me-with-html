@@ -81,15 +81,30 @@ test('niceScale: the axis maximum is rounded up with headroom, at most 7 ticks',
 
 test('limits: value / limit → fill width, limit mark, unit', () => {
   const html = render('limits', '程序性句子 | 13 / 20 | words');
-  assert.match(html, /am-lim-fill" style="width: 43.33%"/);
-  assert.match(html, /am-lim-mark" style="left: 66.67%"/);
+  assert.match(html, /am-lim-fill" style="width: 65%"/);
+  assert.match(html, /am-lim-mark" style="left: 100%"/);
   assert.match(html, /am-lim-val">13 \/ max 20 words/);
 });
 
 test('limits: a limit alone fills to the limit; the max prefix is supported', () => {
   const html = render('limits', '名词簇 | max 3 | words');
-  assert.match(html, /am-lim-fill" style="width: 60%"/);
+  assert.match(html, /am-lim-fill" style="width: 100%"/);
   assert.match(html, /am-lim-val">max 3 words/);
+});
+
+test('limits: with no row over its limit, the scale ends at the limit, so scores out of a maximum use the whole track (#471)', () => {
+  const html = render('limits', 'full | 1 / max 1\nhalf | 0.5 / max 1\nzero | 0 / max 1');
+  assert.deepEqual([...html.matchAll(/am-lim-fill" style="width: ([\d.]+)%"/g)].map((m) => Number(m[1])), [100, 50, 0]);
+  assert.equal([...html.matchAll(/am-lim-mark" style="left: 100%"/g)].length, 3);
+  assert.doesNotMatch(html, />2<\/span>/, 'no tick past the limit');
+  // A limit that is not a nice number ends at the next nice one.
+  assert.match(render('limits', 'x | 6 / 13'), /<span style="left: 100%">15<\/span>/);
+});
+
+test('limits: when a row is over its limit, every row keeps headroom so the over part shows', () => {
+  const html = render('limits', 'a | 13 / 20\nb | 4 / 3 | | over');
+  assert.match(html, /am-lim-fill" style="width: 43.33%"/);
+  assert.match(html, /am-lim-mark" style="left: 66.67%"/);
 });
 
 test('limits: over the limit is marked red; the fourth column is a note', () => {
@@ -101,7 +116,7 @@ test('limits: over the limit is marked red; the fourth column is a note', () => 
 test('limits: the scale includes 0 and the limit', () => {
   const html = render('limits', 'x | 20');
   assert.match(html, /<span style="left: 0%">0<\/span>/);
-  assert.match(html, /<span style="left: 100%">30<\/span>/);
+  assert.match(html, /<span style="left: 100%">20<\/span>/);
 });
 
 test('limits: 0 / 0 and max 0 render, and the scale step is greater than 0', { timeout: 2000 }, () => {

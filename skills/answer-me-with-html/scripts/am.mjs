@@ -5750,9 +5750,9 @@ function liHtml(n, ui, link, siblings, i) {
 // src/components/limits.js
 var NICE_MAX = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 var NICE_STEP = [1, 2, 2.5, 5, 10];
-function niceScale(peak) {
+function niceScale(peak, headroom = 1.4) {
   if (!Number.isFinite(peak) || peak <= 0) return { max: 1, step: 1 };
-  const target = peak * 1.4;
+  const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
   const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target - 1e-9) ?? 10 * pow;
@@ -5777,7 +5777,8 @@ label | limit | unit         \u2190 limit only: the bar fills to the limit
     const rows = contentLines(text2).map(({ text: t, line }) => parseRow(t, line));
     if (!rows.length) throw new ComponentError("limits needs at least one line", 1);
     const words3 = { ...EN_WORDS, ...ui?.limits };
-    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3)).join("")}</div>`;
+    const headroom = rows.some(isOver) ? 1.4 : 1;
+    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3, headroom)).join("")}</div>`;
   }
 };
 function parseRow(t, line) {
@@ -5792,10 +5793,11 @@ function parseRow(t, line) {
 }
 var EN_WORDS = { value: "{value} / max {limit}", limit: "max {limit}" };
 var fill2 = (template, value, limit) => template.replace("{value}", value).replace("{limit}", limit);
-function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS) {
-  const { max, step } = niceScale(Math.max(limit, value ?? 0));
+var isOver = ({ value, limit }) => value !== null && value > limit;
+function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS, headroom = 1.4) {
+  const { max, step } = niceScale(Math.max(limit, value ?? 0), headroom);
   const shown2 = value ?? limit;
-  const over2 = value !== null && value > limit;
+  const over2 = isOver({ value, limit });
   const valText = `${value !== null ? fill2(words3.value, value, limit) : fill2(words3.limit, value, limit)}${unit ? ` ${unit}` : ""}`;
   const ticks = [];
   if (step > 0 && max > 0) {

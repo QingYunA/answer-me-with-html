@@ -5,9 +5,10 @@ import { ComponentError, contentLines, fields } from './error.js';
 const NICE_MAX = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const NICE_STEP = [1, 2, 2.5, 5, 10];
 
-export function niceScale(peak) {
+// headroom: how far past the peak the scale must reach before rounding up.
+export function niceScale(peak, headroom = 1.4) {
   if (!Number.isFinite(peak) || peak <= 0) return { max: 1, step: 1 };
-  const target = peak * 1.4;
+  const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
   const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target - 1e-9) ?? 10 * pow;
@@ -35,7 +36,10 @@ label | limit | unit         ← limit only: the bar fills to the limit
     const rows = contentLines(text).map(({ text: t, line }) => parseRow(t, line));
     if (!rows.length) throw new ComponentError('limits needs at least one line', 1);
     const words = { ...EN_WORDS, ...ui?.limits };
-    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === 'rtl' ? 'right' : 'left', words)).join('')}</div>`;
+    // Headroom only gives an over-limit value room to show. With no row over its limit (scores out of a maximum), each scale ends at its
+    // limit, rounded up to a nice number, so the fills use the whole track (#471).
+    const headroom = rows.some(isOver) ? 1.4 : 1;
+    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === 'rtl' ? 'right' : 'left', words, headroom)).join('')}</div>`;
   },
 };
 
@@ -56,10 +60,12 @@ const EN_WORDS = { value: '{value} / max {limit}', limit: 'max {limit}' };
 const fill = (template, value, limit) => template.replace('{value}', value).replace('{limit}', limit);
 
 // side: where the scale starts, the left, or the right on a right-to-left page.
-function rowHtml({ label, value, limit, unit, note }, side = 'left', words = EN_WORDS) {
-  const { max, step } = niceScale(Math.max(limit, value ?? 0));
+const isOver = ({ value, limit }) => value !== null && value > limit;
+
+function rowHtml({ label, value, limit, unit, note }, side = 'left', words = EN_WORDS, headroom = 1.4) {
+  const { max, step } = niceScale(Math.max(limit, value ?? 0), headroom);
   const shown = value ?? limit;
-  const over = value !== null && value > limit;
+  const over = isOver({ value, limit });
   const valText = `${value !== null ? fill(words.value, value, limit) : fill(words.limit, value, limit)}${unit ? ` ${unit}` : ''}`;
   const ticks = [];
   if (step > 0 && max > 0) {
