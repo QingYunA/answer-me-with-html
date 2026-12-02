@@ -97,11 +97,11 @@ const MAX_LINE_TOKEN_PAIRS = 250_000;
 const MAX_BLOCK_TOKEN_PAIRS = 50_000_000;
 
 // In a run of - lines followed by a run of + lines, each - line pairs with the first + line not taken yet that differs from it
-// in a few words (see src/word-diff.js). A new bullet written above an edited one then does not hide the edit. A meta row such
-// as "\ No newline at end of file" does not end a run.
+// in a few words (see src/word-diff.js). A new bullet written above an edited one then does not hide the edit. A "\ No newline
+// at end of file" row does not end a run. A file header (diff --git, ---, +++) does, so lines of two files never pair.
 // Returns Map: row → the word segments of that row, for both rows of each pair.
 function wordPairs(rows) {
-  const lines = rows.filter((r) => r.kind !== 'meta');
+  const lines = rows.filter((r) => !(r.kind === 'meta' && r.text.startsWith('\\')));
   const tokens = new Map(lines.filter((r) => r.kind === 'del' || r.kind === 'add').map((r) => [r, tokensOf(r.text.slice(1))]));
   const segmentsByRow = new Map();
   let tokenPairsLeft = MAX_BLOCK_TOKEN_PAIRS;

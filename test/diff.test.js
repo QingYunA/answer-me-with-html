@@ -273,6 +273,19 @@ test('diff words: a "No newline at end of file" row between the - line and the +
   assert.match(html, /\+the quick <ins>red<\/ins> fox/);
 });
 
+test('diff words: a file header between the - line and the + line ends the run, so lines of two files do not pair', () => {
+  const { html } = render(draft('```diff', '-the quick brown fox\ndiff --git a/new.txt b/new.txt\n--- a/new.txt\n+++ b/new.txt\n+the quick red fox'));
+  assert.ok(!/<(?:del|ins)>/.test(html));
+});
+
+test('diff words: a subdivision flag (a black flag and tag characters) is marked whole', () => {
+  const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+  const scotland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+  const { html } = render(draft('```diff', `-Flags in the release notes for the team: ${england}\n+Flags in the release notes for the team: ${scotland}`));
+  assert.ok(html.includes(`-Flags in the release notes for the team: <del>${england}</del>`));
+  assert.ok(html.includes(`+Flags in the release notes for the team: <ins>${scotland}</ins>`));
+});
+
 test('diff words: an emoji with a skin tone, a joined emoji and a flag are marked whole', () => {
   const { html } = render(draft('```diff', '-Reactions on the release notes: 👍🏻 and 👨‍👩‍👧 from 🇹🇼\n+Reactions on the release notes: 👍🏽 and 👨‍👩‍👦 from 🇹🇭'));
   assert.match(html, /-Reactions on the release notes: <del>👍🏻<\/del> and <del>👨‍👩‍👧<\/del> from <del>🇹🇼<\/del>/);

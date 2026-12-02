@@ -10896,7 +10896,7 @@ import { basename as basename2, extname, isAbsolute, relative, resolve, sep } fr
 
 // src/word-diff.js
 var CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}";
-var JOINED = "(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}]|\\u200D\\S)*";
+var JOINED = "(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}\\u{E0020}-\\u{E007F}]|\\u200D\\S)*";
 var TOKEN2 = new RegExp(`[\\u{1F1E6}-\\u{1F1FF}]{2}|[${CJK}]${JOINED}|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]${JOINED}`, "gu");
 var MIN_SHARED = 0.5;
 var tokensOf = (text2) => text2.match(TOKEN2) ?? [];
@@ -11036,7 +11036,7 @@ function runOf(rows, from, kind2) {
 var MAX_LINE_TOKEN_PAIRS = 25e4;
 var MAX_BLOCK_TOKEN_PAIRS = 5e7;
 function wordPairs(rows) {
-  const lines = rows.filter((r) => r.kind !== "meta");
+  const lines = rows.filter((r) => !(r.kind === "meta" && r.text.startsWith("\\")));
   const tokens = new Map(lines.filter((r) => r.kind === "del" || r.kind === "add").map((r) => [r, tokensOf(r.text.slice(1))]));
   const segmentsByRow = /* @__PURE__ */ new Map();
   let tokenPairsLeft = MAX_BLOCK_TOKEN_PAIRS;
@@ -14877,7 +14877,7 @@ Diff blocks: show a change
 - @@ -60,3 +60,3 @@ starts a hunk: the CLI shows it as a thin row and numbers the lines from it, with two gutters, old and new. Without @@, start=N numbers from N; with neither, the block has no numbers.
 - file= names the file in the header, and the language label comes from its extension. A +++ b/path line names it when file= is missing; title= wins over both.
 - The header shows a stat after the title: +1 \u22121. Copy copies the diff as written.
-- When a - line and a + line differ in a few words, the changed words are marked: removed words struck through, added words highlighted. Each - line pairs with the first unpaired + line of the run after it that shares at least half of its text. Long lines wrap.
+- When a - line and a + line differ in a few words, the changed words are marked: removed words struck through, added words highlighted. Each - line pairs with the first unpaired + line of the run after it that shares at least half of its text. A pair of very long lines, or a pair in a block with many long lines, is not compared and stays whole. Long lines wrap.
 - hl= uses new-side numbers and needs numbers (@@ or start=).
 - diff --git, index, ---, +++ and "\\ No newline at end of file" lines are accepted and not drawn.
 - Cut lines (a line with only ... or \u2026) are an error: the gutter cannot know how many lines were skipped. Split the diff into two hunks, each with its own @@ header.

@@ -2,10 +2,10 @@
 // few words changed in a long line. src/diff.js pairs the lines, limits the work and draws the marks.
 
 // A word, a run of spaces, or one other character. Han and kana text has no spaces, so each of those characters is a word.
-// Combining marks, emoji skin tones and emoji joined by U+200D stay with the character before them, and a flag is one token,
-// so a mark never cuts one drawn character in two.
+// Combining marks, emoji skin tones, the tag characters of a subdivision flag (England, Scotland, Wales) and emoji joined by
+// U+200D stay with the character before them, and a flag is one token, so a mark never cuts one drawn character in two.
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
-const JOINED = '(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}]|\\u200D\\S)*';
+const JOINED = '(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}\\u{E0020}-\\u{E007F}]|\\u200D\\S)*';
 const TOKEN = new RegExp(`[\\u{1F1E6}-\\u{1F1FF}]{2}|[${CJK}]${JOINED}|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]${JOINED}`, 'gu');
 // Two lines that share less than this part of their text (spaces not counted) are a rewrite, not an edit, and stay whole.
 const MIN_SHARED = 0.5;
