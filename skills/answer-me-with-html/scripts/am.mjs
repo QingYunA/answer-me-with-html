@@ -5750,18 +5750,18 @@ function liHtml(n, ui, link, siblings, i) {
 // src/components/limits.js
 var NICE_MAX = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 var NICE_STEP = [1, 2, 2.5, 5, 10];
-function niceScale(peak) {
+function niceScale(peak, headroom = 1.4) {
   if (!Number.isFinite(peak) || peak <= 0) return { max: 1, step: 1 };
-  const target = peak * 1.4;
+  const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
-  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target - 1e-9) ?? 10 * pow;
+  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target * (1 - 1e-9) && round(m) >= peak) ?? 10 * pow;
   const max = integral ? Math.ceil(nice) : nice;
   const stepPow = 10 ** Math.floor(Math.log10(max));
   const step = [...NICE_STEP.map((s) => s * stepPow / 10), ...NICE_STEP.map((s) => s * stepPow)].find((s) => max / s <= 7 && Number.isInteger(round(max / s)) && (integral ? s >= 1 : true)) ?? max;
   return { max: round(max), step: round(step) };
 }
-var round = (n) => Math.round(n * 1e3) / 1e3;
+var round = (n) => Number(n.toPrecision(12));
 var pct = (v2, max) => `${Math.round(v2 / max * 1e4) / 100}%`;
 var NUM = /^(?:max\s+)?(-?\d+(?:\.\d+)?)$/i;
 var limits_default = {
@@ -5777,7 +5777,8 @@ label | limit | unit         \u2190 limit only: the bar fills to the limit
     const rows = contentLines(text2).map(({ text: t, line }) => parseRow(t, line));
     if (!rows.length) throw new ComponentError("limits needs at least one line", 1);
     const words3 = { ...EN_WORDS, ...ui?.limits };
-    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3)).join("")}</div>`;
+    const headroom = rows.some(isOver) ? 1.4 : 1;
+    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3, headroom)).join("")}</div>`;
   }
 };
 function parseRow(t, line) {
@@ -5792,14 +5793,19 @@ function parseRow(t, line) {
 }
 var EN_WORDS = { value: "{value} / max {limit}", limit: "max {limit}" };
 var fill2 = (template, value, limit) => template.replace("{value}", value).replace("{limit}", limit);
-function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS) {
-  const { max, step } = niceScale(Math.max(limit, value ?? 0));
+var isOver = ({ value, limit }) => value !== null && value > limit;
+function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS, headroom = 1.4) {
+  const { max, step } = niceScale(Math.max(limit, value ?? 0), headroom);
   const shown2 = value ?? limit;
-  const over2 = value !== null && value > limit;
+  const over2 = isOver({ value, limit });
   const valText = `${value !== null ? fill2(words3.value, value, limit) : fill2(words3.limit, value, limit)}${unit ? ` ${unit}` : ""}`;
   const ticks = [];
   if (step > 0 && max > 0) {
-    for (let v2 = 0; v2 <= max + 1e-9; v2 += step) ticks.push(`<span style="${side}: ${pct(round(v2), max)}">${round(v2)}</span>`);
+    const count2 = Math.min(Math.round(max / step), 10);
+    for (let i = 0; i <= count2; i++) {
+      const v2 = round(i * step);
+      ticks.push(`<span style="${side}: ${pct(v2, max)}">${v2}</span>`);
+    }
   }
   return `<div class="am-lim${over2 ? " is-over" : ""}">
 <div class="am-lim-head"><span>${esc(label)}${note2 ? `<span class="am-lim-note">${esc(note2)}</span>` : ""}</span><span class="am-lim-val">${esc(valText)}</span></div>
