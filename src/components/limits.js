@@ -11,7 +11,7 @@ export function niceScale(peak, headroom = 1.4) {
   const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
-  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target - 1e-9) ?? 10 * pow;
+  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target * (1 - 1e-9)) ?? 10 * pow;
   const max = integral ? Math.ceil(nice) : nice;
   const stepPow = 10 ** Math.floor(Math.log10(max));
   const step = [...NICE_STEP.map((s) => (s * stepPow) / 10), ...NICE_STEP.map((s) => s * stepPow)]
@@ -70,7 +70,12 @@ function rowHtml({ label, value, limit, unit, note }, side = 'left', words = EN_
   const valText = `${value !== null ? fill(words.value, value, limit) : fill(words.limit, value, limit)}${unit ? ` ${unit}` : ''}`;
   const ticks = [];
   if (step > 0 && max > 0) {
-    for (let v = 0; v <= max + 1e-9; v += step) ticks.push(`<span style="${side}: ${pct(round(v), max)}">${round(v)}</span>`);
+    // By index, not by adding steps: a step near 1e-19 must not loop billions of times. niceScale gives at most 7 steps.
+    const count = Math.min(Math.round(max / step), 10);
+    for (let i = 0; i <= count; i++) {
+      const v = round(i * step);
+      ticks.push(`<span style="${side}: ${pct(v, max)}">${v}</span>`);
+    }
   }
   return `<div class="am-lim${over ? ' is-over' : ''}">
 <div class="am-lim-head"><span>${esc(label)}${note ? `<span class="am-lim-note">${esc(note)}</span>` : ''}</span><span class="am-lim-val">${esc(valText)}</span></div>

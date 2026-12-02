@@ -127,6 +127,13 @@ test('limits: 0 / 0 and max 0 render, and the scale step is greater than 0', { t
   assert.doesNotMatch(render('limits', 'x | 0 / 0'), /NaN|Infinity/);
   // A small decimal limit keeps a positive scale with or without headroom.
   for (const draft of ['x | 0.0004 / 0.0004', 'x | 0.0005 / 0.0004']) assert.doesNotMatch(render('limits', draft), /NaN|Infinity/, draft);
+  // Tiny limits: the scale never ends below the limit, and the ticks stay few.
+  for (const draft of ['x | 0.0000000005 / 0.0000000005', 'x | 0.000000000000000001', 'x | 0.000000000000000002 / 0.000000000000000001']) {
+    const html = render('limits', draft);
+    const at = [...html.matchAll(/(?:width|left|right): ([\d.]+)%/g)].map((m) => Number(m[1]));
+    assert.ok(at.every((p) => p <= 100), `${draft}: ${at}`);
+    assert.ok((html.match(/<span style=/g) ?? []).length <= 12, `${draft}: few ticks`);
+  }
 });
 
 test('limits: a non-number or a missing column is an error', () => {
