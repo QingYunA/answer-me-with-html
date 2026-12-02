@@ -2,7 +2,7 @@
 // parseDiff reads the text into rows, diffRowsHtml draws them. Rows keep the text as written, so Copy gives the diff back.
 
 import { esc } from './svg/text.js';
-import { wordDiff } from './word-diff.js';
+import { tokensOf, wordDiff } from './word-diff.js';
 
 // line: the line in the block, from 1. src/code.js turns it into a CodeError with DIFF_EXAMPLE.
 export class DiffError extends Error {
@@ -90,18 +90,31 @@ function runOf(rows, from, kind) {
   return rows.slice(from, end === -1 ? rows.length : end);
 }
 
+// Above this many token pairs, two lines are not compared and stay whole. A 400-character line has about 150 tokens.
+const MAX_LINE_TOKEN_PAIRS = 250_000;
+// All the comparisons in one block together cover at most this many token pairs, so a block of long, unrelated lines still
+// renders in a fraction of a second. A pair that does not fit in what is left stays whole.
+const MAX_BLOCK_TOKEN_PAIRS = 50_000_000;
+
 // In a run of - lines followed by a run of + lines, each - line pairs with the first + line not taken yet that differs from it
-// in a few words (see src/word-diff.js). A new bullet written above an edited one then does not hide the edit.
+// in a few words (see src/word-diff.js). A new bullet written above an edited one then does not hide the edit. A meta row such
+// as "\ No newline at end of file" does not end a run.
 // Returns Map: row → the word segments of that row, for both rows of each pair.
 function wordPairs(rows) {
+  const lines = rows.filter((r) => r.kind !== 'meta');
+  const tokens = new Map(lines.filter((r) => r.kind === 'del' || r.kind === 'add').map((r) => [r, tokensOf(r.text.slice(1))]));
   const segmentsByRow = new Map();
-  rows.forEach((row, i) => {
-    if (row.kind !== 'del' || rows[i - 1]?.kind === 'del') return;
-    const dels = runOf(rows, i, 'del');
-    const adds = runOf(rows, i + dels.length, 'add');
+  let tokenPairsLeft = MAX_BLOCK_TOKEN_PAIRS;
+  lines.forEach((row, i) => {
+    if (row.kind !== 'del' || lines[i - 1]?.kind === 'del') return;
+    const dels = runOf(lines, i, 'del');
+    const adds = runOf(lines, i + dels.length, 'add');
     for (const del of dels) {
       for (const add of adds) {
-        const words = segmentsByRow.has(add) ? null : wordDiff(del.text.slice(1), add.text.slice(1));
+        const tokenPairs = tokens.get(del).length * tokens.get(add).length;
+        if (segmentsByRow.has(add) || tokenPairs > MAX_LINE_TOKEN_PAIRS || tokenPairs > tokenPairsLeft) continue;
+        tokenPairsLeft -= tokenPairs;
+        const words = wordDiff(tokens.get(del), tokens.get(add));
         if (!words) continue;
         segmentsByRow.set(del, words.del).set(add, words.ins);
         break;

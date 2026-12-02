@@ -266,3 +266,34 @@ test('diff words: a space joins two changes only on the side where both are chan
   assert.match(html, /<span class="am-ln am-ln--del">-  return \{ get, delete: remove \};<\/span>/);
   assert.match(html, /\+  return \{ get, delete: remove<ins>, size <\/ins>\};/);
 });
+
+test('diff words: a "No newline at end of file" row between the - line and the + line does not stop the pair', () => {
+  const { html } = render(draft('```diff', '-the quick brown fox\n\\ No newline at end of file\n+the quick red fox\n\\ No newline at end of file'));
+  assert.match(html, /-the quick <del>brown<\/del> fox/);
+  assert.match(html, /\+the quick <ins>red<\/ins> fox/);
+});
+
+test('diff words: an emoji with a skin tone, a joined emoji and a flag are marked whole', () => {
+  const { html } = render(draft('```diff', '-Reactions on the release notes: 👍🏻 and 👨‍👩‍👧 from 🇹🇼\n+Reactions on the release notes: 👍🏽 and 👨‍👩‍👦 from 🇹🇭'));
+  assert.match(html, /-Reactions on the release notes: <del>👍🏻<\/del> and <del>👨‍👩‍👧<\/del> from <del>🇹🇼<\/del>/);
+  assert.match(html, /\+Reactions on the release notes: <ins>👍🏽<\/ins> and <ins>👨‍👩‍👦<\/ins> from <ins>🇹🇭<\/ins>/);
+});
+
+test('diff words: two lines too long to compare stay whole', () => {
+  const long = 'word '.repeat(260);
+  const { html } = render(draft('```diff', `-${long}old\n+${long}new`));
+  assert.ok(!/<(?:del|ins)>/.test(html));
+});
+
+test('diff words: a block of long unrelated lines stops comparing at its budget, and a short pair still gets marks', () => {
+  const body = [
+    ...Array.from({ length: 99 }, () => `-${'甲'.repeat(499)}`),
+    '-alpha beta gamma',
+    ...Array.from({ length: 99 }, () => `+${'乙'.repeat(499)}`),
+    '+alpha beta delta',
+  ].join('\n');
+  const started = performance.now();
+  const { html } = render(draft('```diff', body));
+  assert.ok(performance.now() - started < 3000, 'without a block budget this block takes several seconds');
+  assert.match(html, /-alpha beta <del>gamma<\/del>/);
+});

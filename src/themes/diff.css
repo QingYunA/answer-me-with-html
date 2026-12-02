@@ -33,3 +33,5 @@
   text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--diff-del) 80%, var(--ink));
 }
 .am-code--diff ins { background: color-mix(in srgb, var(--diff-add) 34%, var(--fill)); text-decoration: none; }
+/* Forced colors (high contrast) drop backgrounds, so added words get an underline there. */
+@media (forced-colors: active) { .am-code--diff ins { text-decoration: underline; } }

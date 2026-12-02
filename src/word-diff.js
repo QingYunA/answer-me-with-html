@@ -1,13 +1,16 @@
 // Word marks inside a diff block: a - line and the + line it pairs with are compared word by word, so the reader sees which
-// few words changed in a long line. src/diff.js pairs the lines and draws the marks.
+// few words changed in a long line. src/diff.js pairs the lines, limits the work and draws the marks.
 
 // A word, a run of spaces, or one other character. Han and kana text has no spaces, so each of those characters is a word.
+// Combining marks, emoji skin tones and emoji joined by U+200D stay with the character before them, and a flag is one token,
+// so a mark never cuts one drawn character in two.
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
-const TOKEN = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]`, 'gu');
-// Above this many token pairs the lines are not compared and stay whole. A 400-character line has about 150 tokens.
-const MAX_TOKEN_PAIRS = 250_000;
+const JOINED = '(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}]|\\u200D\\S)*';
+const TOKEN = new RegExp(`[\\u{1F1E6}-\\u{1F1FF}]{2}|[${CJK}]${JOINED}|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]${JOINED}`, 'gu');
 // Two lines that share less than this part of their text (spaces not counted) are a rewrite, not an edit, and stay whole.
 const MIN_SHARED = 0.5;
+
+export const tokensOf = (text) => text.match(TOKEN) ?? [];
 
 const nonSpaceLength = (text) => text.replace(/\s+/g, '').length;
 
@@ -49,15 +52,13 @@ function sideSegments(steps, side) {
   }, []);
 }
 
-// The word changes from one line to the other (diff markers cut off), or null when the lines are too different or too long to
-// compare. Returns { del, ins }: the segments of each line, { text, changed }, in line order.
-export function wordDiff(before, after) {
-  const a = before.match(TOKEN) ?? [];
-  const b = after.match(TOKEN) ?? [];
-  if (a.length * b.length > MAX_TOKEN_PAIRS) return null;
+// The word changes from one token list (tokensOf) to the other, or null when the lines share too little text. The comparison
+// takes time and memory in proportion to a.length * b.length; src/diff.js limits it. Returns { del, ins }: the segments of
+// each line, { text, changed }, in line order.
+export function wordDiff(a, b) {
   const steps = tokenSteps(a, b);
   const shared = nonSpaceLength(steps.filter(([kind]) => kind === 'same').map(([, token]) => token).join(''));
-  const total = nonSpaceLength(before) + nonSpaceLength(after);
+  const total = nonSpaceLength(a.join('')) + nonSpaceLength(b.join(''));
   if (total > 0 && (2 * shared) / total < MIN_SHARED) return null;
   return { del: sideSegments(steps, 'del'), ins: sideSegments(steps, 'ins') };
 }
