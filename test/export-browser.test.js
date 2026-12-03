@@ -760,22 +760,19 @@ const OPEN_SCROLL_EXPORT = (exportToo) => `(async () => {
   await sleep(50);
   const open = document.documentElement.scrollHeight;
   if (!${exportToo}) return { closed, open };
-  let drawn = false;
-  const origDraw = CanvasRenderingContext2D.prototype.drawImage;
+  let downloaded = false;
   const origClick = HTMLAnchorElement.prototype.click;
-  CanvasRenderingContext2D.prototype.drawImage = function (...args) { drawn = true; return origDraw.apply(this, args); };
-  HTMLAnchorElement.prototype.click = function () {};
+  HTMLAnchorElement.prototype.click = function () { downloaded = true; };
   try {
     window.scrollTo(0, open);
     await sleep(50);
     const before = window.scrollY;
     download.click();
-    for (let i = 0; i < 400 && !drawn; i++) await sleep(25);
+    for (let i = 0; i < 400 && !downloaded; i++) await sleep(25);
     for (let i = 0; i < 200 && toggle.getAttribute('aria-busy') === 'true'; i++) await sleep(25);
     await sleep(50);
-    return { closed, open, innerHeight, before, after: window.scrollY, boxOpen: button.getAttribute('aria-expanded') };
+    return { closed, open, innerHeight, downloaded, before, after: window.scrollY, boxOpen: button.getAttribute('aria-expanded') };
   } finally {
-    CanvasRenderingContext2D.prototype.drawImage = origDraw;
     HTMLAnchorElement.prototype.click = origClick;
   }
 })()`;
@@ -799,6 +796,7 @@ test('export: Download PNG leaves the page where the reader scrolled it, on a pa
     await viewport(Math.round((closed + open) / 2));
     await fresh();
     const r = await evaluate(OPEN_SCROLL_EXPORT(true));
+    assert.equal(r.downloaded, true, `the export finished with a download (${JSON.stringify(r)})`);
     assert.ok(r.closed <= r.innerHeight && r.before > 0, `the case is real: the page fits the window with no box open and scrolls with one (${JSON.stringify(r)})`);
     assert.equal(r.after, r.before, `the page stays where the reader scrolled it (${JSON.stringify(r)})`);
     assert.equal(r.boxOpen, 'true', 'and the box stays open');
