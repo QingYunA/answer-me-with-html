@@ -37,7 +37,8 @@ Redis | 12
 \`\`\`
 `;
 
-test('scale: scale 1 is the default and leaves the page byte-identical', () => {
+test('scale: scale 1 is the default and leaves the page byte-identical', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 2, 3, 4, 5) });
   const source = '## A\nText.\n```flow\nA -> B\n```\n';
   const plain = renderDoc(source).html;
   assert.equal(renderDoc(source, {}, {}, { scale: 1 }).html, plain);
