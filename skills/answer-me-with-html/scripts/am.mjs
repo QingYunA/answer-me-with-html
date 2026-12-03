@@ -33,7 +33,7 @@ import { parseArgs } from "node:util";
 import { readFileSync as readFileSync11, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync8, rmSync as rmSync7, statSync as statSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
 
 // src/assets.js
-var VERSION = "0.6.3";
+var VERSION = "0.6.4";
 var BASE_CSS = `/* Answer me with HTML base \u2014 uses theme variables only, never hard-coded colors (theme tokens and decorations: themes/{name}.js). Exception: the var() fallbacks of diagrams (flow / sequence) equal the blueprint light tokens, guarded by a test. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -749,7 +749,7 @@ table.am-mark { background: none; }
 .am-remark-kind::before { content: attr(data-n); margin-inline-end: 5px; color: var(--ink-3); font-family: var(--font-mono); font-size: var(--am-fs-label); }
 @media print { .am-remark-pop { display: none !important; } }
 `;
-var RUNTIME_JS = "(() => {\n// How a formula reads in a quote. MathML has no plain text, so src/math.js writes the formula as the draft wrote it, delimiters included, in\n// data-am-tex on the <math> element, and the Remark and Reply scripts read page text through this file. On a page without math there is no\n// such element, so formulaOf is null and every text comes out as it did before.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n\nconst TEX = 'data-am-tex';\n\n// The formula that holds a node, or null.\nconst formulaOf = (node) => node.parentElement?.closest(`[${TEX}]`) ?? null;\n\nconst firstText = (el) => {\n  for (const child of el.childNodes) {\n    const found = child.nodeType === 3 ? child : firstText(child);\n    if (found) return found;\n  }\n  return null;\n};\n\n// What a text node adds to a quote: its data. The first text node of a formula adds the formula, and the others add nothing.\n// (A formula in an error style is plain text with its delimiters, not a <math>, so it comes out once.)\nfunction nodeText(node) {\n  const math = formulaOf(node);\n  if (!math) return node.data;\n  return firstText(math) === node ? math.getAttribute(TEX) : '';\n}\n\n// The text of a node as textContent reads it, but with each formula as written.\nconst textWithMath = (node) => (node.nodeType === 3 ? nodeText(node) : [...node.childNodes].map(textWithMath).join(''));\n\n(() => {\n  const root = document.documentElement;\n  // A host that serves this page inside its own document leaves the real root without the page's settings. The toolbar keeps a copy;\n  // set back what the root lacks, before anything below reads the root. A root's own value, even an empty one, is kept, except a\n  // theme or mode that no toolbar option names: that is the host's own setting (the Claude desktop app sets data-theme=\"dark\"), and\n  // keeping it would leave the page unstyled.\n  const carrier = document.querySelector('.am-toolbar');\n  const listFor = { 'data-theme': 'theme', 'data-mode': 'mode' };\n  const foreign = (attr, value) => {\n    const options = listFor[attr] && document.querySelector(`select[data-am=\"${listFor[attr]}\"]`)?.options;\n    return Boolean(value) && options != null && ![...options].some((o) => o.value === value);\n  };\n  for (const [attr, key] of [['lang', 'data-am-root-lang'], ['dir', 'data-am-root-dir'], ['data-theme', 'data-am-root-theme'], ['data-mode', 'data-am-root-mode'], ['data-style', 'data-am-root-style']]) {\n    const own = root.getAttribute(attr);\n    if ((own === null || foreign(attr, own)) && carrier?.getAttribute(key) != null) root.setAttribute(attr, carrier.getAttribute(key));\n  }\n  // Each toolbar list sets one root attribute; its options name the values, so the runtime names no theme or mode.\n  for (const [name, attr] of [['theme', 'data-theme'], ['mode', 'data-mode']]) {\n    const select = document.querySelector(`select[data-am=\"${name}\"]`);\n    if (!select) continue;\n    select.value = root.getAttribute(attr);\n    select.addEventListener('change', () => root.setAttribute(attr, select.value));\n  }\n\n  // \u2500\u2500 Text size \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  // A\u2212 / A+ set --am-scale on the root; every page size and line (src/themes/type-scale.js) follows it, and the drawing boxes grow\n  // with it while their viewBox keeps the units Node measured. The buttons carry the range from SCALE, so this script keeps no\n  // second copy of the numbers. A reader's choice is remembered in this browser and wins over the page's own scale; where storage\n  // is off (am serve, file://) it lasts for this tab, and the click still works.\n  const scaleDown = document.querySelector('[data-am=\"scale-down\"]');\n  const scaleUp = document.querySelector('[data-am=\"scale-up\"]');\n  if (scaleDown && scaleUp) {\n    const min = Number(scaleDown.dataset.min);\n    const max = Number(scaleDown.dataset.max);\n    const step = Number(scaleDown.dataset.step);\n    const storeKey = 'am-scale';\n    let value;\n\n    const inRange = (n) => Number.isFinite(n) && n >= min && n <= max;\n    const savedScale = () => {\n      try {\n        return Number(localStorage.getItem(storeKey));\n      } catch {\n        return NaN;\n      }\n    };\n    const saveScale = (n) => {\n      try {\n        localStorage.setItem(storeKey, String(n));\n      } catch {\n        // Storage may be off (am serve, file://); the size then lasts until the tab closes.\n      }\n    };\n\n    const updateButtons = () => {\n      const setUnavailable = (btn, unavailable) => {\n        if (unavailable) btn.setAttribute('aria-disabled', 'true');\n        else btn.removeAttribute('aria-disabled');\n      };\n      setUnavailable(scaleDown, value <= min);\n      setUnavailable(scaleUp, value >= max);\n    };\n\n    // One step is a multiple of `step`: Math.round first, then two decimals, so 1.1500000000000001 becomes 1.15.\n    const setScale = (next, remember = false) => {\n      value = Math.min(max, Math.max(min, Number((Math.round(next / step) * step).toFixed(2))));\n      root.style.setProperty('--am-scale', String(value));\n      for (const svg of document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas) > svg:is([role=\"img\"], [role=\"group\"])')) {\n        const box = svg.viewBox?.baseVal;\n        if (!box || !(box.width > 0) || !(box.height > 0)) continue;\n        svg.setAttribute('width', String(Math.ceil(box.width * value)));\n        svg.setAttribute('height', String(Math.ceil(box.height * value)));\n      }\n      updateButtons();\n      if (remember) saveScale(value);\n      window.dispatchEvent(new Event('am-scale'));\n    };\n\n    // A page with no stored choice is left exactly as it was rendered: no inline variable, no svg rewrite, no extra layout pass.\n    value = parseFloat(getComputedStyle(root).getPropertyValue('--am-scale')) || 1;\n    updateButtons();\n    const saved = savedScale();\n    if (inRange(saved) && saved !== value) setScale(saved);\n    scaleDown.hidden = false;\n    scaleUp.hidden = false;\n    scaleDown.addEventListener('click', () => {\n      if (scaleDown.getAttribute('aria-disabled') === 'true') return;\n      setScale(value - step, true);\n    });\n    scaleUp.addEventListener('click', () => {\n      if (scaleUp.getAttribute('aria-disabled') === 'true') return;\n      setScale(value + step, true);\n    });\n  }\n\n  // A phone cannot show the whole toolbar. Its end (Reply, Remark, Copy source) is what a phone showed before the text-size\n  // buttons, so open at that end: Theme, Mode and A\u2212 / A+ are reached by scrolling toward the start. A reader scroll leaves the\n  // position we set, so a later resize does not pull the toolbar back.\n  if (carrier) {\n    const rtl = getComputedStyle(carrier).direction === 'rtl';\n    let lastProgrammatic = null;\n    let readerScrolled = false;\n    const scrollToEnd = () => {\n      if (carrier.scrollWidth <= carrier.clientWidth) return;\n      // Chrome keeps a right-to-left box's scrollLeft negative; the browser clamps either value to the real end.\n      carrier.scrollTo({ left: rtl ? -carrier.scrollWidth : carrier.scrollWidth });\n      lastProgrammatic = carrier.scrollLeft;\n    };\n    carrier.addEventListener('scroll', () => {\n      if (Math.abs(carrier.scrollLeft - lastProgrammatic) > 1) readerScrolled = true;\n    });\n    scrollToEnd();\n    addEventListener('resize', () => {\n      if (!readerScrolled) scrollToEnd();\n    });\n  }\n\n  // The toolbar floats over the top corner, and its width changes (the new-version button, a longer language, a phone). The header keeps\n  // its first lines clear of it with a float of the toolbar's own size (base.css, .am-bar-fit .am-head::before): only the lines next to\n  // the toolbar get shorter, and a title below it keeps the whole header. The size is measured here and set as --am-bar-w / --am-bar-h;\n  // without this script the CSS keeps a fixed 300px reservation instead.\n  const head = document.querySelector('.am-head');\n  if (carrier && head) {\n    const GAP = 12;\n    const fit = () => {\n      const bar = carrier.getBoundingClientRect();\n      const box = head.getBoundingClientRect();\n      const toward = getComputedStyle(head).direction === 'rtl' ? bar.right - box.left : box.right - bar.left;\n      // The header's top in the page, not in the window, since the toolbar stays in the window while the page scrolls.\n      const reach = bar.bottom + GAP / 2 - (box.top + scrollY);\n      root.style.setProperty('--am-bar-w', `${toward > 0 && reach > 0 ? Math.ceil(toward + GAP) : 0}px`);\n      root.style.setProperty('--am-bar-h', `${Math.max(0, Math.ceil(reach))}px`);\n    };\n    root.classList.add('am-bar-fit');\n    fit();\n    new ResizeObserver(fit).observe(carrier);\n    addEventListener('resize', fit);\n    document.fonts?.ready.then(fit);\n  }\n\n  // True when the text is on the clipboard, false when both paths failed. The async clipboard API is refused on some origins\n  // (a page the browser treats as insecure), so the textarea and execCommand are the fallback, and execCommand reports whether\n  // it copied anything. A button that says it copied when nothing did is worse than one that admits the copy failed: the reader\n  // pastes whatever the clipboard already held.\n  const copyText = async (text) => {\n    try {\n      await navigator.clipboard.writeText(text);\n      return true;\n    } catch {\n      const ta = Object.assign(document.createElement('textarea'), { value: text });\n      document.body.append(ta);\n      try {\n        ta.select();\n        return document.execCommand?.('copy') === true;\n      } catch {\n        return false; // execCommand can throw instead of returning false: that copy failed too\n      } finally {\n        ta.remove();\n      }\n    }\n  };\n  // A button reads its label from data-done for a moment after a copy, then comes back to the label it started from. That label is\n  // read once, here: a second click inside the moment would otherwise read the copied label off the button and restore that instead,\n  // and the label would never come back. The moment starts again on each click: the timer of the previous one is left to fire and\n  // does nothing (a token, so this needs no timer bookkeeping the page scripts do not already have). A failed copy reads data-failed\n  // instead, in the page language.\n  const flasher = (btn) => {\n    const idle = btn.textContent;\n    let clicks = 0;\n    return (copied) => {\n      btn.textContent = copied ? btn.dataset.done : btn.dataset.failed;\n      const mine = ++clicks;\n      setTimeout(() => { if (mine === clicks) btn.textContent = idle; }, 1400);\n    };\n  };\n\n  const copyBtn = document.querySelector('[data-am=\"copy\"]');\n  if (copyBtn) {\n    const flash = flasher(copyBtn);\n    copyBtn.addEventListener('click', async () => {\n      const nodes = document.querySelectorAll('#am-source');\n      flash(await copyText(nodes[nodes.length - 1]?.value ?? ''));\n    });\n  }\n\n  // Each code block copies its own lines, without the line numbers.\n  for (const btn of document.querySelectorAll('[data-am=\"copy-code\"]')) {\n    const flash = flasher(btn);\n    btn.addEventListener('click', async () => {\n      const lines = btn.closest('.am-codeblock')?.querySelectorAll('.am-ln') ?? [];\n      flash(await copyText([...lines].map((l) => l.textContent).join('\\n')));\n    });\n  }\n\n  // \u2500\u2500 Sideways scroll cue \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  // Overlay scrollbars (macOS) show nothing until the reader scrolls, so a wide code block or diagram looked cut off. While a box\n  // hides content past its left or right edge it carries am-more-left / am-more-right, and base.css fades that edge. The sides are\n  // physical because a box can read in the other direction than the page (code stays left to right on a right-to-left page); there\n  // scrollLeft counts down from 0, so the hidden amounts use its size.\n  const scrollers = document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas), .am-code, .am-annot-scroll');\n  const markMore = (el) => {\n    const hidden = el.scrollWidth - el.clientWidth;\n    let left = false;\n    let right = false;\n    if (hidden > 1) {\n      const atStart = Math.abs(el.scrollLeft);\n      const rtl = getComputedStyle(el).direction === 'rtl';\n      [left, right] = rtl ? [atStart < hidden - 1, atStart > 1] : [atStart > 1, atStart < hidden - 1];\n    }\n    el.classList.toggle('am-more-left', left);\n    el.classList.toggle('am-more-right', right);\n  };\n  if (scrollers.length) {\n    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => entries.forEach((e) => markMore(e.target))) : null;\n    for (const el of scrollers) {\n      el.addEventListener('scroll', () => markMore(el), { passive: true });\n      resized?.observe(el);\n      markMore(el);\n    }\n  }\n\n  // \u2500\u2500 Diagram Lightbox & Pan-Zoom Viewer \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  const diagrams = document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas)');\n  const lb = document.querySelector('.am-lightbox');\n  if (diagrams.length && lb) {\n    const backdrop = lb.querySelector('.am-lightbox-backdrop');\n    const titleText = lb.querySelector('.am-lightbox-title-text');\n    const stage = lb.querySelector('.am-lightbox-stage');\n    const canvas = lb.querySelector('.am-lightbox-canvas');\n    const closeBtn = lb.querySelector('.am-lightbox-close');\n    const expandLabel = lb.getAttribute('data-expand') || 'Expand diagram';\n\n    let scale = 1, x = 0, y = 0, fitScale = 1, curVw = 800, curVh = 600;\n    let isDragging = false, activePointerId = null, startX = 0, startY = 0, origX = 0, origY = 0;\n    let lastTrigger = null;\n\n    const apply = () => {\n      canvas.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;\n    };\n\n    const zoomTo = (newScale, pivotX, pivotY) => {\n      newScale = Math.max(0.2, Math.min(6.0, newScale));\n      if (Math.abs(newScale - scale) < 0.0001) return;\n      const r = newScale / scale;\n      x = pivotX - (pivotX - x) * r;\n      y = pivotY - (pivotY - y) * r;\n      scale = newScale;\n      apply();\n    };\n\n    const open = (diag, trigger) => {\n      const svg = [...diag.children].find((el) => el.tagName.toLowerCase() === 'svg');\n      if (!svg) return;\n      lastTrigger = trigger;\n\n      const panel = diag.closest('.am-panel');\n      const panelTitle = panel?.querySelector('.am-panel-head h2')?.textContent?.trim() || panel?.querySelector('h2')?.textContent?.trim() || lb.getAttribute('aria-label') || 'Diagram viewer';\n      if (titleText) titleText.textContent = panelTitle;\n\n      const clone = svg.cloneNode(true);\n      // A linked diagram (a steps block) is a still picture here: its listeners live on its block, not on the viewer.\n      clone.querySelectorAll('[data-link]').forEach((el) => {\n        for (const attr of ['data-link', 'tabindex', 'role', 'aria-label']) el.removeAttribute(attr);\n      });\n      clone.querySelectorAll('[data-ends]').forEach((el) => el.removeAttribute('data-ends'));\n      const defElements = clone.querySelectorAll('[id]');\n      if (defElements.length) {\n        const idMap = new Map();\n        defElements.forEach((el, i) => {\n          const oldId = el.id;\n          const newId = `${oldId}-lb-${i}`;\n          idMap.set(oldId, newId);\n          el.id = newId;\n        });\n        const urlAttrs = ['marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke', 'filter', 'clip-path', 'mask'];\n        clone.querySelectorAll('*').forEach((el) => {\n          for (const attr of urlAttrs) {\n            const val = el.getAttribute(attr);\n            if (val && val.startsWith('url(#')) {\n              const id = val.slice(5, -1);\n              if (idMap.has(id)) el.setAttribute(attr, `url(#${idMap.get(id)})`);\n            }\n          }\n          const href = el.getAttribute('href') || el.getAttribute('xlink:href');\n          if (href && href.startsWith('#')) {\n            const id = href.slice(1);\n            if (idMap.has(id)) {\n              if (el.hasAttribute('href')) el.setAttribute('href', `#${idMap.get(id)}`);\n              if (el.hasAttribute('xlink:href')) el.setAttribute('xlink:href', `#${idMap.get(id)}`);\n            }\n          }\n        });\n      }\n\n      const vb = svg.viewBox?.baseVal;\n      curVw = (vb && vb.width > 0) ? vb.width : (parseFloat(svg.getAttribute('width')) || svg.clientWidth || 800);\n      curVh = (vb && vb.height > 0) ? vb.height : (parseFloat(svg.getAttribute('height')) || svg.clientHeight || 600);\n      // The panel's svg carries the reading floor as min-width (layout-dom.js floorDiagrams); the viewer sizes the clone itself.\n      clone.style.minWidth = '';\n      clone.style.width = `${curVw}px`;\n      clone.style.height = `${curVh}px`;\n      canvas.innerHTML = '';\n      canvas.append(clone);\n      lb.removeAttribute('hidden');\n      document.body.style.overflow = 'hidden';\n\n      const rect = stage.getBoundingClientRect();\n      const pad = 48;\n      const availW = Math.max(100, rect.width - pad * 2);\n      const availH = Math.max(100, rect.height - pad * 2);\n      fitScale = Math.min(availW / curVw, availH / curVh, 1.0);\n      scale = fitScale;\n      x = (rect.width - curVw * scale) / 2;\n      y = (rect.height - curVh * scale) / 2;\n      apply();\n      closeBtn.focus();\n    };\n\n    const close = () => {\n      if (lb.hasAttribute('hidden')) return;\n      lb.setAttribute('hidden', '');\n      canvas.innerHTML = '';\n      document.body.style.overflow = '';\n      lastTrigger?.focus();\n    };\n\n    stage.addEventListener('wheel', (e) => {\n      e.preventDefault();\n      const rect = stage.getBoundingClientRect();\n      const dy = e.deltaMode === 1 ? e.deltaY * 16 : (e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY);\n      const factor = Math.exp(-Math.max(-200, Math.min(200, dy)) * 0.0015);\n      zoomTo(scale * factor, e.clientX - rect.left, e.clientY - rect.top);\n    }, { passive: false });\n\n    stage.addEventListener('pointerdown', (e) => {\n      if (e.button !== 0 || isDragging) return;\n      isDragging = true;\n      activePointerId = e.pointerId;\n      startX = e.clientX;\n      startY = e.clientY;\n      origX = x;\n      origY = y;\n      stage.setPointerCapture(e.pointerId);\n      stage.classList.add('am-panning');\n    });\n\n    stage.addEventListener('pointermove', (e) => {\n      if (!isDragging || e.pointerId !== activePointerId) return;\n      x = origX + (e.clientX - startX);\n      y = origY + (e.clientY - startY);\n      apply();\n    });\n\n    const endDrag = (e) => {\n      if (!isDragging || e.pointerId !== activePointerId) return;\n      isDragging = false;\n      activePointerId = null;\n      stage.classList.remove('am-panning');\n      try { stage.releasePointerCapture(e.pointerId); } catch {}\n    };\n    stage.addEventListener('pointerup', endDrag);\n    stage.addEventListener('pointercancel', endDrag);\n\n    stage.addEventListener('dblclick', () => {\n      const rect = stage.getBoundingClientRect();\n      scale = fitScale;\n      x = (rect.width - curVw * scale) / 2;\n      y = (rect.height - curVh * scale) / 2;\n      apply();\n    });\n\n    closeBtn.addEventListener('click', close);\n    backdrop.addEventListener('click', close);\n    window.addEventListener('keydown', (e) => {\n      if (e.key === 'Escape' && !lb.hasAttribute('hidden')) close();\n    });\n\n    lb.addEventListener('keydown', (e) => {\n      if (e.key !== 'Tab') return;\n      const focusables = lb.querySelectorAll('button:not([disabled]), [tabindex]:not([tabindex=\"-1\"])');\n      if (!focusables.length) return;\n      const first = focusables[0];\n      const last = focusables[focusables.length - 1];\n      if (e.shiftKey && document.activeElement === first) {\n        e.preventDefault();\n        last.focus();\n      } else if (!e.shiftKey && document.activeElement === last) {\n        e.preventDefault();\n        first.focus();\n      }\n    });\n\n    const expandSvg = '<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"15 3 21 3 21 9\"></polyline><polyline points=\"9 21 3 21 3 15\"></polyline><line x1=\"21\" y1=\"3\" x2=\"14\" y2=\"10\"></line><line x1=\"3\" y1=\"21\" x2=\"10\" y2=\"14\"></line></svg>';\n    diagrams.forEach((diag) => {\n      const btn = document.createElement('button');\n      btn.type = 'button';\n      btn.className = 'am-diagram-expand';\n      btn.title = expandLabel;\n      btn.setAttribute('aria-label', expandLabel);\n      btn.innerHTML = expandSvg;\n      btn.addEventListener('click', () => open(diag, btn));\n      diag.prepend(btn);\n    });\n  }\n})();\n(() => {\n// The reply a reader copies from the page: one Markdown text with the decisions, the panel comments and the block remarks.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n// decisions: [{ panel, question, picked: [label], suggested: [label], touched }]; comments: [{ panel, title, text }];\n// remarks: [{ panel, quote, kind, note }], where quote is the start of the marked block and kind is a key of ui.kinds.\n// Comment and remark text is quoted line by line, so text the reader typed cannot pass as part of the structure.\n// rtl: the page reads right to left, so the arrow before each answer points left, the way the text runs.\nfunction replyText({ title, decisions, comments, remarks = [], ui, rtl = false }) {\n  const arrow = rtl ? '\u2190' : '\u2192';\n  const out = [`# Re: ${title}`];\n  if (decisions.length) {\n    out.push('', `## ${ui.decisions}`);\n    decisions.forEach((d, i) => {\n      const answer = d.picked.length ? d.picked.map((l) => `**${l}**`).join(', ') : '**\u2014**';\n      // Every option starts unselected, so an ask the reader never clicked has no answer: the reply names the suggestion\n      // instead of passing it off as the reader's choice.\n      const same = d.picked.length === d.suggested.length && d.picked.every((l) => d.suggested.includes(l));\n      const suggested = d.suggested.join(', ') || '\u2014';\n      const why = !d.touched ? `${ui.untouched}: ${suggested}` : same ? ui.confirmed : `${ui.was}: ${suggested}`;\n      out.push(`${i + 1}. [${d.panel}] ${d.question}`, `   ${arrow} ${answer} _(${why})_`);\n    });\n  }\n  const written = comments.filter((c) => c.text.trim());\n  const quoted = (text) => (text.trim() ? text.trim().split('\\n').map((l) => `  > ${l}`) : []);\n  if (written.length) {\n    out.push('', `## ${ui.comments}`);\n    for (const c of written) out.push(`- **${c.panel} \xB7 ${c.title}**`, ...quoted(c.text));\n  }\n  if (remarks.length) {\n    out.push('', `## ${ui.remarks}`);\n    for (const r of remarks) {\n      const label = [r.panel, ui.kinds?.[r.kind] ?? r.kind].filter(Boolean).join(' \xB7 ');\n      out.push(`- **${label}** \"${r.quote}\"`, ...quoted(r.note));\n    }\n  }\n  if (written.length || remarks.some((r) => r.note.trim())) out.push('', `_${ui.typed}_`);\n  return `${out.join('\\n')}\\n`;\n}\n\n// A letter of a right-to-left script. One definition for the page builder (src/bidi.js) and for the right-to-left page script\n// (src/runtime/reply-view.js), so the two cannot drift apart. A plain ES module; the page script gets this file in front of\n// reply-view.js, with its `export` keyword dropped and reply-view.js's import of it removed (src/runtime/compose.js).\nconst RTL_LETTER = /[\\p{Script=Hebrew}\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Thaana}\\p{Script=Nko}\\p{Script=Samaritan}\\p{Script=Mandaic}]/u;\n\n// The reply as the reader sees it in the Reply sheet (src/runtime/reply.js): the Markdown that Copy copies, drawn as headings, bold answers\n// and quoted comments instead of raw \"# Re: ...\", \"1. [E] ...\" and \"- **A \xB7 ...**\" lines. Each line gets its own direction, so a\n// Hebrew reader sees Latin answers and paths in place; a line with no right-to-left letter reads left to right, as on any other page.\n// The raw Markdown stays in the sheet under a fold, so the copied text does not change.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped and rtl-letter.js in front of it in place of the\n// import (src/runtime/compose.js).\n\nconst escHtml = (s) => s.replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' })[c]);\n// A line with a right-to-left letter reads right to left; a line without one (an English comment, a path) reads left to right.\nconst dirOf = (s) => (RTL_LETTER.test(s) ? 'rtl' : 'ltr');\n\n// The only inline Markdown src/runtime/reply-text.js writes: **answer**, _(note)_ and the \"quote\" of a remark. Each piece is isolated in its own direction,\n// so a Latin answer inside a Hebrew line keeps its place, and \"A \xB7 title\" still starts with the panel letter.\nconst piece = (tag, text) => `<${tag}><bdi dir=\"${dirOf(text)}\">${text}</bdi></${tag}>`;\nfunction inline(s) {\n  return escHtml(s)\n    .replace(/\\*\\*(.+?)\\*\\*/g, (_, t) => piece('strong', t))\n    .replace(/(^|\\s)_(.+?)_(?=\\s|$)/g, (_, pre, t) => pre + piece('em', t))\n    // The quoted start of a marked block (\"- **A \xB7 concern** \"text\"\"): isolated, so Latin text in a Hebrew line keeps its place.\n    .replace(/&quot;(.+)&quot;$/, (_, t) => `&quot;<bdi dir=\"${dirOf(t)}\">${t}</bdi>&quot;`);\n}\n\n// The reply text (src/runtime/reply-text.js) as HTML, one block per line.\nfunction replyViewHtml(text) {\n  return text\n    .replace(/\\n$/, '')\n    .split('\\n')\n    .map((line) => {\n      const dir = dirOf(line);\n      let m;\n      if (!line.trim()) return '<div class=\"am-rv-gap\"></div>';\n      if ((m = line.match(/^(#{1,2}) (.*)$/))) return `<div class=\"am-rv-h${m[1].length}\" dir=\"${dir}\">${inline(m[2])}</div>`;\n      if ((m = line.match(/^(\\d+)\\. \\[([^\\]]*)\\] (.*)$/))) {\n        return `<div class=\"am-rv-q\" dir=\"${dir}\"><bdi>${m[1]}.</bdi> <bdi class=\"am-rv-tag\">${escHtml(m[2])}</bdi> ${inline(m[3])}</div>`;\n      }\n      if ((m = line.match(/^ {3}([\u2190\u2192]) (.*)$/))) return `<div class=\"am-rv-a\" dir=\"${dir}\">${m[1]} ${inline(m[2])}</div>`;\n      if ((m = line.match(/^- (.*)$/))) return `<div class=\"am-rv-c\" dir=\"${dir}\">${inline(m[1])}</div>`;\n      // A comment line is shown exactly as the reader typed it.\n      if ((m = line.match(/^ {2}> ?(.*)$/))) return `<div class=\"am-rv-quote\" dir=\"${dirOf(m[1])}\">${escHtml(m[1]) || '&nbsp;'}</div>`;\n      return `<div dir=\"${dir}\">${inline(line)}</div>`;\n    })\n    .join('');\n}\n\n// Answer on the page: every panel gets a Comment box, and the Reply button collects the ask answers, the comments and the remarks\n// into one Markdown reply (replyText) to copy back to the agent. Answers and comments stay in localStorage across reloads.\n// The remark script (remark.js) adds the blocks the reader marked, through window.__amRemarkData, and tells this script about a change\n// with an \"am-remark-change\" event on the document.\n// The Reply sheet shows the reply drawn (replyViewHtml) with the Markdown that Copy copies under a fold. Once the reader has given any\n// input, a bar at the bottom of the page shows the counts and copies the reply in one click, so there is no trip to the top-right button.\nconst replyBtn = document.querySelector('[data-am=\"reply\"]');\nconst COMMENT_ICON = '<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"></path></svg>';\nif (replyBtn) {\n  const ui = JSON.parse(replyBtn.dataset.ui);\n  const storeKey = `am-reply:${location.pathname}`;\n  // A page served by `am serve` runs without localStorage and the phone may discard its tab, so it keeps the answers on the\n  // server: data-am-save names the write route and data-am-state carries what the server already holds for this page version.\n  const serve = (() => {\n    const { amSave: save, amState: state } = document.body?.dataset ?? {};\n    if (!save) return null;\n    try {\n      return { save, restored: state ? JSON.parse(state) : null };\n    } catch {\n      return { save, restored: null };\n    }\n  })();\n  let saveTimer = null;\n  let pendingPatch = null;\n  const sendSave = (patch) => {\n    fetch(serve.save, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), keepalive: true })\n      .catch(() => {}); // a page that cannot reach the server keeps its state until it closes, as before\n  };\n  // Typing must not put one request per keystroke on the server; localStorage is written at once, the network follows.\n  const saveSoon = (patch) => {\n    clearTimeout(saveTimer);\n    pendingPatch = patch;\n    saveTimer = setTimeout(() => {\n      pendingPatch = null;\n      sendSave(patch);\n    }, 400);\n  };\n  // A hidden or closing page sends the change it still holds, before the timer can run.\n  const flushSave = () => {\n    if (!pendingPatch) return;\n    clearTimeout(saveTimer);\n    sendSave(pendingPatch);\n    pendingPatch = null;\n  };\n  document.addEventListener('visibilitychange', () => {\n    if (document.visibilityState === 'hidden') flushSave();\n  });\n  window.addEventListener('pagehide', flushSave);\n  // A preview may draw a mock panel; it gets no comment box and cannot shadow the real panel's id.\n  const panels = [...document.querySelectorAll('.am-panel')].filter((panel) => !panel.closest('.am-ask-preview'));\n  // An ask inside a preview is part of the drawing, not a decision of the page.\n  const asks = [...document.querySelectorAll('.am-ask')].filter((a) => !a.closest('.am-ask-preview'));\n  // Answers are saved by question text, so they still match after am patch has renumbered the asks.\n  // Page text without the word joiners a right-to-left page puts after a Hebrew prefix hyphen (src/bidi.js): the reply and the saved\n  // answers hold the text as the draft wrote it, a formula too (src/runtime/math-text.js).\n  const WJ = new RegExp(String.fromCharCode(0x2060), 'g');\n  const textOf = (el) => el && textWithMath(el).replace(WJ, '').trim();\n  const keyOf = (ask) => textOf(ask.querySelector('legend')) ?? ask.dataset.ask;\n  const touched = new Set();\n  const boxes = new Map();\n  // The bar is built below with the sheet; the handlers that change the counts only call this.\n  let refreshBar = () => {};\n  // The textarea a failed copy keeps selected, so the reader can still use the keyboard shortcut.\n  let stuck = null;\n\n  const load = () => {\n    if (serve?.restored?.reply) return serve.restored.reply;\n    try {\n      return JSON.parse(localStorage.getItem(storeKey)) || {};\n    } catch {\n      return {};\n    }\n  };\n  const save = () => {\n    const state = {\n      asks: Object.fromEntries(asks.map((a) => [keyOf(a), { picked: picked(a), touched: touched.has(a) }])),\n      comments: Object.fromEntries([...boxes].map(([id, box]) => [id, box.value]).filter(([, text]) => text.trim())),\n    };\n    try {\n      localStorage.setItem(storeKey, JSON.stringify(state));\n    } catch {\n      // Storage may be off (private window, file:// policy); answers then last until the page closes.\n    }\n    if (serve) saveSoon({ reply: state });\n  };\n  // A preview can hold a mock form; those controls are a picture, not the reader's answer.\n  const inputsOf = (ask) => [...ask.querySelectorAll('input')].filter((i) => !i.closest('.am-ask-preview'));\n  const picked = (ask) => inputsOf(ask).filter((i) => i.checked).map((i) => i.value);\n  const panelOf = (el) => {\n    const panel = el.closest('.am-panel');\n    return { id: panel?.id.replace(/^panel-/, '') ?? '', title: textOf(panel?.querySelector('.am-panel-head h2')) ?? '' };\n  };\n\n  const saved = load();\n  for (const ask of asks) {\n    const inputs = inputsOf(ask);\n    const state = saved.asks?.[keyOf(ask)];\n    // A saved answer applies only while every picked option still exists on the page, and only if the reader clicked: older versions started\n    // with the suggestion selected and saved it untouched, and that state must come back unselected.\n    if (state?.touched && Array.isArray(state.picked) && state.picked.every((v) => inputs.some((i) => i.value === v))) {\n      for (const input of inputs) input.checked = state.picked.includes(input.value);\n      touched.add(ask);\n    }\n    // A click counts even on the option that is already picked: the reader confirms the suggestion.\n    const answer = (e) => {\n      if (e?.target?.closest?.('.am-ask-preview')) return;\n      touched.add(ask);\n      save();\n      refreshBar();\n    };\n    ask.addEventListener('change', answer);\n    ask.addEventListener('click', (e) => { if (e.target.matches('input')) answer(e); });\n    // In cards the whole card looks clickable, so a click on its preview picks the option too. A control in the drawing is not the answer.\n    ask.addEventListener('click', (e) => {\n      if (!ask.classList.contains('am-ask--cards')) return;\n      if (!e.target.closest?.('.am-ask-preview') || e.target.closest('input, button, a, select, textarea, summary, label')) return;\n      const input = e.target.closest('.am-ask-card')?.querySelector('input');\n      if (!input) return;\n      const wasPicked = input.checked;\n      input.click();\n      // A radio that is already on sends no change event, and the click still confirms the suggestion.\n      if (wasPicked && input.type === 'radio') answer();\n    });\n  }\n\n  for (const panel of panels) {\n    const id = panel.id.replace(/^panel-/, '');\n    // An icon only: narrow panels have no room for a word next to the title.\n    const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'am-comment-btn', title: ui.comment, innerHTML: COMMENT_ICON });\n    btn.setAttribute('aria-label', `${ui.comment} ${id}`);\n    btn.setAttribute('aria-expanded', 'false');\n    const wrap = Object.assign(document.createElement('div'), { className: 'am-comment', hidden: true });\n    const box = Object.assign(document.createElement('textarea'), { rows: 3, placeholder: ui.commentHint, value: saved.comments?.[id] ?? '' });\n    box.setAttribute('aria-label', `${ui.comment} ${id}`);\n    wrap.append(box);\n    const show = (open) => {\n      wrap.hidden = !open;\n      btn.setAttribute('aria-expanded', String(open));\n    };\n    btn.addEventListener('click', () => {\n      show(wrap.hidden);\n      if (!wrap.hidden) box.focus();\n    });\n    box.addEventListener('input', () => {\n      btn.classList.toggle('am-comment-btn--on', Boolean(box.value.trim()));\n      save();\n      refreshBar();\n    });\n    btn.classList.toggle('am-comment-btn--on', Boolean(box.value.trim()));\n    if (box.value.trim()) show(true);\n    (panel.querySelector('.am-panel-head') ?? panel).append(btn);\n    panel.append(wrap);\n    boxes.set(id, box);\n  }\n\n  const sheet = document.createElement('dialog');\n  sheet.className = 'am-reply';\n  sheet.setAttribute('aria-label', ui.title);\n  sheet.innerHTML = '<div class=\"am-reply-head\"><strong></strong><span></span></div><div class=\"am-reply-view\" tabindex=\"0\"></div><details class=\"am-reply-raw\"><summary></summary><textarea readonly rows=\"10\"></textarea></details><div class=\"am-reply-actions\"><button type=\"button\" class=\"am-btn\" data-act=\"copy\"></button><button type=\"button\" class=\"am-btn\" data-act=\"close\"></button></div>';\n  sheet.querySelector('strong').textContent = ui.title;\n  sheet.querySelector('span').textContent = ui.hint;\n  sheet.querySelector('summary').textContent = ui.raw;\n  const view = sheet.querySelector('.am-reply-view');\n  const raw = sheet.querySelector('details');\n  const text = sheet.querySelector('textarea');\n  const copy = sheet.querySelector('[data-act=\"copy\"]');\n  const close = sheet.querySelector('[data-act=\"close\"]');\n  copy.textContent = ui.copy;\n  close.textContent = ui.close;\n  document.body.append(sheet);\n\n  const compose = () => {\n    const decisions = asks.map((ask) => ({\n      panel: panelOf(ask).id,\n      question: textOf(ask.querySelector('legend')) ?? '',\n      picked: picked(ask),\n      suggested: inputsOf(ask).filter((i) => i.hasAttribute('data-suggested')).map((i) => i.value),\n      touched: touched.has(ask),\n    }));\n    const comments = [...boxes].map(([id, box]) => ({ panel: id, title: panelOf(box).title, text: box.value }));\n    const remarks = window.__amRemarkData?.() ?? [];\n    const empty = !decisions.length && !comments.some((c) => c.text.trim()) && !remarks.length;\n    const title = textOf(document.querySelector('.am-head h1')) ?? document.title;\n    return empty ? '' : replyText({ title, decisions, comments, remarks, ui, rtl: document.documentElement.dir === 'rtl' });\n  };\n\n  // The text goes through the clipboard API; a page the browser treats as insecure (file://) falls back to selecting a temporary\n  // textarea, because the sheet's own textarea can sit inside a closed fold, where it cannot be selected.\n  // That fallback reports whether it worked. When it does not, the text stays selected (so Cmd/Ctrl+C still copies it) and the\n  // button says what to do instead of showing the \"Copied \u2713\" label the reader cannot trust.\n  const copyText = async (str, btn) => {\n    stuck?.remove();\n    stuck = null;\n    try {\n      await navigator.clipboard.writeText(str);\n      // The close_after_reply script (close-after-reply.js) closes the tab once the reply is on the clipboard.\n      document.dispatchEvent(new Event('am-reply-copied'));\n    } catch {\n      const tmp = Object.assign(document.createElement('textarea'), { value: str });\n      tmp.style.cssText = 'position:fixed;top:-100px;opacity:0';\n      // Inside the sheet while it is open: while a modal dialog is open the rest of the document cannot take focus, so a textarea\n      // in the body can be selected but not focused, and the keyboard shortcut the reader is told to press would copy nothing.\n      // The bottom bar copies while the sheet is closed, and a closed dialog is not rendered, so there the textarea goes in the body.\n      (sheet.open ? sheet : document.body).append(tmp);\n      tmp.select();\n      let copied = false;\n      try {\n        copied = document.execCommand('copy');\n      } catch {\n        copied = false;\n      }\n      if (!copied) {\n        stuck = tmp;\n        btn.textContent = ui.copyFailed;\n        setTimeout(() => { btn.textContent = ui.copy; }, 3000);\n        return;\n      }\n      tmp.remove();\n    }\n    btn.textContent = ui.done;\n    setTimeout(() => { btn.textContent = ui.copy; }, 1400);\n  };\n\n  const open = () => {\n    const reply = compose();\n    if (reply) view.innerHTML = replyViewHtml(reply);\n    else view.textContent = ui.empty;\n    view.scrollTop = 0;\n    text.value = reply;\n    raw.open = false;\n    raw.hidden = !reply;\n    copy.disabled = !reply;\n    if (sheet.showModal) sheet.showModal();\n    else sheet.setAttribute('open', '');\n    (reply ? copy : close).focus();\n  };\n  replyBtn.addEventListener('click', open);\n  close.addEventListener('click', () => (sheet.close ? sheet.close() : sheet.removeAttribute('open')));\n  // A failed copy leaves the text selected for Cmd/Ctrl+C; closing the sheet drops that textarea.\n  sheet.addEventListener('close', () => { stuck?.remove(); stuck = null; });\n  copy.addEventListener('click', () => copyText(text.value, copy));\n\n  const bar = Object.assign(document.createElement('div'), { className: 'am-reply-bar', hidden: true });\n  bar.setAttribute('role', 'region');\n  bar.setAttribute('aria-label', ui.title);\n  const summary = Object.assign(document.createElement('span'), { className: 'am-reply-bar-count' });\n  summary.setAttribute('aria-live', 'polite');\n  const preview = Object.assign(document.createElement('button'), { type: 'button', className: 'am-btn', textContent: ui.preview });\n  const barCopy = Object.assign(document.createElement('button'), { type: 'button', className: 'am-btn am-btn--reply', textContent: ui.copy });\n  preview.addEventListener('click', open);\n  barCopy.addEventListener('click', () => copyText(compose(), barCopy));\n  bar.append(summary, preview, barCopy);\n  document.body.append(bar);\n\n  // The bar shows only the counts that are above zero, and only once there is any input at all.\n  refreshBar = () => {\n    const counts = {\n      answered: touched.size,\n      comments: [...boxes.values()].filter((box) => box.value.trim()).length,\n      remarks: (window.__amRemarkData?.() ?? []).length,\n    };\n    const parts = Object.entries(counts).filter(([, n]) => n > 0).map(([kind, n]) => ui.count[kind].replace('{n}', n));\n    summary.textContent = parts.join(' \xB7 ');\n    bar.hidden = !parts.length;\n    document.body.classList.toggle('am-has-reply-bar', parts.length > 0);\n  };\n  document.addEventListener('am-remark-change', () => refreshBar());\n  // Saved remarks are restored by remark.js, which runs after this script in the same <script> element: its data is not there yet.\n  // A microtask runs when that whole element has finished, so the first count includes them.\n  queueMicrotask(() => refreshBar());\n}\n})();\n(() => {\n// Text helpers for remark mode (src/runtime/remark.js): how a marked block is named and quoted.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n// A block keeps its mark across `am patch` because the key is its panel, its tag and the start of its text, not its position.\n\nconst collapse = (text) => String(text).replace(/\\s+/g, ' ').trim();\n\n// The start of a block's text with whitespace collapsed: the readable identity of the block.\nfunction fingerprint(text, len = 80) {\n  return collapse(text).slice(0, len);\n}\n\n// What the reply quotes of a block: the start of its text, with an ellipsis when it is cut.\nfunction quote(text, len = 60) {\n  const t = collapse(text);\n  return t.length > len ? `${t.slice(0, len).trimEnd()}\u2026` : t;\n}\n\n// Two blocks with the same text (two identical list items) get the same base key. The n-th one in the page gets \"\\t<n>\" added;\n// a tab cannot be in a fingerprint, which has its whitespace collapsed, so the new key never meets another base key.\nfunction occurrenceKeys(bases) {\n  const seen = new Map();\n  return bases.map((base) => {\n    const n = seen.get(base) ?? 0;\n    seen.set(base, n + 1);\n    return n ? `${base}\\t${n}` : base;\n  });\n}\n\n// Remark mode: the reader turns it on, clicks a block, tags it (suggestion, keep, question, concern) and may add a note.\n// A mark shows as a bar and a note chip inside the block, lives in localStorage like panel comments, and the Reply button carries it\n// back to the agent: reply.js calls window.__amRemarkData, and replyText (reply-text.js) writes the Remarks section.\n(() => {\n  const btn = document.querySelector('[data-am=\"remark\"]');\n  if (!btn) return;\n  const ui = JSON.parse(btn.dataset.ui);\n  const KINDS = ['suggestion', 'keep', 'question', 'concern'];\n  const storeKey = `am-remark:${location.pathname}`;\n  // A page served by `am serve` has no localStorage and the phone may discard its tab; it keeps the marks on the server, in the\n  // same record as the answers (reply.js), so a re-opened page finds them again.\n  const serve = (() => {\n    const { amSave: save, amState: state } = document.body?.dataset ?? {};\n    if (!save) return null;\n    try {\n      return { save, restored: state ? JSON.parse(state) : null };\n    } catch {\n      return { save, restored: null };\n    }\n  })();\n  let saveTimer = null;\n  let pendingPatch = null;\n  const sendSave = (patch) => {\n    fetch(serve.save, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), keepalive: true })\n      .catch(() => {});\n  };\n  const saveSoon = (patch) => {\n    clearTimeout(saveTimer);\n    pendingPatch = patch;\n    saveTimer = setTimeout(() => {\n      pendingPatch = null;\n      sendSave(patch);\n    }, 400);\n  };\n  // A hidden or closing page sends the change it still holds, before the timer can run.\n  const flushSave = () => {\n    if (!pendingPatch) return;\n    clearTimeout(saveTimer);\n    sendSave(pendingPatch);\n    pendingPatch = null;\n  };\n  document.addEventListener('visibilitychange', () => {\n    if (document.visibilityState === 'hidden') flushSave();\n  });\n  window.addEventListener('pagehide', flushSave);\n  // The one definition of a block a reader can mark: the content under <main>. The page and panel titles are left out, because the\n  // reply reads them as text; a panel has its Comment button.\n  // A $$ block on its own is a div; a $$ formula inside a sentence is a span of its paragraph.\n  const BLOCK = 'main :is(h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table,dd,dt,figure,div.am-math-block):not(.am-head *, .am-panel-head *, .am-toc *)';\n  // A click on these does what it always did.\n  const LIVE = '.am-remark-pop, .am-toolbar, a, button, input, textarea, select, label';\n  const blockAt = (target) => (target.closest(LIVE) ? null : target.closest(BLOCK));\n\n  const WJ = new RegExp(String.fromCharCode(0x2060), 'g'); // word joiners of a right-to-left page (src/bidi.js); not part of the draft's text\n  // A narrow horizontal timeline shows its date and title inline (src/themes/base.css). They stay parts of their own, so a block key\n  // does not change with the width of the window (#194).\n  const OWN_BOX = '.am-timeline--h .am-tl-when, .am-timeline--h .am-tl-title';\n  const inlineBox = new WeakMap();\n  const isInline = (el) => {\n    if (!inlineBox.has(el)) inlineBox.set(el, !el.matches(OWN_BOX) && getComputedStyle(el).display.startsWith('inline'));\n    return inlineBox.get(el);\n  };\n  // The text of a block as the reader sees it: separate lines, cells and timeline parts are joined by a space (textContent would run\n  // \"2026\" and \"Ship\" together), and the note chip is not part of it. A formula is one box and reads as the TeX the draft wrote\n  // (src/runtime/math-text.js), not as the MathML tokens.\n  const blockText = (el) => {\n    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);\n    let text = '';\n    let last = null;\n    for (let node = walker.nextNode(); node; node = walker.nextNode()) {\n      if (node.parentElement.closest('.am-mark-note')) continue;\n      let box = formulaOf(node) ?? node.parentElement;\n      while (box !== el && isInline(box)) box = box.parentElement;\n      if (last && box !== last) text += ' ';\n      text += nodeText(node).replace(WJ, '');\n      last = box;\n    }\n    return text;\n  };\n\n  const panelOf = (el) => el.closest('.am-panel')?.id.replace(/^panel-/, '') ?? '';\n  // Block keys, in page order. Built when first needed: a page nobody marked pays nothing.\n  let keys = null;\n  const keyMap = () => {\n    if (!keys) {\n      const blocks = [...document.querySelectorAll(BLOCK)];\n      const ids = occurrenceKeys(blocks.map((el) => `${panelOf(el)}|${el.localName}|${fingerprint(blockText(el))}`));\n      keys = new Map(blocks.map((el, i) => [el, ids[i]]));\n    }\n    return keys;\n  };\n\n  const load = () => {\n    const restored = serve?.restored?.remark;\n    if (Array.isArray(restored)) return restored.filter((m) => typeof m?.key === 'string' && KINDS.includes(m.kind));\n    try {\n      const saved = JSON.parse(localStorage.getItem(storeKey));\n      return Array.isArray(saved) ? saved.filter((m) => typeof m?.key === 'string' && KINDS.includes(m.kind)) : [];\n    } catch {\n      return [];\n    }\n  };\n  // A mark whose block is gone from the page stays stored (it may return with `am patch`); it is neither painted nor sent.\n  const marks = new Map(load().map((m) => [m.key, { key: m.key, kind: m.kind, note: String(m.note ?? '') }]));\n  // Kind and note of a popover closed without Save, by block key, until the page reloads (see open below).\n  const drafts = new Map();\n  const clearBtn = document.createElement('button');\n  clearBtn.type = 'button';\n  clearBtn.className = 'am-btn am-btn--remark-clear';\n  clearBtn.textContent = ui.clear;\n  // Clear all drops saved marks and drafts, so it shows while either exists.\n  const toClear = () => marks.size + drafts.size;\n  const showClear = () => { clearBtn.hidden = toClear() === 0; };\n  btn.insertAdjacentElement('afterend', clearBtn);\n  let clearTimer = null;\n  let clearArmed = false;\n  const resetClear = () => {\n    if (clearTimer !== null) clearTimeout(clearTimer);\n    clearTimer = null;\n    clearArmed = false;\n    clearBtn.classList.remove('is-armed');\n    clearBtn.textContent = ui.clear;\n    showClear();\n  };\n  const armClear = () => {\n    clearArmed = true;\n    clearBtn.classList.add('is-armed');\n    clearBtn.textContent = ui.clearConfirm.replace('{n}', toClear());\n    clearTimer = setTimeout(resetClear, 4000);\n  };\n  clearBtn.addEventListener('click', () => {\n    if (!clearArmed) {\n      armClear();\n      return;\n    }\n    for (const el of document.querySelectorAll('.am-mark')) unpaint(el);\n    marks.clear();\n    // A draft is a remark the reader has not saved yet; Clear all drops it too, so no block reopens with an old kind.\n    drafts.clear();\n    try {\n      localStorage.removeItem(storeKey);\n    } catch {\n      // Storage may be off (private window, a sandboxed page); the in-memory marks still clear.\n    }\n    if (serve) saveSoon({ remark: [] });\n    resetClear();\n    document.dispatchEvent(new Event('am-remark-change'));\n  });\n  const save = () => {\n    try {\n      localStorage.setItem(storeKey, JSON.stringify([...marks.values()]));\n    } catch {\n      // Storage may be off (private window, a sandboxed page); marks then last until the page closes.\n    }\n    if (serve) saveSoon({ remark: [...marks.values()] });\n    // The reply bar (reply.js) shows the number of marks.\n    document.dispatchEvent(new Event('am-remark-change'));\n    showClear();\n  };\n\n  const chip = (el, mark) => {\n    const note = document.createElement(el.localName === 'table' ? 'caption' : 'span');\n    note.className = 'am-mark-note';\n    const kind = document.createElement('b');\n    kind.textContent = ui.kinds[mark.kind];\n    note.append(kind, mark.note ? ` ${mark.note}` : '');\n    return note;\n  };\n  const clearChip = (el) => el.querySelector(':scope > .am-mark-note')?.remove();\n  const paint = (el, mark) => {\n    clearChip(el);\n    el.classList.add('am-mark');\n    el.dataset.kind = mark.kind;\n    // Inside the block, so a list item stays a child of its list. A table takes it as its caption; a list item with a sub-list shows\n    // it under its own text, before the sub-list.\n    const sub = el.querySelector(':scope > ul, :scope > ol');\n    if (el.localName === 'table') el.prepend(chip(el, mark));\n    else if (sub) sub.before(chip(el, mark));\n    else el.append(chip(el, mark));\n  };\n  const unpaint = (el) => {\n    clearChip(el);\n    el.classList.remove('am-mark');\n    delete el.dataset.kind;\n  };\n  showClear();\n  if (marks.size) for (const [el, key] of keyMap()) if (marks.has(key)) paint(el, marks.get(key));\n\n  // The popover edits one block. Save stays off until a kind is picked, and a hint says so. 1\u20134 pick a kind from the keyboard and\n  // move to the note; Ctrl / Cmd + Enter saves. A popover closed without Save keeps its kind and note as a draft for that block until the page reloads.\n  const pop = document.createElement('div');\n  pop.className = 'am-remark-pop';\n  pop.hidden = true;\n  pop.setAttribute('role', 'dialog');\n  pop.setAttribute('aria-label', ui.button);\n  document.body.append(pop);\n  let opener = null;\n  let anchor = null;\n  let keepDraft = null;\n  const close = (restoreFocus) => {\n    if (pop.hidden) return;\n    keepDraft?.();\n    keepDraft = null;\n    pop.hidden = true;\n    if (restoreFocus) (opener?.isConnected && opener !== document.body ? opener : btn).focus();\n  };\n  const place = () => {\n    const rect = anchor.getBoundingClientRect();\n    const rtl = getComputedStyle(document.documentElement).direction === 'rtl';\n    const x = rtl ? rect.right - pop.offsetWidth : rect.left;\n    // Under the block; a block taller than the window gets the popover at the bottom of the window instead.\n    const y = Math.min(rect.bottom + 6, window.innerHeight - pop.offsetHeight - 8);\n    pop.style.left = `${window.scrollX + Math.min(Math.max(8, x), window.innerWidth - pop.offsetWidth - 8)}px`;\n    pop.style.top = `${window.scrollY + Math.max(8, y)}px`;\n  };\n  const make = (tag, props) => Object.assign(document.createElement(tag), props);\n  const open = (el) => {\n    const key = keyMap().get(el);\n    const mark = marks.get(key);\n    const draft = drafts.get(key);\n    let kind = draft?.kind ?? mark?.kind ?? '';\n    opener = document.activeElement;\n    anchor = el;\n\n    const note = make('textarea', { rows: 2, placeholder: ui.hint, value: draft?.note ?? mark?.note ?? '' });\n    note.setAttribute('aria-label', ui.hint);\n    const keep = make('button', { type: 'button', className: 'am-btn', textContent: ui.save, disabled: !kind });\n    const need = make('span', { className: 'am-remark-need', textContent: ui.need, hidden: Boolean(kind) });\n    keepDraft = () => {\n      if (kind || note.value.trim()) drafts.set(key, { kind, note: note.value });\n      else drafts.delete(key);\n      showClear();\n    };\n    const done = () => { drafts.delete(key); keepDraft = null; showClear(); };\n    keep.addEventListener('click', () => {\n      done();\n      const saved = { key, kind, note: note.value.trim() };\n      marks.set(key, saved);\n      save();\n      paint(el, saved);\n      close(true);\n    });\n    const actions = make('div', { className: 'am-remark-actions' });\n    actions.append(keep);\n    if (mark) {\n      const drop = make('button', { type: 'button', className: 'am-btn', textContent: ui.remove });\n      drop.addEventListener('click', () => {\n        done();\n        marks.delete(key);\n        save();\n        unpaint(el);\n        close(true);\n      });\n      actions.append(drop);\n    }\n    const choose = (k) => {\n      kind = k;\n      for (const other of kindBtns) other.setAttribute('aria-pressed', String(other.dataset.kind === k));\n      keep.disabled = false;\n      need.hidden = true;\n    };\n    const kindBtns = KINDS.map((k, i) => {\n      const kb = make('button', { type: 'button', className: 'am-remark-kind', textContent: ui.kinds[k] });\n      kb.dataset.kind = k;\n      kb.dataset.n = i + 1;\n      kb.setAttribute('aria-pressed', String(k === kind));\n      kb.addEventListener('click', () => choose(k));\n      return kb;\n    });\n    // Ctrl / Cmd + Enter presses Save (nothing while Save waits for a kind). A digit types into the note, so it picks a kind\n    // only while the focus is outside the note.\n    pop.onkeydown = (e) => {\n      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {\n        e.preventDefault();\n        if (!keep.disabled) keep.click();\n        return;\n      }\n      if (e.target === note || e.ctrlKey || e.metaKey || e.altKey || !/^[1-4]$/.test(e.key)) return;\n      e.preventDefault();\n      choose(KINDS[Number(e.key) - 1]);\n      note.focus();\n    };\n    actions.append(need);\n    pop.replaceChildren(make('div', { className: 'am-remark-kinds' }), note, actions);\n    pop.firstChild.append(...kindBtns);\n    pop.hidden = false;\n    place();\n    (kindBtns.find((b) => b.dataset.kind === kind) ?? kindBtns[0]).focus({ preventScroll: true });\n  };\n\n  // Picking works only while remark mode is on. A click on a marked block edits its mark, on a plain block starts one.\n  // The block under the pointer gets an outline: the same blockAt decides what is outlined and what a click picks.\n  let hover = null;\n  const track = (e) => {\n    const el = e.type === 'mouseout' && e.relatedTarget === null ? null : blockAt(e.target);\n    if (el === hover) return;\n    hover?.classList.remove('am-remark-hover');\n    hover = el;\n    hover?.classList.add('am-remark-hover');\n  };\n  const pick = (e) => {\n    const el = blockAt(e.target);\n    if (el) open(el);\n  };\n  // The keyboard picks too: while the mode is on, every block takes focus with Tab, and Enter or Space opens its popover. A block\n  // that already had a tabindex keeps it; only the ones the mode added lose it again.\n  const pickKey = (e) => {\n    if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey || !e.target.hasAttribute?.('data-am-pick')) return;\n    e.preventDefault();\n    open(e.target);\n  };\n  const focusable = (on) => {\n    if (!on && !keys) return; // the mode starts off: a page nobody marked builds no block keys\n    for (const el of keyMap().keys()) {\n      if (on && !el.hasAttribute('tabindex')) {\n        el.tabIndex = 0;\n        el.setAttribute('data-am-pick', '');\n      } else if (!on && el.hasAttribute('data-am-pick')) {\n        el.removeAttribute('tabindex');\n        el.removeAttribute('data-am-pick');\n      }\n    }\n  };\n  const setMode = (on) => {\n    btn.classList.toggle('is-on', on);\n    btn.setAttribute('aria-pressed', String(on));\n    const toggle = on ? 'addEventListener' : 'removeEventListener';\n    document.body[toggle]('click', pick);\n    document.body[toggle]('mouseover', track);\n    document.body[toggle]('mouseout', track);\n    document.body[toggle]('keydown', pickKey);\n    focusable(on);\n    if (!on) {\n      track({ type: 'mouseout', relatedTarget: null });\n      close(false);\n    }\n  };\n  btn.addEventListener('click', () => setMode(btn.getAttribute('aria-pressed') !== 'true'));\n  document.addEventListener('keydown', (e) => {\n    if (e.key === 'Escape') close(true);\n  });\n  // A click outside the popover closes it; the same click may then start another mark.\n  document.addEventListener('click', (e) => {\n    if (!pop.hidden && !pop.contains(e.target)) close(false);\n  }, true);\n  setMode(false);\n\n  // What the Reply button reads: the marked blocks that are on the page, in page order.\n  window.__amRemarkData = () => {\n    if (!marks.size) return [];\n    const live = [];\n    for (const [el, key] of keyMap()) {\n      const mark = marks.get(key);\n      if (mark) live.push({ panel: panelOf(el), quote: quote(blockText(el)), kind: mark.kind, note: mark.note });\n    }\n    return live;\n  };\n})();\n})();\n(() => {\n// Pure planner for justified (\"photo wall\") rows on sheet pages. No DOM access.\n//\n// This file must stay inlinable into the page script: top-level declarations only, no imports, and the exports are\n// `planLayout` and the constants the DOM adapter shares (STEP, MAX_SCALE, MIN_SCALE). The page build strips the `export ` keyword,\n// and test/layout-plan.test.js checks that this still works.\n//\n// planLayout({ width, gap, cols, panels }) -> { rows: [{ columns: [{ panels: [index, ...], width }], height }] }\n//\n// Input (all lengths in px):\n//   width   container width\n//   gap     space between columns, and between two panels stacked in one column\n//   cols    most columns in one row (the planner never uses more than MAX_COLUMNS, but spans stay shares of `cols`)\n//   panels  one entry per panel, in reading order:\n//     samples   [{ w, h }] panel height at sampled widths, ascending by w (heights between samples are interpolated)\n//     minWidth  narrowest feasible width (clamped to `width`)\n//     maxWidth  widest useful width; beyond it the panel only gains empty space (default: no limit)\n//     natural   natural diagram width for a diagram-only panel (default: none)\n//     pad       panel width not used by the diagram (padding and border; default 0)\n//     span      the author's width hint in grid columns (default 1); span >= cols keeps the panel alone in its row\n//\n// Output: { rows, maxScale }. Rows are in reading order; a row is a list of columns (at most `cols`); a column holds one panel or two\n// consecutive panels, stacked. For integer inputs the column widths plus the gaps between them equal `width`.\n// Rows are chosen by dynamic programming over break points; widths by a search in STEP px steps. Cost per row:\n//   H = tallest column; waste = sum((H - columnHeight) * columnWidth) + sum over diagrams wider than maxWidth of (w - maxWidth) * h\n//   dev = sum(((w - preferred) / oneColumn)^2) + SCALE_WEIGHT * sum over diagrams of (ln(scale) / ln(MAX_SCALE))^2\n//   cost = waste / 1000 + PREF_WEIGHT * dev * H\n// Scale band: diagrams on one page stay at similar sizes. With the result's `maxScale` as the diagram size limit, a diagram is\n// shown at scale min(maxScale, (width - pad) / natural). The planner tries a few bands [lo, lo * BAND_RATIO] (lo in BAND_LOS) and\n// keeps the cheapest plan in which no diagram is narrower than scale lo and none is shown above the band's top, so the largest and\n// smallest diagram scale on the page differ by at most BAND_RATIO. A panel wider than its diagram's top size keeps the diagram at\n// that size, and the page script must set the diagram's max-width to natural * maxScale. The band starts no higher than the\n// largest scale the page allows the least roomy diagram, so one wide diagram lowers the band for the others.\n// If no band is feasible the plan is made without a band (maxScale = MAX_SCALE); if no plan fits (or the input is unusable) the\n// result is a single column: one panel per row at the full width.\n\nconst STEP = 10;\nconst MAX_SCALE = 1.25;\nconst MIN_SCALE = 0.75; // the narrowest a diagram is shown, as a share of its natural width\nconst MAX_COLUMNS = 6; // rows with more columns are unreadable, and the search grows steeply with the column count\nconst BAND_RATIO = 1.25; // the largest and smallest diagram scale on a page differ by at most this\nconst BAND_LOS = [MIN_SCALE, 0.85, 0.95, 1]; // lower ends tried for the band; lo * BAND_RATIO is the upper end (1.25 means no upper limit)\nconst SCALE_WEIGHT = 3;\nconst PREF_WEIGHT = 0.15;\n\nfunction heightAt(samples, w) {\n  const i = samples.findIndex((s) => s.w >= w);\n  if (i === -1) return samples[samples.length - 1].h;\n  if (i === 0) return samples[0].h;\n  const a = samples[i - 1];\n  const b = samples[i];\n  return a.h + ((b.h - a.h) * (w - a.w)) / (b.w - a.w);\n}\n\n// Every way to split `len` consecutive panels into columns of 1 or 2 panels, as lists of column sizes.\nfunction splits(len) {\n  if (len === 0) return [[]];\n  return [1, 2].filter((k) => k <= len).flatMap((k) => splits(len - k).map((rest) => [k, ...rest]));\n}\n\nfunction singleColumn(width, panels) {\n  return { rows: panels.map((_, i) => ({ columns: [{ panels: [i], width }], height: 0 })) };\n}\n\nfunction planLayout({ width, gap = 0, cols = 3, panels }) {\n  const usable = Number.isFinite(width) && width > 0 && panels.every((p) => Array.isArray(p.samples) && p.samples.length > 0);\n  if (!usable) return singleColumn(width, panels);\n\n  // `cols` stays the unit of the author's spans; no row gets more than MAX_COLUMNS columns however large `cols` is.\n  const maxColumns = Math.min(cols, MAX_COLUMNS);\n  const oneColumn = Math.max(1, (width - gap * (cols - 1)) / cols);\n  // Per-panel limits. With a band [lo, lo * BAND_RATIO], a diagram is no narrower than scale lo and shown at most at the top of the\n  // band: a wider panel keeps it at that size and gains empty space, which the cost counts as waste.\n  const prepare = (lo) => panels.map((p) => {\n    const pad = p.pad ?? 0;\n    const diagram = lo > 0 && p.natural > 0;\n    const scaleCap = diagram ? Math.min(MAX_SCALE, lo * BAND_RATIO) : MAX_SCALE;\n    return {\n      ...p,\n      minWidth: Math.min(width, Math.max(Math.ceil(p.minWidth || 0), diagram ? Math.ceil(p.natural * lo + pad) : 0)),\n      maxWidth: Math.min(p.maxWidth ?? Infinity, diagram ? p.natural * scaleCap + pad : Infinity),\n      scaleCap,\n      pad,\n      preferred: Math.min(width, (p.span ?? 1) * oneColumn + ((p.span ?? 1) - 1) * gap),\n      alone: (p.span ?? 1) >= cols,\n    };\n  });\n  let info = prepare(0);\n  // Beyond its maxWidth a panel only gains empty space, so its height stops changing there (matters when a band lowers maxWidth).\n  const heightOf = (p, w) => heightAt(p.samples, Math.min(w, p.maxWidth));\n  const columnHeight = (col, w) => col.reduce((h, k) => h + heightOf(info[k], w), 0) + gap * (col.length - 1);\n\n  function bestColumns(columns) {\n    const avail = width - gap * (columns.length - 1);\n    const mins = columns.map((c) => Math.max(...c.map((k) => info[k].minWidth)));\n    const minsFrom = mins.map((_, n) => mins.slice(n).reduce((s, w) => s + w, 0));\n    if (minsFrom[0] > avail) return null;\n    let best = null;\n    const evaluate = (ws) => {\n      const hs = ws.map((w, n) => columnHeight(columns[n], w));\n      const H = Math.max(...hs);\n      let waste = 0;\n      let dev = 0;\n      ws.forEach((w, n) => {\n        waste += (H - hs[n]) * w;\n        for (const k of columns[n]) {\n          const p = info[k];\n          if (w > p.maxWidth) waste += (w - p.maxWidth) * heightOf(p, w);\n          dev += ((w - p.preferred) / oneColumn) ** 2;\n          if (p.natural > 0) {\n            const scale = Math.min(p.scaleCap, Math.max(w - p.pad, 1) / p.natural);\n            dev += SCALE_WEIGHT * (Math.log(scale) / Math.log(MAX_SCALE)) ** 2;\n          }\n        }\n      });\n      const cost = waste / 1000 + PREF_WEIGHT * dev * H;\n      if (!best || cost < best.cost) best = { cost, ws, height: H, columns };\n    };\n    const choose = (n, used, ws) => {\n      if (n === columns.length - 1) {\n        const w = avail - used;\n        if (w >= mins[n]) evaluate([...ws, w]);\n        return;\n      }\n      for (let w = mins[n]; used + w + minsFrom[n + 1] <= avail; w += STEP) choose(n + 1, used + w, [...ws, w]);\n    };\n    choose(0, 0, []);\n    return best;\n  }\n\n  // Best columns for one row of panels i..j.\n  function bestRow(i, j) {\n    if (j > i && info.slice(i, j + 1).some((p) => p.alone)) return null;\n    let best = null;\n    for (const split of splits(j - i + 1)) {\n      if (split.length > maxColumns) continue;\n      let next = i;\n      const columns = split.map((size) => Array.from({ length: size }, () => next++));\n      const r = bestColumns(columns);\n      if (r && (!best || r.cost < best.cost)) best = r;\n    }\n    return best;\n  }\n\n  // Row breaks in reading order, for the band set up in `info`. A row holds at most 2 * maxColumns panels. Null if nothing fits.\n  function solve() {\n    const n = panels.length;\n    const total = Array(n + 1).fill(Infinity);\n    const from = Array(n + 1).fill(-1);\n    const chosen = Array(n + 1).fill(null);\n    total[0] = 0;\n    for (let j = 1; j <= n; j++) {\n      for (let i = Math.max(0, j - 2 * maxColumns); i < j; i++) {\n        if (total[i] === Infinity) continue;\n        const r = bestRow(i, j - 1);\n        if (r && total[i] + r.cost < total[j]) {\n          total[j] = total[i] + r.cost;\n          from[j] = i;\n          chosen[j] = r;\n        }\n      }\n    }\n    if (total[n] === Infinity) return null;\n    const rows = [];\n    for (let j = n; j > 0; j = from[j]) {\n      const r = chosen[j];\n      rows.unshift({ columns: r.columns.map((panelsInColumn, c) => ({ panels: panelsInColumn, width: r.ws[c] })), height: r.height });\n    }\n    return { rows, cost: total[n] };\n  }\n\n  let best = null;\n  const diagrams = panels.filter((p) => p.natural > 0);\n  if (diagrams.length > 1) {\n    // No diagram can be shown larger than the page allows, so the band cannot start above the smallest of those limits.\n    const reach = Math.min(...diagrams.map((p) => Math.min(MAX_SCALE, Math.max(width - (p.pad ?? 0), 1) / p.natural)));\n    for (const lo of new Set([...BAND_LOS.filter((x) => x < reach), reach])) {\n      info = prepare(lo);\n      const r = solve();\n      if (r && (!best || r.cost < best.cost)) best = { ...r, maxScale: Math.min(MAX_SCALE, lo * BAND_RATIO) };\n    }\n    info = prepare(0);\n  }\n  best ??= solve();\n  return best ? { rows: best.rows, maxScale: best.maxScale ?? MAX_SCALE } : singleColumn(width, panels);\n}\n\n// DOM adapter for the sheet's justified (\"photo wall\") layout. Not a module: compose.js puts it after src/runtime/layout-plan.js\n// (which defines planLayout and the shared STEP, MAX_SCALE, MIN_SCALE) inside one function scope of the page script.\n//\n// It measures every panel at sampled widths, asks planLayout for rows and column widths, and applies them with flexbox.\n// The rendered HTML keeps the plain CSS grid: with JavaScript off, at the single-column breakpoint, or while printing, the grid is what\n// shows (the planned widths belong to the screen width, so print never gets a mix of the two); after printing the layout comes back.\n\n// A diagram is never drawn under MIN_SCALE of its natural width, the floor the planner keeps: below it the text is too small to read,\n// so its figure scrolls sideways instead. This covers what the planner does not size: the plain grid, a phone, a one-panel page and a\n// panel that holds more than the diagram. The svg width follows the reader's text size (page.js), so the floor follows am-scale;\n// restore() puts it back after resetting the inline styles. Printing drops it (base.css).\nconst floorDiagrams = () => {\n  for (const svg of document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas) > svg')) {\n    const width = Number(svg.getAttribute('width'));\n    if (width > 0) svg.style.minWidth = `${Math.floor(width * MIN_SCALE)}px`;\n  }\n};\nfloorDiagrams();\naddEventListener('am-scale', floorDiagrams);\n\nconst grid = document.querySelector('.am-grid');\nconst panels = grid ? [...grid.children].filter((el) => el.classList.contains('am-panel')) : [];\n\nif (panels.length > 1) {\n  const SINGLE_COLUMN = '(max-width: 760px)'; // the single-column breakpoint in src/themes/base.css\n  const TWO_COLUMNS = '(max-width: 1100px)'; // below this the CSS grid has two columns\n  const SAMPLE_STEP = 20; // width sampling step, px; the planner interpolates between samples\n  // The width floors are text sizes (px at scale 1). They take the page scale on every pass, so a runtime change of --am-scale re-plans.\n  const TEXT_MIN = 260; // text keeps at least about 16 CJK characters per line\n  const TABLE_COL_MIN = 96; // per table column, px\n  const TABLE_COL_COMFORT = 220; // a table column this wide reads three or four words per line\n  const TABLE_WORD_MAX = 160; // a longer word (an id, a path) counts as this wide and may break inside its cell when room is short\n  const KV_COL_MIN = 120; // per key-value column, px: a value of two short words stays on one line\n  const DIAGRAM_MIN = 160;\n  const RESIZE_DELAY = 150;\n  const pageScale = () => {\n    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--am-scale'));\n    return Number.isFinite(scale) && scale > 0 ? scale : 1;\n  };\n  const OVERFLOWING = '.am-table-wrap, .am-diagram, .am-annot-scroll, pre';\n\n  // The first-row cells of each table carry the column widths fitTables() sets, so restore() resets them too.\n  const tables = [...grid.querySelectorAll('.am-table-wrap > table')];\n  const headCells = (table) => [...(table.rows[0]?.cells ?? [])];\n  const original = new Map([grid, ...panels, ...grid.querySelectorAll('.am-diagram > svg'), ...tables.flatMap(headCells)].map((el) => [el, el.getAttribute('style')]));\n  const restoreStyle = (el) => (original.get(el) === null ? el.removeAttribute('style') : el.setAttribute('style', original.get(el)));\n\n  // Back to the plain grid markup and styles.\n  const restore = () => {\n    for (const box of grid.querySelectorAll(':scope > .am-col')) box.replaceWith(...box.children);\n    for (const el of original.keys()) restoreStyle(el);\n    for (const table of tables) table.classList.remove('am-table-fit');\n    floorDiagrams();\n  };\n\n  // The author's width hint, rendered as data-span only when the author wrote one. The inline grid-column is the no-JavaScript fallback\n  // and may hold spans the server added, so it is never read here.\n  const spanHint = (el) => Number(el.dataset.span) || 1;\n  const diagramOnly = (el) => {\n    const body = el.querySelector(':scope > .am-panel-body');\n    return body && body.children.length === 1 ? body.querySelector(':scope > .am-diagram > svg') : null;\n  };\n  const naturalWidth = (svg) => Number(svg.getAttribute('width')) || 0;\n\n  // The width each column of a table reads well at: its natural width, but no wider than TABLE_COL_COMFORT unless its longest word\n  // needs more. Below it the cells wrap one word per line, so a panel with a table is not planned narrower than the sum, and\n  // fitTables() keeps each column at its share (the browser would otherwise give the room to the longest column).\n  // A column's floor is its longest word, but no more than TABLE_WORD_MAX: a long id would otherwise hold its column at full width and\n  // leave a prose column one word per line. fitTables() lets such a word break (am-table-fit) when the table is short of room.\n  const columnWidths = new Map();\n  function comfortableWidth(table, scale) {\n    const saved = table.getAttribute('style');\n    const columns = (width) => {\n      table.style.width = width;\n      return headCells(table).map((cell) => cell.getBoundingClientRect().width);\n    };\n    const most = columns('max-content');\n    const unbroken = columns('min-content');\n    const least = unbroken.map((w) => Math.min(w, TABLE_WORD_MAX * scale));\n    if (saved === null) table.removeAttribute('style');\n    else table.setAttribute('style', saved);\n    // A max-content column comes out a fraction under its text in Chrome, enough to wrap the last word, so it gets one pixel more.\n    const want = most.map((w, i) => Math.min(Math.ceil(w) + 1, Math.max(least[i], TABLE_COL_COMFORT * scale)));\n    // unbroken: each column's longest word. A column the browser lays out is at least that wide, whatever its min-width, so\n    // fitTables() turns am-table-fit on when the columns would not fit at those widths, even if the capped widths do.\n    columnWidths.set(table, { least, want, unbroken });\n    return want.reduce((sum, w) => sum + w, 0);\n  }\n\n  // After the layout: each column gets at least its comfortable width, scaled down toward its longest word when the panel came out\n  // narrower than planned (a page narrower than the table), so a table scrolls sideways only when even its longest words do not fit.\n  function fitTables() {\n    for (const [table, { least, want, unbroken }] of columnWidths) {\n      // Each width is rounded up to a whole pixel (a column a fraction too narrow wraps its last word), so keep a pixel per column spare.\n      const room = table.parentElement.clientWidth - want.length;\n      const low = least.reduce((s, w) => s + w, 0);\n      const high = want.reduce((s, w) => s + w, 0);\n      const k = high > room ? Math.max(0, (room - low) / (high - low || 1)) : 1;\n      const widths = want.map((w, i) => Math.ceil(least[i] + (w - least[i]) * k));\n      headCells(table).forEach((cell, i) => { cell.style.minWidth = `${widths[i]}px`; });\n      // Without am-table-fit a column holds its longest word, so a long id can widen the table past the room the widths left.\n      const whole = widths.reduce((s, w, i) => s + Math.max(w, unbroken[i]), 0);\n      table.classList.toggle('am-table-fit', high > room || whole > room);\n    }\n  }\n\n  // Height (and, for panels with tables or code, the narrowest width without sideways scrolling) at sampled widths.\n  // Only one panel is displayed while it is measured, so each width change lays out that panel alone.\n  function measure(width) {\n    const scale = pageScale();\n    grid.style.display = 'block';\n    for (const el of panels) {\n      el.style.display = 'none';\n      el.style.boxSizing = 'border-box';\n      for (const svg of el.querySelectorAll('.am-diagram > svg')) {\n        svg.style.width = '100%';\n        svg.style.maxWidth = `${naturalWidth(svg) * MAX_SCALE}px`;\n      }\n    }\n    const info = panels.map((el) => {\n      const svg = diagramOnly(el);\n      const svgs = [...el.querySelectorAll('.am-diagram > svg')];\n      const scrollers = el.querySelectorAll(OVERFLOWING);\n      const tableCols = Math.max(0, ...[...el.querySelectorAll('table tr:first-child')].map((tr) => tr.children.length));\n      el.style.display = '';\n      el.style.width = `${width}px`;\n      const pad = svg ? el.offsetWidth - svg.parentElement.clientWidth : 0;\n      const natural = svg ? naturalWidth(svg) : 0;\n      const shrunk = Math.max(0, ...svgs.map((s) => naturalWidth(s) * MIN_SCALE)) + (svg ? pad : 34);\n      const tableFloors = [...el.querySelectorAll('.am-table-wrap > table')].map((t) => comfortableWidth(t, scale) + el.offsetWidth - t.parentElement.clientWidth);\n      // A key-value grid gets the same care: the room a table gains must not squeeze a neighbouring grid to one word per line.\n      const kvs = [...el.querySelectorAll('.am-kv')].map((kv) => (Number(kv.style.getPropertyValue('--kv-cols')) || 1) * KV_COL_MIN * scale + el.offsetWidth - kv.clientWidth);\n      const floor = svg ? Math.max(DIAGRAM_MIN * scale, natural * MIN_SCALE + pad) : Math.max(TEXT_MIN * scale, shrunk, tableCols * TABLE_COL_MIN * scale + 34, ...tableFloors, ...kvs);\n      const from = Math.min(width, Math.floor(floor / STEP) * STEP);\n      const samples = [];\n      let fits = null;\n      for (let w = from; ; w += SAMPLE_STEP) {\n        w = Math.min(w, width);\n        el.style.width = `${w}px`;\n        if (fits === null && !svg && scrollers.length && ![...scrollers].some((s) => s.scrollWidth > s.clientWidth + 1)) fits = w;\n        samples.push({ w, h: el.offsetHeight });\n        if (w === width) break;\n      }\n      el.style.display = 'none';\n      return {\n        samples,\n        minWidth: svg ? floor : Math.max(floor, fits ?? (scrollers.length ? width : 0)),\n        maxWidth: svg ? natural * MAX_SCALE + pad : Infinity,\n        natural,\n        pad,\n        span: spanHint(el),\n      };\n    });\n    for (const el of panels) {\n      el.style.display = '';\n      el.style.width = '';\n    }\n    return info;\n  }\n\n  // Each column gets a fixed width. A row adds up to the full width, so flex-wrap breaks rows by itself.\n  // Stacked panels go into a column wrapper whose last panel absorbs the extra height.\n  function apply(plan, gap) {\n    grid.style.display = 'flex';\n    grid.style.flexWrap = 'wrap';\n    grid.style.alignItems = 'stretch';\n    grid.style.gap = `${gap}px`;\n    for (const el of panels) {\n      el.style.gridColumn = '';\n      el.style.gridRow = '';\n      el.style.flex = '0 0 auto';\n    }\n    for (const row of plan.rows) {\n      for (const col of row.columns) {\n        const width = `${col.width}px`;\n        if (col.panels.length === 1) {\n          panels[col.panels[0]].style.width = width;\n          continue;\n        }\n        const box = document.createElement('div');\n        box.className = 'am-col';\n        box.style.cssText = `width:${width};flex:0 0 auto;display:flex;flex-direction:column;gap:${gap}px`;\n        panels[col.panels[0]].before(box);\n        for (const k of col.panels) {\n          panels[k].style.width = '';\n          box.append(panels[k]);\n        }\n        panels[col.panels[col.panels.length - 1]].style.flex = '1 1 auto';\n      }\n    }\n  }\n\n  // Diagram-only panels show their diagram at most at the top of the page's scale band; a wider panel gains empty space instead.\n  function capDiagrams(maxScale) {\n    for (const el of panels) {\n      const svg = diagramOnly(el);\n      if (svg) svg.style.maxWidth = `${naturalWidth(svg) * maxScale}px`;\n    }\n  }\n\n  const containerWidth = () => Math.floor(grid.getBoundingClientRect().width);\n\n  function justify() {\n    if (printing || printQuery.matches) return;\n    try {\n      // A vertical scrollbar can appear or vanish once the rows change height; plan again if the width moved.\n      // A later pass plans for the width the previous layout left, not the grid's: restoring the grid first would bring back the\n      // grid's scrollbar, so a page whose grid scrolls and whose rows do not (or the reverse) would never settle.\n      let planned = -1;\n      let laidOut = NaN;\n      for (let pass = 0; pass < 3 && planned !== laidOut; pass++) {\n        restore();\n        if (matchMedia(SINGLE_COLUMN).matches) return;\n        planned = pass === 0 ? containerWidth() : laidOut;\n        const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;\n        const cols = Math.max(1, Number(getComputedStyle(grid).getPropertyValue('--cols')) || 3);\n        const plan = planLayout({ width: planned, gap, cols: matchMedia(TWO_COLUMNS).matches ? Math.min(cols, 2) : cols, panels: measure(planned) });\n        apply(plan, gap);\n        capDiagrams(plan.maxScale);\n        fitTables();\n        laidOut = containerWidth();\n      }\n      // The width never settled: columns planned for another width would overflow or leave gaps, so show the plain grid.\n      if (planned !== laidOut) restore();\n    } catch {\n      restore();\n    }\n  }\n\n  // Printing: back to the plain grid (spans and all), and the layout again afterwards. Browsers disagree on which of the\n  // `beforeprint` event and the print media query change fires first, or at all, so listen to both; both are idempotent.\n  // While `printing` is set (beforeprint to afterprint) justify() does nothing, so a late resize cannot bring flex widths into the print layout.\n  let printing = false;\n  const printQuery = matchMedia('print');\n  let timer = 0;\n  const later = () => {\n    clearTimeout(timer);\n    timer = setTimeout(justify, RESIZE_DELAY);\n  };\n  const toPrint = () => {\n    clearTimeout(timer);\n    restore();\n  };\n  justify();\n  addEventListener('resize', later);\n  // A reader's text size changes every panel's text widths and heights, so the sheet is planned again like a resize.\n  addEventListener('am-scale', later);\n  addEventListener('beforeprint', () => {\n    printing = true;\n    toPrint();\n  });\n  addEventListener('afterprint', () => {\n    printing = false;\n    later();\n  });\n  printQuery.addEventListener('change', (e) => (e.matches ? toPrint() : later()));\n  // Late changes to panel heights: web fonts arriving, and images inside the grid finishing their load (load does not bubble, so capture it).\n  document.fonts?.ready.then(later);\n  grid.addEventListener('load', later, true);\n  // Switching theme changes paddings and fonts, hence panel heights.\n  document.querySelector('[data-am=\"theme\"]')?.addEventListener('click', later);\n}\n})();\n// The outline rail of a doc page (src/templates/doc.js): the markup already works without a script, <details> opens the list and the\n// links jump. This adds the hover dwell, the open direction, the keys, the tap outside and the marking of the current section.\n(() => {\n  const nav = document.querySelector('nav.am-toc');\n  const box = nav && nav.querySelector('details.am-outline');\n  if (!box) return;\n  const sum = box.querySelector('summary');\n  const links = Array.from(box.querySelectorAll('.am-outline-list a'));\n  const ticks = Array.from(box.querySelectorAll('.am-tick'));\n  const LIST_W = 240; // keep in step with .am-outline-list in src/themes/base.css\n  const EDGE = 10; // the 6px gap to the rail plus a margin to the viewport edge\n  let current = '';\n  let byHover = false;\n  let dwell = 0;\n  let leave = 0;\n\n  // Open away from the body when the room outside the rail fits the list; otherwise over the body. Never past the viewport.\n  const place = () => {\n    const r = sum.getBoundingClientRect();\n    const right = r.left + r.width / 2 > innerWidth / 2;\n    const room = right ? innerWidth - r.right : r.left;\n    nav.dataset.flow = room >= Math.min(LIST_W, innerWidth - 48) + EDGE ? 'out' : 'in';\n  };\n  const setOpen = (open) => {\n    if (open) place();\n    box.open = open;\n    if (!open) byHover = false;\n  };\n  const peek = (tick) => ticks.forEach((t) => t.classList.toggle('is-peek', t === tick));\n  const currentLink = () => links.find((a) => a.getAttribute('aria-current') === 'true') || links[0];\n\n  const mark = (id) => {\n    current = id;\n    ticks.forEach((t) => t.classList.toggle('is-current', t.dataset.id === id));\n    links.forEach((a) => {\n      if (a.getAttribute('href') === `#panel-${id}`) a.setAttribute('aria-current', 'true');\n      else a.removeAttribute('aria-current');\n    });\n  };\n  const sections = ticks.map((t) => document.getElementById(`panel-${t.dataset.id}`)).filter(Boolean);\n  if (sections.length) mark(sections[0].id.slice(6));\n  if (sections.length && 'IntersectionObserver' in window) {\n    // A thin band a third of the way down the viewport: the section across it is the one being read.\n    const seen = new Set();\n    const io = new IntersectionObserver((entries) => {\n      entries.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));\n      const hit = sections.filter((s) => seen.has(s)).pop();\n      if (hit && hit.id.slice(6) !== current) mark(hit.id.slice(6));\n    }, { rootMargin: '-30% 0px -65% 0px' });\n    sections.forEach((s) => io.observe(s));\n  }\n\n  place();\n  addEventListener('resize', place);\n\n  // Mouse: dwelling on the rail opens the list, leaving it closes a list opened that way. A tap or click opens it for good.\n  box.addEventListener('pointerenter', (e) => {\n    clearTimeout(leave);\n    if (e.pointerType !== 'mouse' || box.open) return;\n    dwell = setTimeout(() => { setOpen(true); byHover = true; }, 300);\n  });\n  box.addEventListener('pointerleave', () => {\n    clearTimeout(dwell);\n    // A link the keyboard moved into keeps the list open; focusout closes it once the focus leaves the nav.\n    if (byHover) leave = setTimeout(() => { if (!nav.contains(document.activeElement)) setOpen(false); }, 250);\n  });\n  sum.addEventListener('click', (e) => {\n    clearTimeout(dwell);\n    if (box.open && byHover) { e.preventDefault(); byHover = false; return; }\n    place();\n  });\n  box.addEventListener('toggle', () => { if (box.open) peek(null); });\n\n  // Keyboard: the summary opens with Enter or Space (native); arrows move through the links; Esc closes and returns to the rail.\n  sum.addEventListener('focus', () => {\n    if (sum.matches(':focus-visible')) peek(ticks.find((t) => t.dataset.id === current));\n  });\n  sum.addEventListener('blur', () => peek(null));\n  nav.addEventListener('keydown', (e) => {\n    if (e.key === 'Escape' && box.open) {\n      e.preventDefault();\n      setOpen(false);\n      sum.focus();\n      return;\n    }\n    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;\n    const at = links.indexOf(document.activeElement);\n    if (at < 0 && e.target !== sum) return;\n    e.preventDefault();\n    if (!box.open) setOpen(true);\n    let next;\n    if (e.key === 'Home') next = links[0];\n    else if (e.key === 'End') next = links[links.length - 1];\n    else if (at < 0) next = e.key === 'ArrowDown' ? currentLink() : links[links.length - 1];\n    else next = links[Math.min(links.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];\n    next.focus();\n  });\n  nav.addEventListener('focusout', (e) => {\n    if (box.open && e.relatedTarget && !nav.contains(e.relatedTarget)) setOpen(false);\n  });\n\n  // Choosing a section or tapping outside closes the list.\n  links.forEach((a) => a.addEventListener('click', () => setOpen(false)));\n  document.addEventListener('pointerdown', (e) => { if (box.open && !nav.contains(e.target)) setOpen(false); });\n  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.open && !nav.contains(e.target)) setOpen(false); });\n})();\n\n// The toolbar's Export menu: Copy as image, Download PNG and Save as PDF. The menu is a native popover that src/render.js writes next to\n// the toolbar (a click on the button, Esc and a click outside open and close it with no script); this script shows the button, moves\n// focus with the arrow keys, says why an item cannot run, and does the work. A browser without popovers gets the same menu from a class\n// toggle instead of losing it.\n//\n// Copy and Download share one rasterizer. An item that cannot run is marked aria-disabled and carries the reason as its muted second\n// line (also its accessible description), never as the toolbar button's text: no rasterizer disables both; a preview frame whose feature\n// policy forbids clipboard-write, or a missing async Clipboard API / secure context, disables only Copy. Chromium and Firefox (as of\n// version 160) can rasterize the page; Safari and unknown browsers keep both items but carry a note that the effect is not guaranteed.\n// A refused copy reports a failure and never falls back to downloading. Save as PDF is the browser's print dialog and always works\n// (the page's print CSS hides the toolbar and the menu).\n//\n// Pipeline: clone the page body \u2192 inline every computed style (CSS variables are resolved there, so a clone keeps theme colours and\n// sizes) and the ::before / ::after decorations \u2192 wrap it in an SVG foreignObject \u2192 draw that image on a canvas \u2192 toBlob('image/png')\n// \u2192 navigator.clipboard.write(new ClipboardItem(...)), passing the blob as a promise so the write keeps the user's click activation,\n// or a download through <a download>.\n(() => {\n  const XHTML = 'http://www.w3.org/1999/xhtml';\n  const SVG = 'http://www.w3.org/2000/svg';\n  const MAX_DIM = 16384;        // Chrome refuses a canvas wider or taller than this\n  const MAX_AREA = 268435456;   // and one with more pixels than this (16384 * 16384)\n\n  const btn = document.querySelector('[data-am=\"export\"]');\n  const menu = document.getElementById('am-export');\n  if (!btn || !menu) return;\n  const main = document.querySelector('main.am-sheet, main.am-doc');\n  if (!main) return;\n  const items = [...menu.querySelectorAll('[data-export]')];\n  const item = (kind) => menu.querySelector(`[data-export=\"${kind}\"]`);\n  const [copyItem, downloadItem, pdfItem] = ['copy', 'download', 'pdf'].map(item);\n  const note = (el) => document.getElementById(el.getAttribute('aria-describedby'));\n  const text = menu.dataset;\n\n  const canRasterize = typeof XMLSerializer !== 'undefined' && typeof document.createElement('canvas').getContext === 'function';\n  const canCopy = window.isSecureContext && typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard?.write === 'function';\n  // Chromium (including an embedded Chromium without navigator.userAgentData, whose UA still names Chrome/) and Firefox can rasterize\n  // the page. Safari and unknown browsers are not rejected outright: their items stay usable but carry a note that the effect is not\n  // guaranteed.\n  const brands = navigator.userAgentData?.brands;\n  const chromium = brands ? brands.some((b) => /Chromium/.test(b.brand)) : /\\bChrome\\//.test(navigator.userAgent);\n  const gecko = /\\bFirefox\\//.test(navigator.userAgent);\n  const native = Object.hasOwn(HTMLElement.prototype, 'popover') && typeof menu.showPopover === 'function';\n  btn.hidden = false;\n\n  const idle = btn.textContent;\n  // The button keeps its name (\"Export\") while its text shows progress, so a screen reader hears each result through a hidden live\n  // region beside it. aria-live, not\n  // role=\"status\": the live-update notice owns role=\"status\" (src/runtime/page.js), and the two must stay apart.\n  const status = document.createElement('span');\n  status.setAttribute('aria-live', 'polite');\n  status.dataset.am = 'export-status';\n  status.className = 'am-visually-hidden';\n  btn.after(status);\n  btn.setAttribute('aria-label', idle);\n  // Short feedback on the button itself, restored after a moment; the live region carries the same words.\n  const say = (message, restore) => {\n    btn.textContent = message;\n    status.textContent = message;\n    clearTimeout(say.timer);\n    if (restore) say.timer = setTimeout(() => { btn.textContent = idle; }, 1800);\n  };\n\n  // An item that can never run here (aria-disabled, reason as its second line), in the order of the conditions the page can act on.\n  const unavailable = new Map();\n  if (!canRasterize) {\n    unavailable.set(copyItem, text.unavailableBrowser);\n    unavailable.set(downloadItem, text.unavailableBrowser);\n  } else {\n    if (document.featurePolicy && document.featurePolicy.allowsFeature('clipboard-write') === false) unavailable.set(copyItem, text.unavailablePolicy);\n    else if (!canCopy) unavailable.set(copyItem, text.unavailableClipboard);\n    // Safari and unknown browsers can draw the page often enough to keep the items, but the result is not guaranteed.\n    if (!chromium && !gecko) for (const el of [copyItem, downloadItem]) if (!unavailable.has(el)) note(el).textContent = text.unverifiedEffect;\n  }\n  for (const [el, reason] of unavailable) note(el).textContent = reason;\n\n  // A running export blocks the next copy or download (a second full-page rasterization beside the first); Save as PDF stays free.\n  let busy = false;\n  const sync = () => {\n    for (const el of items) {\n      const off = unavailable.has(el) || (busy && el !== pdfItem);\n      if (off) el.setAttribute('aria-disabled', 'true');\n      else el.removeAttribute('aria-disabled');\n    }\n    if (busy) btn.setAttribute('aria-busy', 'true');\n    else btn.removeAttribute('aria-busy');\n  };\n  sync();\n\n  // A stylesheet of only the local font declarations, so a font a theme embeds still draws inside the SVG.\n  const fontFaceCss = () => {\n    let css = '';\n    for (const sheet of document.styleSheets) {\n      let rules;\n      try { rules = sheet.cssRules; } catch { continue; } // a cross-origin sheet has no readable rules; pages never carry one\n      for (const rule of rules) {\n        if (rule.type === 5 /* CSSRule.FONT_FACE_RULE */) css += `${rule.cssText}\\n`;\n      }\n    }\n    return css;\n  };\n\n  // Copy every computed declaration of src onto dst. The clone then needs no page stylesheet: var() is already resolved.\n  const inlineStyle = (src, dst) => {\n    const cs = getComputedStyle(src);\n    let css = '';\n    for (let i = 0; i < cs.length; i++) {\n      const name = cs[i];\n      const value = cs.getPropertyValue(name);\n      if (value) css += `${name}:${value};`;\n    }\n    dst.style.cssText = css;\n  };\n\n  // A ::before / ::after box exists only while the rule applies, so copy its computed declarations into a rule of its own. Each element\n  // that has one gets a data-cp marker; the marker keeps the rule from touching any other node in the picture.\n  let cpSeq = 0;\n  const pseudoRule = (src, dst, pseudo) => {\n    // The header's spacer keeps text clear of the toolbar (base.css); a picture has no toolbar, so it has no spacer.\n    if (pseudo === '::before' && src.classList.contains('am-head')) return '';\n    const cs = getComputedStyle(src, pseudo);\n    const content = cs.getPropertyValue('content');\n    if (!content || content === 'none' || content === 'normal') return '';\n    let css = '';\n    for (let i = 0; i < cs.length; i++) {\n      const name = cs[i];\n      const value = cs.getPropertyValue(name);\n      if (value) css += `${name}:${value};`;\n    }\n    if (!css) return '';\n    const mark = dst.getAttribute('data-cp') ?? String(++cpSeq);\n    dst.setAttribute('data-cp', mark);\n    return `[data-cp=\"${mark}\"]${pseudo}{${css}}\\n`;\n  };\n\n  // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.\n  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*=\"delta-switch\"], .am-toc, .am-remark-hover, .am-mark-note, [data-export-skip]';\n\n  function buildSvg(width, height) {\n    const clone = main.cloneNode(true);\n    // The clone has the same node order as the original, so one index walks both trees.\n    const srcNodes = [main, ...main.querySelectorAll('*')];\n    const dstNodes = [clone, ...clone.querySelectorAll('*')];\n    for (let i = 0; i < srcNodes.length; i++) {\n      inlineStyle(srcNodes[i], dstNodes[i]);\n    }\n    let pseudoCss = '';\n    for (let i = 0; i < srcNodes.length; i++) {\n      pseudoCss += pseudoRule(srcNodes[i], dstNodes[i], '::before');\n      pseudoCss += pseudoRule(srcNodes[i], dstNodes[i], '::after');\n    }\n    for (const node of clone.querySelectorAll(CHROME)) node.remove();\n    // A rasterized image is a static snapshot, not a scrollable viewport. Inlined computed styles turn auto heights\n    // into fixed fractional heights on scrolling containers (.am-table-wrap, .am-diagram, .am-annot-scroll, .am-math-block, pre),\n    // and subpixel rounding inside the foreignObject can trigger unwanted scrollbars. Reset unconstrained containers to visible and auto.\n    // For containers with an author-specified finite max-height, keep inlined height and max-height, and hide overflow.\n    for (const scroller of clone.querySelectorAll('.am-table-wrap, .am-diagram, .am-annot-scroll, .am-math-block, pre')) {\n      const maxH = parseFloat(scroller.style.maxHeight || scroller.style.getPropertyValue('max-height'));\n      if (Number.isFinite(maxH) && maxH >= 0) {\n        scroller.style.setProperty('overflow', 'hidden', 'important');\n      } else {\n        scroller.style.setProperty('overflow', 'visible', 'important');\n        scroller.style.setProperty('height', 'auto', 'important');\n        scroller.style.setProperty('max-height', 'none', 'important');\n      }\n    }\n    clone.style.margin = '0';\n    clone.style.width = `${width}px`;\n    clone.style.maxWidth = 'none';\n\n    const wrap = document.createElementNS(XHTML, 'div');\n    wrap.setAttribute('xmlns', XHTML);\n    const body = getComputedStyle(document.body);\n    wrap.style.cssText = `width:${width}px;height:${height}px;margin:0;padding:0;box-sizing:border-box;color:${body.color};font-family:${body.fontFamily};font-size:${body.fontSize};line-height:${body.lineHeight};background-color:${body.backgroundColor};background-image:${body.backgroundImage};`;\n\n    const style = document.createElementNS(XHTML, 'style');\n    style.textContent = `${fontFaceCss()}\\n${pseudoCss}`;\n    wrap.append(style, clone);\n\n    const svg = document.createElementNS(SVG, 'svg');\n    svg.setAttribute('xmlns', SVG);\n    svg.setAttribute('width', String(width));\n    svg.setAttribute('height', String(height));\n    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);\n    const foreign = document.createElementNS(SVG, 'foreignObject');\n    foreign.setAttribute('x', '0');\n    foreign.setAttribute('y', '0');\n    foreign.setAttribute('width', String(width));\n    foreign.setAttribute('height', String(height));\n    foreign.append(wrap);\n    svg.append(foreign);\n    return new XMLSerializer().serializeToString(svg);\n  }\n\n  // A canvas may not exceed the browser's dimension or area limit: shrink the pixels rather than fail on a long page. No lower bound:\n  // one would let a very long page exceed the limits again.\n  const pixelScale = (width, height) => {\n    const wanted = Math.min(2, window.devicePixelRatio || 1);\n    return Math.min(wanted, MAX_DIM / width, MAX_DIM / height, Math.sqrt(MAX_AREA / (width * height)));\n  };\n\n  async function rasterize() {\n    await document.fonts?.ready;\n    // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same\n    // for image export); the page goes live again right after.\n    const live = [...document.querySelectorAll('.am-steps--live')];\n    for (const el of live) el.classList.remove('am-steps--live');\n    let width;\n    let height;\n    let svg;\n    try {\n      const rect = main.getBoundingClientRect();\n      width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));\n      height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));\n      svg = buildSvg(width, height);\n    } finally {\n      for (const el of live) el.classList.add('am-steps--live');\n    }\n    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;\n    const image = new Image();\n    image.decoding = 'async';\n    await new Promise((resolve, reject) => {\n      image.onload = resolve;\n      image.onerror = () => reject(new Error('the browser cannot draw the page as an SVG image'));\n      image.src = url;\n    });\n    const scale = pixelScale(width, height);\n    const canvas = document.createElement('canvas');\n    canvas.width = Math.max(1, Math.round(width * scale));\n    canvas.height = Math.max(1, Math.round(height * scale));\n    const ctx = canvas.getContext('2d');\n    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);\n    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));\n    if (!blob) throw new Error('the browser could not encode the image');\n    return blob;\n  }\n\n  // The PNG is saved under the page title (letters and digits of any script, joined by dashes).\n  const fileName = () => {\n    const slug = (document.title || '').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, '-').slice(0, 40).replace(/^-+|-+$/g, '');\n    return `${slug || 'page'}.png`;\n  };\n  const download = (blob) => {\n    const link = document.createElement('a');\n    link.href = URL.createObjectURL(blob);\n    link.download = fileName();\n    document.body.append(link);\n    link.click();\n    link.remove();\n    setTimeout(() => URL.revokeObjectURL(link.href), 4000);\n  };\n\n  // Start rasterizing, then hand the pending blob to ClipboardItem and write within the same click task so the browser keeps the\n  // user's activation. Awaiting the raster first would spend it, and the write would be rejected. The write can be refused at once\n  // while the page is still being drawn; wait for both to settle, so a retry cannot start a second rasterization beside the first.\n  const copy = async () => {\n    const blobPromise = rasterize();\n    const written = (async () => {\n      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);\n    })();\n    const [write] = await Promise.allSettled([written, blobPromise]);\n    if (write.status === 'rejected') throw write.reason;\n  };\n  const save = async () => { download(await rasterize()); };\n\n  async function run(work, done) {\n    busy = true;\n    sync();\n    say(text.working, false);\n    try {\n      await work();\n      say(done, true);\n    } catch (e) {\n      console.error('[am] export failed', e);\n      say(text.failed, true);\n    } finally {\n      busy = false;\n      sync();\n    }\n  }\n\n  // The menu. Native: the popover opens and closes itself and tells us through toggle events. Fallback: the same menu toggled by a\n  // class, with Esc and a click outside handled here.\n  const isOpen = () => (native ? menu.matches(':popover-open') : menu.classList.contains('is-open'));\n  // Under the button, aligned to its inline-end edge, and inside the viewport (the toolbar scrolls sideways on a phone, so the button\n  // can sit near an edge). On a short viewport the menu is cut to the space below the button and scrolls, so every item stays reachable.\n  const place = () => {\n    const r = btn.getBoundingClientRect();\n    // clientWidth, not 100vw: the viewport width in CSS includes a classic scrollbar, so a menu sized from it can stick out.\n    const room = document.documentElement.clientWidth - 16;\n    menu.style.maxWidth = `${room}px`;\n    menu.style.minWidth = `${Math.min(200, room)}px`;\n    const width = menu.offsetWidth;\n    const rtl = getComputedStyle(btn).direction === 'rtl';\n    const left = Math.max(8, Math.min(rtl ? r.left : r.right - width, document.documentElement.clientWidth - 8 - width));\n    const top = r.bottom + 6;\n    menu.style.top = `${top}px`;\n    menu.style.left = `${left}px`;\n    menu.style.maxHeight = `${Math.max(48, document.documentElement.clientHeight - 8 - top)}px`;\n  };\n  const firstEnabled = () => items.find((el) => el.getAttribute('aria-disabled') !== 'true');\n  const opened = () => {\n    btn.setAttribute('aria-expanded', 'true');\n    place();\n    menu.style.visibility = '';\n    firstEnabled()?.focus();\n  };\n  const closed = (restoreFocus) => {\n    btn.setAttribute('aria-expanded', 'false');\n    if (restoreFocus || menu.contains(document.activeElement)) btn.focus();\n  };\n  const close = (restoreFocus = true) => {\n    if (!isOpen()) return;\n    if (native) menu.hidePopover();\n    else { menu.classList.remove('is-open'); closed(restoreFocus); }\n  };\n\n  if (native) {\n    // Place the box before it is first drawn, so it never flashes in the wrong spot.\n    menu.addEventListener('beforetoggle', (e) => {\n      btn.setAttribute('aria-expanded', String(e.newState === 'open'));\n      if (e.newState === 'open') menu.style.visibility = 'hidden';\n    });\n    menu.addEventListener('toggle', (e) => { if (e.newState === 'open') opened(); else closed(false); });\n  } else {\n    // No popover: the browser must not half-handle the attributes, and the button toggles the class itself.\n    menu.removeAttribute('popover');\n    btn.removeAttribute('popovertarget');\n    btn.addEventListener('click', () => {\n      if (isOpen()) close();\n      else { menu.classList.add('is-open'); opened(); }\n    });\n    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { e.preventDefault(); close(); } });\n    document.addEventListener('pointerdown', (e) => { if (isOpen() && !menu.contains(e.target) && !btn.contains(e.target)) close(false); });\n  }\n  window.addEventListener('resize', () => { if (isOpen()) place(); });\n\n  menu.addEventListener('keydown', (e) => {\n    const at = items.indexOf(document.activeElement);\n    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];\n    if (to !== undefined) {\n      e.preventDefault();\n      items[(to + items.length) % items.length].focus();\n    } else if (e.key === 'Tab') {\n      close(true); // focus goes back to the button and Tab then moves on from there\n    }\n  });\n\n  menu.addEventListener('click', (e) => {\n    const el = e.target.closest('[data-export]');\n    if (!el || el.getAttribute('aria-disabled') === 'true') return;\n    close();\n    if (el === pdfItem) window.print();\n    else if (el === copyItem) run(copy, text.copied);\n    else run(save, text.saved);\n  });\n})();\n})();\n";
+var RUNTIME_JS = "(() => {\n// How a formula reads in a quote. MathML has no plain text, so src/math.js writes the formula as the draft wrote it, delimiters included, in\n// data-am-tex on the <math> element, and the Remark and Reply scripts read page text through this file. On a page without math there is no\n// such element, so formulaOf is null and every text comes out as it did before.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n\nconst TEX = 'data-am-tex';\n\n// The formula that holds a node, or null.\nconst formulaOf = (node) => node.parentElement?.closest(`[${TEX}]`) ?? null;\n\nconst firstText = (el) => {\n  for (const child of el.childNodes) {\n    const found = child.nodeType === 3 ? child : firstText(child);\n    if (found) return found;\n  }\n  return null;\n};\n\n// What a text node adds to a quote: its data. The first text node of a formula adds the formula, and the others add nothing.\n// (A formula in an error style is plain text with its delimiters, not a <math>, so it comes out once.)\nfunction nodeText(node) {\n  const math = formulaOf(node);\n  if (!math) return node.data;\n  return firstText(math) === node ? math.getAttribute(TEX) : '';\n}\n\n// The text of a node as textContent reads it, but with each formula as written.\nconst textWithMath = (node) => (node.nodeType === 3 ? nodeText(node) : [...node.childNodes].map(textWithMath).join(''));\n\n(() => {\n  const root = document.documentElement;\n  // A host that serves this page inside its own document leaves the real root without the page's settings. The toolbar keeps a copy;\n  // set back what the root lacks, before anything below reads the root. A root's own value, even an empty one, is kept, except a\n  // theme or mode that no toolbar option names: that is the host's own setting (the Claude desktop app sets data-theme=\"dark\"), and\n  // keeping it would leave the page unstyled.\n  const carrier = document.querySelector('.am-toolbar');\n  const listFor = { 'data-theme': 'theme', 'data-mode': 'mode' };\n  const foreign = (attr, value) => {\n    const options = listFor[attr] && document.querySelector(`select[data-am=\"${listFor[attr]}\"]`)?.options;\n    return Boolean(value) && options != null && ![...options].some((o) => o.value === value);\n  };\n  for (const [attr, key] of [['lang', 'data-am-root-lang'], ['dir', 'data-am-root-dir'], ['data-theme', 'data-am-root-theme'], ['data-mode', 'data-am-root-mode'], ['data-style', 'data-am-root-style']]) {\n    const own = root.getAttribute(attr);\n    if ((own === null || foreign(attr, own)) && carrier?.getAttribute(key) != null) root.setAttribute(attr, carrier.getAttribute(key));\n  }\n  // Each toolbar list sets one root attribute; its options name the values, so the runtime names no theme or mode.\n  for (const [name, attr] of [['theme', 'data-theme'], ['mode', 'data-mode']]) {\n    const select = document.querySelector(`select[data-am=\"${name}\"]`);\n    if (!select) continue;\n    select.value = root.getAttribute(attr);\n    select.addEventListener('change', () => root.setAttribute(attr, select.value));\n  }\n\n  // \u2500\u2500 Text size \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  // A\u2212 / A+ set --am-scale on the root; every page size and line (src/themes/type-scale.js) follows it, and the drawing boxes grow\n  // with it while their viewBox keeps the units Node measured. The buttons carry the range from SCALE, so this script keeps no\n  // second copy of the numbers. A reader's choice is remembered in this browser and wins over the page's own scale; where storage\n  // is off (am serve, file://) it lasts for this tab, and the click still works.\n  const scaleDown = document.querySelector('[data-am=\"scale-down\"]');\n  const scaleUp = document.querySelector('[data-am=\"scale-up\"]');\n  if (scaleDown && scaleUp) {\n    const min = Number(scaleDown.dataset.min);\n    const max = Number(scaleDown.dataset.max);\n    const step = Number(scaleDown.dataset.step);\n    const storeKey = 'am-scale';\n    let value;\n\n    const inRange = (n) => Number.isFinite(n) && n >= min && n <= max;\n    const savedScale = () => {\n      try {\n        return Number(localStorage.getItem(storeKey));\n      } catch {\n        return NaN;\n      }\n    };\n    const saveScale = (n) => {\n      try {\n        localStorage.setItem(storeKey, String(n));\n      } catch {\n        // Storage may be off (am serve, file://); the size then lasts until the tab closes.\n      }\n    };\n\n    const updateButtons = () => {\n      const setUnavailable = (btn, unavailable) => {\n        if (unavailable) btn.setAttribute('aria-disabled', 'true');\n        else btn.removeAttribute('aria-disabled');\n      };\n      setUnavailable(scaleDown, value <= min);\n      setUnavailable(scaleUp, value >= max);\n    };\n\n    // One step is a multiple of `step`: Math.round first, then two decimals, so 1.1500000000000001 becomes 1.15.\n    const setScale = (next, remember = false) => {\n      value = Math.min(max, Math.max(min, Number((Math.round(next / step) * step).toFixed(2))));\n      root.style.setProperty('--am-scale', String(value));\n      for (const svg of document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas) > svg:is([role=\"img\"], [role=\"group\"])')) {\n        const box = svg.viewBox?.baseVal;\n        if (!box || !(box.width > 0) || !(box.height > 0)) continue;\n        svg.setAttribute('width', String(Math.ceil(box.width * value)));\n        svg.setAttribute('height', String(Math.ceil(box.height * value)));\n      }\n      updateButtons();\n      if (remember) saveScale(value);\n      window.dispatchEvent(new Event('am-scale'));\n    };\n\n    // A page with no stored choice is left exactly as it was rendered: no inline variable, no svg rewrite, no extra layout pass.\n    value = parseFloat(getComputedStyle(root).getPropertyValue('--am-scale')) || 1;\n    updateButtons();\n    const saved = savedScale();\n    if (inRange(saved) && saved !== value) setScale(saved);\n    scaleDown.hidden = false;\n    scaleUp.hidden = false;\n    scaleDown.addEventListener('click', () => {\n      if (scaleDown.getAttribute('aria-disabled') === 'true') return;\n      setScale(value - step, true);\n    });\n    scaleUp.addEventListener('click', () => {\n      if (scaleUp.getAttribute('aria-disabled') === 'true') return;\n      setScale(value + step, true);\n    });\n  }\n\n  // A phone cannot show the whole toolbar. Its end (Reply, Remark, Copy source) is what a phone showed before the text-size\n  // buttons, so open at that end: Theme, Mode and A\u2212 / A+ are reached by scrolling toward the start. A reader scroll leaves the\n  // position we set, so a later resize does not pull the toolbar back.\n  if (carrier) {\n    const rtl = getComputedStyle(carrier).direction === 'rtl';\n    let lastProgrammatic = null;\n    let readerScrolled = false;\n    const scrollToEnd = () => {\n      if (carrier.scrollWidth <= carrier.clientWidth) return;\n      // Chrome keeps a right-to-left box's scrollLeft negative; the browser clamps either value to the real end.\n      carrier.scrollTo({ left: rtl ? -carrier.scrollWidth : carrier.scrollWidth });\n      lastProgrammatic = carrier.scrollLeft;\n    };\n    carrier.addEventListener('scroll', () => {\n      if (Math.abs(carrier.scrollLeft - lastProgrammatic) > 1) readerScrolled = true;\n    });\n    scrollToEnd();\n    addEventListener('resize', () => {\n      if (!readerScrolled) scrollToEnd();\n    });\n  }\n\n  // The toolbar floats over the top corner, and its width changes (the new-version button, a longer language, a phone). The header keeps\n  // its first lines clear of it with a float of the toolbar's own size (base.css, .am-bar-fit .am-head::before): only the lines next to\n  // the toolbar get shorter, and a title below it keeps the whole header. The size is measured here and set as --am-bar-w / --am-bar-h;\n  // without this script the CSS keeps a fixed 300px reservation instead.\n  const head = document.querySelector('.am-head');\n  if (carrier && head) {\n    const GAP = 12;\n    const fit = () => {\n      const bar = carrier.getBoundingClientRect();\n      const box = head.getBoundingClientRect();\n      const toward = getComputedStyle(head).direction === 'rtl' ? bar.right - box.left : box.right - bar.left;\n      // The header's top in the page, not in the window, since the toolbar stays in the window while the page scrolls.\n      const reach = bar.bottom + GAP / 2 - (box.top + scrollY);\n      root.style.setProperty('--am-bar-w', `${toward > 0 && reach > 0 ? Math.ceil(toward + GAP) : 0}px`);\n      root.style.setProperty('--am-bar-h', `${Math.max(0, Math.ceil(reach))}px`);\n    };\n    root.classList.add('am-bar-fit');\n    fit();\n    new ResizeObserver(fit).observe(carrier);\n    addEventListener('resize', fit);\n    document.fonts?.ready.then(fit);\n  }\n\n  // True when the text is on the clipboard, false when both paths failed. The async clipboard API is refused on some origins\n  // (a page the browser treats as insecure), so the textarea and execCommand are the fallback, and execCommand reports whether\n  // it copied anything. A button that says it copied when nothing did is worse than one that admits the copy failed: the reader\n  // pastes whatever the clipboard already held.\n  const copyText = async (text) => {\n    try {\n      await navigator.clipboard.writeText(text);\n      return true;\n    } catch {\n      const ta = Object.assign(document.createElement('textarea'), { value: text });\n      document.body.append(ta);\n      try {\n        ta.select();\n        return document.execCommand?.('copy') === true;\n      } catch {\n        return false; // execCommand can throw instead of returning false: that copy failed too\n      } finally {\n        ta.remove();\n      }\n    }\n  };\n  // A button reads its label from data-done for a moment after a copy, then comes back to the label it started from. That label is\n  // read once, here: a second click inside the moment would otherwise read the copied label off the button and restore that instead,\n  // and the label would never come back. The moment starts again on each click: the timer of the previous one is left to fire and\n  // does nothing (a token, so this needs no timer bookkeeping the page scripts do not already have). A failed copy reads data-failed\n  // instead, in the page language.\n  const flasher = (btn) => {\n    const idle = btn.textContent;\n    let clicks = 0;\n    return (copied) => {\n      btn.textContent = copied ? btn.dataset.done : btn.dataset.failed;\n      const mine = ++clicks;\n      setTimeout(() => { if (mine === clicks) btn.textContent = idle; }, 1400);\n    };\n  };\n\n  const copyBtn = document.querySelector('[data-am=\"copy\"]');\n  if (copyBtn) {\n    const flash = flasher(copyBtn);\n    copyBtn.addEventListener('click', async () => {\n      const nodes = document.querySelectorAll('#am-source');\n      flash(await copyText(nodes[nodes.length - 1]?.value ?? ''));\n    });\n  }\n\n  // Each code block copies its own lines, without the line numbers.\n  for (const btn of document.querySelectorAll('[data-am=\"copy-code\"]')) {\n    const flash = flasher(btn);\n    btn.addEventListener('click', async () => {\n      const lines = btn.closest('.am-codeblock')?.querySelectorAll('.am-ln') ?? [];\n      flash(await copyText([...lines].map((l) => l.textContent).join('\\n')));\n    });\n  }\n\n  // \u2500\u2500 Sideways scroll cue \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  // Overlay scrollbars (macOS) show nothing until the reader scrolls, so a wide code block or diagram looked cut off. While a box\n  // hides content past its left or right edge it carries am-more-left / am-more-right, and base.css fades that edge. The sides are\n  // physical because a box can read in the other direction than the page (code stays left to right on a right-to-left page); there\n  // scrollLeft counts down from 0, so the hidden amounts use its size.\n  const scrollers = document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas), .am-code, .am-annot-scroll');\n  const markMore = (el) => {\n    const hidden = el.scrollWidth - el.clientWidth;\n    let left = false;\n    let right = false;\n    if (hidden > 1) {\n      const atStart = Math.abs(el.scrollLeft);\n      const rtl = getComputedStyle(el).direction === 'rtl';\n      [left, right] = rtl ? [atStart < hidden - 1, atStart > 1] : [atStart > 1, atStart < hidden - 1];\n    }\n    el.classList.toggle('am-more-left', left);\n    el.classList.toggle('am-more-right', right);\n  };\n  if (scrollers.length) {\n    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => entries.forEach((e) => markMore(e.target))) : null;\n    for (const el of scrollers) {\n      el.addEventListener('scroll', () => markMore(el), { passive: true });\n      resized?.observe(el);\n      markMore(el);\n    }\n  }\n\n  // \u2500\u2500 Diagram Lightbox & Pan-Zoom Viewer \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  const diagrams = document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas)');\n  const lb = document.querySelector('.am-lightbox');\n  if (diagrams.length && lb) {\n    const backdrop = lb.querySelector('.am-lightbox-backdrop');\n    const titleText = lb.querySelector('.am-lightbox-title-text');\n    const stage = lb.querySelector('.am-lightbox-stage');\n    const canvas = lb.querySelector('.am-lightbox-canvas');\n    const closeBtn = lb.querySelector('.am-lightbox-close');\n    const expandLabel = lb.getAttribute('data-expand') || 'Expand diagram';\n\n    let scale = 1, x = 0, y = 0, fitScale = 1, curVw = 800, curVh = 600;\n    let isDragging = false, activePointerId = null, startX = 0, startY = 0, origX = 0, origY = 0;\n    let lastTrigger = null;\n\n    const apply = () => {\n      canvas.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;\n    };\n\n    const zoomTo = (newScale, pivotX, pivotY) => {\n      newScale = Math.max(0.2, Math.min(6.0, newScale));\n      if (Math.abs(newScale - scale) < 0.0001) return;\n      const r = newScale / scale;\n      x = pivotX - (pivotX - x) * r;\n      y = pivotY - (pivotY - y) * r;\n      scale = newScale;\n      apply();\n    };\n\n    const open = (diag, trigger) => {\n      const svg = [...diag.children].find((el) => el.tagName.toLowerCase() === 'svg');\n      if (!svg) return;\n      lastTrigger = trigger;\n\n      const panel = diag.closest('.am-panel');\n      const panelTitle = panel?.querySelector('.am-panel-head h2')?.textContent?.trim() || panel?.querySelector('h2')?.textContent?.trim() || lb.getAttribute('aria-label') || 'Diagram viewer';\n      if (titleText) titleText.textContent = panelTitle;\n\n      const clone = svg.cloneNode(true);\n      // A linked diagram (a steps block) is a still picture here: its listeners live on its block, not on the viewer.\n      clone.querySelectorAll('[data-link]').forEach((el) => {\n        for (const attr of ['data-link', 'tabindex', 'role', 'aria-label']) el.removeAttribute(attr);\n      });\n      clone.querySelectorAll('[data-ends]').forEach((el) => el.removeAttribute('data-ends'));\n      const defElements = clone.querySelectorAll('[id]');\n      if (defElements.length) {\n        const idMap = new Map();\n        defElements.forEach((el, i) => {\n          const oldId = el.id;\n          const newId = `${oldId}-lb-${i}`;\n          idMap.set(oldId, newId);\n          el.id = newId;\n        });\n        const urlAttrs = ['marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke', 'filter', 'clip-path', 'mask'];\n        clone.querySelectorAll('*').forEach((el) => {\n          for (const attr of urlAttrs) {\n            const val = el.getAttribute(attr);\n            if (val && val.startsWith('url(#')) {\n              const id = val.slice(5, -1);\n              if (idMap.has(id)) el.setAttribute(attr, `url(#${idMap.get(id)})`);\n            }\n          }\n          const href = el.getAttribute('href') || el.getAttribute('xlink:href');\n          if (href && href.startsWith('#')) {\n            const id = href.slice(1);\n            if (idMap.has(id)) {\n              if (el.hasAttribute('href')) el.setAttribute('href', `#${idMap.get(id)}`);\n              if (el.hasAttribute('xlink:href')) el.setAttribute('xlink:href', `#${idMap.get(id)}`);\n            }\n          }\n        });\n      }\n\n      const vb = svg.viewBox?.baseVal;\n      curVw = (vb && vb.width > 0) ? vb.width : (parseFloat(svg.getAttribute('width')) || svg.clientWidth || 800);\n      curVh = (vb && vb.height > 0) ? vb.height : (parseFloat(svg.getAttribute('height')) || svg.clientHeight || 600);\n      // The panel's svg carries the reading floor as min-width (layout-dom.js floorDiagrams); the viewer sizes the clone itself.\n      clone.style.minWidth = '';\n      clone.style.width = `${curVw}px`;\n      clone.style.height = `${curVh}px`;\n      canvas.innerHTML = '';\n      canvas.append(clone);\n      lb.removeAttribute('hidden');\n      document.body.style.overflow = 'hidden';\n\n      const rect = stage.getBoundingClientRect();\n      const pad = 48;\n      const availW = Math.max(100, rect.width - pad * 2);\n      const availH = Math.max(100, rect.height - pad * 2);\n      fitScale = Math.min(availW / curVw, availH / curVh, 1.0);\n      scale = fitScale;\n      x = (rect.width - curVw * scale) / 2;\n      y = (rect.height - curVh * scale) / 2;\n      apply();\n      closeBtn.focus();\n    };\n\n    const close = () => {\n      if (lb.hasAttribute('hidden')) return;\n      lb.setAttribute('hidden', '');\n      canvas.innerHTML = '';\n      document.body.style.overflow = '';\n      lastTrigger?.focus();\n    };\n\n    stage.addEventListener('wheel', (e) => {\n      e.preventDefault();\n      const rect = stage.getBoundingClientRect();\n      const dy = e.deltaMode === 1 ? e.deltaY * 16 : (e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY);\n      const factor = Math.exp(-Math.max(-200, Math.min(200, dy)) * 0.0015);\n      zoomTo(scale * factor, e.clientX - rect.left, e.clientY - rect.top);\n    }, { passive: false });\n\n    stage.addEventListener('pointerdown', (e) => {\n      if (e.button !== 0 || isDragging) return;\n      isDragging = true;\n      activePointerId = e.pointerId;\n      startX = e.clientX;\n      startY = e.clientY;\n      origX = x;\n      origY = y;\n      stage.setPointerCapture(e.pointerId);\n      stage.classList.add('am-panning');\n    });\n\n    stage.addEventListener('pointermove', (e) => {\n      if (!isDragging || e.pointerId !== activePointerId) return;\n      x = origX + (e.clientX - startX);\n      y = origY + (e.clientY - startY);\n      apply();\n    });\n\n    const endDrag = (e) => {\n      if (!isDragging || e.pointerId !== activePointerId) return;\n      isDragging = false;\n      activePointerId = null;\n      stage.classList.remove('am-panning');\n      try { stage.releasePointerCapture(e.pointerId); } catch {}\n    };\n    stage.addEventListener('pointerup', endDrag);\n    stage.addEventListener('pointercancel', endDrag);\n\n    stage.addEventListener('dblclick', () => {\n      const rect = stage.getBoundingClientRect();\n      scale = fitScale;\n      x = (rect.width - curVw * scale) / 2;\n      y = (rect.height - curVh * scale) / 2;\n      apply();\n    });\n\n    closeBtn.addEventListener('click', close);\n    backdrop.addEventListener('click', close);\n    window.addEventListener('keydown', (e) => {\n      if (e.key === 'Escape' && !lb.hasAttribute('hidden')) close();\n    });\n\n    lb.addEventListener('keydown', (e) => {\n      if (e.key !== 'Tab') return;\n      const focusables = lb.querySelectorAll('button:not([disabled]), [tabindex]:not([tabindex=\"-1\"])');\n      if (!focusables.length) return;\n      const first = focusables[0];\n      const last = focusables[focusables.length - 1];\n      if (e.shiftKey && document.activeElement === first) {\n        e.preventDefault();\n        last.focus();\n      } else if (!e.shiftKey && document.activeElement === last) {\n        e.preventDefault();\n        first.focus();\n      }\n    });\n\n    const expandSvg = '<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"15 3 21 3 21 9\"></polyline><polyline points=\"9 21 3 21 3 15\"></polyline><line x1=\"21\" y1=\"3\" x2=\"14\" y2=\"10\"></line><line x1=\"3\" y1=\"21\" x2=\"10\" y2=\"14\"></line></svg>';\n    diagrams.forEach((diag) => {\n      const btn = document.createElement('button');\n      btn.type = 'button';\n      btn.className = 'am-diagram-expand';\n      btn.title = expandLabel;\n      btn.setAttribute('aria-label', expandLabel);\n      btn.innerHTML = expandSvg;\n      btn.addEventListener('click', () => open(diag, btn));\n      diag.prepend(btn);\n    });\n  }\n})();\n(() => {\n// The reply a reader copies from the page: one Markdown text with the decisions, the panel comments and the block remarks.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n// decisions: [{ panel, question, picked: [label], suggested: [label], touched }]; comments: [{ panel, title, text }];\n// remarks: [{ panel, quote, kind, note }], where quote is the start of the marked block and kind is a key of ui.kinds.\n// Comment and remark text is quoted line by line, so text the reader typed cannot pass as part of the structure.\n// rtl: the page reads right to left, so the arrow before each answer points left, the way the text runs.\nfunction replyText({ title, decisions, comments, remarks = [], ui, rtl = false }) {\n  const arrow = rtl ? '\u2190' : '\u2192';\n  const out = [`# Re: ${title}`];\n  if (decisions.length) {\n    out.push('', `## ${ui.decisions}`);\n    decisions.forEach((d, i) => {\n      const answer = d.picked.length ? d.picked.map((l) => `**${l}**`).join(', ') : '**\u2014**';\n      // Every option starts unselected, so an ask the reader never clicked has no answer: the reply names the suggestion\n      // instead of passing it off as the reader's choice.\n      const same = d.picked.length === d.suggested.length && d.picked.every((l) => d.suggested.includes(l));\n      const suggested = d.suggested.join(', ') || '\u2014';\n      const why = !d.touched ? `${ui.untouched}: ${suggested}` : same ? ui.confirmed : `${ui.was}: ${suggested}`;\n      out.push(`${i + 1}. [${d.panel}] ${d.question}`, `   ${arrow} ${answer} _(${why})_`);\n    });\n  }\n  const written = comments.filter((c) => c.text.trim());\n  const quoted = (text) => (text.trim() ? text.trim().split('\\n').map((l) => `  > ${l}`) : []);\n  if (written.length) {\n    out.push('', `## ${ui.comments}`);\n    for (const c of written) out.push(`- **${c.panel} \xB7 ${c.title}**`, ...quoted(c.text));\n  }\n  if (remarks.length) {\n    out.push('', `## ${ui.remarks}`);\n    for (const r of remarks) {\n      const label = [r.panel, ui.kinds?.[r.kind] ?? r.kind].filter(Boolean).join(' \xB7 ');\n      out.push(`- **${label}** \"${r.quote}\"`, ...quoted(r.note));\n    }\n  }\n  if (written.length || remarks.some((r) => r.note.trim())) out.push('', `_${ui.typed}_`);\n  return `${out.join('\\n')}\\n`;\n}\n\n// A letter of a right-to-left script. One definition for the page builder (src/bidi.js) and for the right-to-left page script\n// (src/runtime/reply-view.js), so the two cannot drift apart. A plain ES module; the page script gets this file in front of\n// reply-view.js, with its `export` keyword dropped and reply-view.js's import of it removed (src/runtime/compose.js).\nconst RTL_LETTER = /[\\p{Script=Hebrew}\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Thaana}\\p{Script=Nko}\\p{Script=Samaritan}\\p{Script=Mandaic}]/u;\n\n// The reply as the reader sees it in the Reply sheet (src/runtime/reply.js): the Markdown that Copy copies, drawn as headings, bold answers\n// and quoted comments instead of raw \"# Re: ...\", \"1. [E] ...\" and \"- **A \xB7 ...**\" lines. Each line gets its own direction, so a\n// Hebrew reader sees Latin answers and paths in place; a line with no right-to-left letter reads left to right, as on any other page.\n// The raw Markdown stays in the sheet under a fold, so the copied text does not change.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped and rtl-letter.js in front of it in place of the\n// import (src/runtime/compose.js).\n\nconst escHtml = (s) => s.replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' })[c]);\n// A line with a right-to-left letter reads right to left; a line without one (an English comment, a path) reads left to right.\nconst dirOf = (s) => (RTL_LETTER.test(s) ? 'rtl' : 'ltr');\n\n// The only inline Markdown src/runtime/reply-text.js writes: **answer**, _(note)_ and the \"quote\" of a remark. Each piece is isolated in its own direction,\n// so a Latin answer inside a Hebrew line keeps its place, and \"A \xB7 title\" still starts with the panel letter.\nconst piece = (tag, text) => `<${tag}><bdi dir=\"${dirOf(text)}\">${text}</bdi></${tag}>`;\nfunction inline(s) {\n  return escHtml(s)\n    .replace(/\\*\\*(.+?)\\*\\*/g, (_, t) => piece('strong', t))\n    .replace(/(^|\\s)_(.+?)_(?=\\s|$)/g, (_, pre, t) => pre + piece('em', t))\n    // The quoted start of a marked block (\"- **A \xB7 concern** \"text\"\"): isolated, so Latin text in a Hebrew line keeps its place.\n    .replace(/&quot;(.+)&quot;$/, (_, t) => `&quot;<bdi dir=\"${dirOf(t)}\">${t}</bdi>&quot;`);\n}\n\n// The reply text (src/runtime/reply-text.js) as HTML, one block per line.\nfunction replyViewHtml(text) {\n  return text\n    .replace(/\\n$/, '')\n    .split('\\n')\n    .map((line) => {\n      const dir = dirOf(line);\n      let m;\n      if (!line.trim()) return '<div class=\"am-rv-gap\"></div>';\n      if ((m = line.match(/^(#{1,2}) (.*)$/))) return `<div class=\"am-rv-h${m[1].length}\" dir=\"${dir}\">${inline(m[2])}</div>`;\n      if ((m = line.match(/^(\\d+)\\. \\[([^\\]]*)\\] (.*)$/))) {\n        return `<div class=\"am-rv-q\" dir=\"${dir}\"><bdi>${m[1]}.</bdi> <bdi class=\"am-rv-tag\">${escHtml(m[2])}</bdi> ${inline(m[3])}</div>`;\n      }\n      if ((m = line.match(/^ {3}([\u2190\u2192]) (.*)$/))) return `<div class=\"am-rv-a\" dir=\"${dir}\">${m[1]} ${inline(m[2])}</div>`;\n      if ((m = line.match(/^- (.*)$/))) return `<div class=\"am-rv-c\" dir=\"${dir}\">${inline(m[1])}</div>`;\n      // A comment line is shown exactly as the reader typed it.\n      if ((m = line.match(/^ {2}> ?(.*)$/))) return `<div class=\"am-rv-quote\" dir=\"${dirOf(m[1])}\">${escHtml(m[1]) || '&nbsp;'}</div>`;\n      return `<div dir=\"${dir}\">${inline(line)}</div>`;\n    })\n    .join('');\n}\n\n// Answer on the page: every panel gets a Comment box, and the Reply button collects the ask answers, the comments and the remarks\n// into one Markdown reply (replyText) to copy back to the agent. Answers and comments stay in localStorage across reloads.\n// The remark script (remark.js) adds the blocks the reader marked, through window.__amRemarkData, and tells this script about a change\n// with an \"am-remark-change\" event on the document.\n// The Reply sheet shows the reply drawn (replyViewHtml) with the Markdown that Copy copies under a fold. Once the reader has given any\n// input, a bar at the bottom of the page shows the counts and copies the reply in one click, so there is no trip to the top-right button.\nconst replyBtn = document.querySelector('[data-am=\"reply\"]');\nconst COMMENT_ICON = '<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"></path></svg>';\nif (replyBtn) {\n  const ui = JSON.parse(replyBtn.dataset.ui);\n  const storeKey = `am-reply:${location.pathname}`;\n  // A page served by `am serve` runs without localStorage and the phone may discard its tab, so it keeps the answers on the\n  // server: data-am-save names the write route and data-am-state carries what the server already holds for this page version.\n  const serve = (() => {\n    const { amSave: save, amState: state } = document.body?.dataset ?? {};\n    if (!save) return null;\n    try {\n      return { save, restored: state ? JSON.parse(state) : null };\n    } catch {\n      return { save, restored: null };\n    }\n  })();\n  let saveTimer = null;\n  let pendingPatch = null;\n  const sendSave = (patch) => {\n    fetch(serve.save, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), keepalive: true })\n      .catch(() => {}); // a page that cannot reach the server keeps its state until it closes, as before\n  };\n  // Typing must not put one request per keystroke on the server; localStorage is written at once, the network follows.\n  const saveSoon = (patch) => {\n    clearTimeout(saveTimer);\n    pendingPatch = patch;\n    saveTimer = setTimeout(() => {\n      pendingPatch = null;\n      sendSave(patch);\n    }, 400);\n  };\n  // A hidden or closing page sends the change it still holds, before the timer can run.\n  const flushSave = () => {\n    if (!pendingPatch) return;\n    clearTimeout(saveTimer);\n    sendSave(pendingPatch);\n    pendingPatch = null;\n  };\n  document.addEventListener('visibilitychange', () => {\n    if (document.visibilityState === 'hidden') flushSave();\n  });\n  window.addEventListener('pagehide', flushSave);\n  // A preview may draw a mock panel; it gets no comment box and cannot shadow the real panel's id.\n  const panels = [...document.querySelectorAll('.am-panel')].filter((panel) => !panel.closest('.am-ask-preview'));\n  // An ask inside a preview is part of the drawing, not a decision of the page.\n  const asks = [...document.querySelectorAll('.am-ask')].filter((a) => !a.closest('.am-ask-preview'));\n  // Answers are saved by question text, so they still match after am patch has renumbered the asks.\n  // Page text without the word joiners a right-to-left page puts after a Hebrew prefix hyphen (src/bidi.js): the reply and the saved\n  // answers hold the text as the draft wrote it, a formula too (src/runtime/math-text.js).\n  const WJ = new RegExp(String.fromCharCode(0x2060), 'g');\n  const textOf = (el) => el && textWithMath(el).replace(WJ, '').trim();\n  const keyOf = (ask) => textOf(ask.querySelector('legend')) ?? ask.dataset.ask;\n  const touched = new Set();\n  const boxes = new Map();\n  // The bar is built below with the sheet; the handlers that change the counts only call this.\n  let refreshBar = () => {};\n  // The textarea a failed copy keeps selected, so the reader can still use the keyboard shortcut.\n  let stuck = null;\n\n  const load = () => {\n    if (serve?.restored?.reply) return serve.restored.reply;\n    try {\n      return JSON.parse(localStorage.getItem(storeKey)) || {};\n    } catch {\n      return {};\n    }\n  };\n  const save = () => {\n    const state = {\n      asks: Object.fromEntries(asks.map((a) => [keyOf(a), { picked: picked(a), touched: touched.has(a) }])),\n      comments: Object.fromEntries([...boxes].map(([id, box]) => [id, box.value]).filter(([, text]) => text.trim())),\n    };\n    try {\n      localStorage.setItem(storeKey, JSON.stringify(state));\n    } catch {\n      // Storage may be off (private window, file:// policy); answers then last until the page closes.\n    }\n    if (serve) saveSoon({ reply: state });\n  };\n  // A preview can hold a mock form; those controls are a picture, not the reader's answer.\n  const inputsOf = (ask) => [...ask.querySelectorAll('input')].filter((i) => !i.closest('.am-ask-preview'));\n  const picked = (ask) => inputsOf(ask).filter((i) => i.checked).map((i) => i.value);\n  const panelOf = (el) => {\n    const panel = el.closest('.am-panel');\n    return { id: panel?.id.replace(/^panel-/, '') ?? '', title: textOf(panel?.querySelector('.am-panel-head h2')) ?? '' };\n  };\n\n  const saved = load();\n  for (const ask of asks) {\n    const inputs = inputsOf(ask);\n    const state = saved.asks?.[keyOf(ask)];\n    // A saved answer applies only while every picked option still exists on the page, and only if the reader clicked: older versions started\n    // with the suggestion selected and saved it untouched, and that state must come back unselected.\n    if (state?.touched && Array.isArray(state.picked) && state.picked.every((v) => inputs.some((i) => i.value === v))) {\n      for (const input of inputs) input.checked = state.picked.includes(input.value);\n      touched.add(ask);\n    }\n    // A click counts even on the option that is already picked: the reader confirms the suggestion.\n    const answer = (e) => {\n      if (e?.target?.closest?.('.am-ask-preview')) return;\n      touched.add(ask);\n      save();\n      refreshBar();\n    };\n    ask.addEventListener('change', answer);\n    ask.addEventListener('click', (e) => { if (e.target.matches('input')) answer(e); });\n    // In cards the whole card looks clickable, so a click on its preview picks the option too. A control in the drawing is not the answer.\n    ask.addEventListener('click', (e) => {\n      if (!ask.classList.contains('am-ask--cards')) return;\n      if (!e.target.closest?.('.am-ask-preview') || e.target.closest('input, button, a, select, textarea, summary, label')) return;\n      const input = e.target.closest('.am-ask-card')?.querySelector('input');\n      if (!input) return;\n      const wasPicked = input.checked;\n      input.click();\n      // A radio that is already on sends no change event, and the click still confirms the suggestion.\n      if (wasPicked && input.type === 'radio') answer();\n    });\n  }\n\n  for (const panel of panels) {\n    const id = panel.id.replace(/^panel-/, '');\n    // An icon only: narrow panels have no room for a word next to the title.\n    const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'am-comment-btn', title: ui.comment, innerHTML: COMMENT_ICON });\n    btn.setAttribute('aria-label', `${ui.comment} ${id}`);\n    btn.setAttribute('aria-expanded', 'false');\n    const wrap = Object.assign(document.createElement('div'), { className: 'am-comment', hidden: true });\n    const box = Object.assign(document.createElement('textarea'), { rows: 3, placeholder: ui.commentHint, value: saved.comments?.[id] ?? '' });\n    box.setAttribute('aria-label', `${ui.comment} ${id}`);\n    wrap.append(box);\n    const show = (open) => {\n      wrap.hidden = !open;\n      btn.setAttribute('aria-expanded', String(open));\n    };\n    btn.addEventListener('click', () => {\n      show(wrap.hidden);\n      if (!wrap.hidden) box.focus();\n    });\n    box.addEventListener('input', () => {\n      btn.classList.toggle('am-comment-btn--on', Boolean(box.value.trim()));\n      save();\n      refreshBar();\n    });\n    btn.classList.toggle('am-comment-btn--on', Boolean(box.value.trim()));\n    if (box.value.trim()) show(true);\n    (panel.querySelector('.am-panel-head') ?? panel).append(btn);\n    panel.append(wrap);\n    boxes.set(id, box);\n  }\n\n  const sheet = document.createElement('dialog');\n  sheet.className = 'am-reply';\n  sheet.setAttribute('aria-label', ui.title);\n  sheet.innerHTML = '<div class=\"am-reply-head\"><strong></strong><span></span></div><div class=\"am-reply-view\" tabindex=\"0\"></div><details class=\"am-reply-raw\"><summary></summary><textarea readonly rows=\"10\"></textarea></details><div class=\"am-reply-actions\"><button type=\"button\" class=\"am-btn\" data-act=\"copy\"></button><button type=\"button\" class=\"am-btn\" data-act=\"close\"></button></div>';\n  sheet.querySelector('strong').textContent = ui.title;\n  sheet.querySelector('span').textContent = ui.hint;\n  sheet.querySelector('summary').textContent = ui.raw;\n  const view = sheet.querySelector('.am-reply-view');\n  const raw = sheet.querySelector('details');\n  const text = sheet.querySelector('textarea');\n  const copy = sheet.querySelector('[data-act=\"copy\"]');\n  const close = sheet.querySelector('[data-act=\"close\"]');\n  copy.textContent = ui.copy;\n  close.textContent = ui.close;\n  document.body.append(sheet);\n\n  const compose = () => {\n    const decisions = asks.map((ask) => ({\n      panel: panelOf(ask).id,\n      question: textOf(ask.querySelector('legend')) ?? '',\n      picked: picked(ask),\n      suggested: inputsOf(ask).filter((i) => i.hasAttribute('data-suggested')).map((i) => i.value),\n      touched: touched.has(ask),\n    }));\n    const comments = [...boxes].map(([id, box]) => ({ panel: id, title: panelOf(box).title, text: box.value }));\n    const remarks = window.__amRemarkData?.() ?? [];\n    const empty = !decisions.length && !comments.some((c) => c.text.trim()) && !remarks.length;\n    const title = textOf(document.querySelector('.am-head h1')) ?? document.title;\n    return empty ? '' : replyText({ title, decisions, comments, remarks, ui, rtl: document.documentElement.dir === 'rtl' });\n  };\n\n  // The text goes through the clipboard API; a page the browser treats as insecure (file://) falls back to selecting a temporary\n  // textarea, because the sheet's own textarea can sit inside a closed fold, where it cannot be selected.\n  // That fallback reports whether it worked. When it does not, the text stays selected (so Cmd/Ctrl+C still copies it) and the\n  // button says what to do instead of showing the \"Copied \u2713\" label the reader cannot trust.\n  const copyText = async (str, btn) => {\n    stuck?.remove();\n    stuck = null;\n    try {\n      await navigator.clipboard.writeText(str);\n      // The close_after_reply script (close-after-reply.js) closes the tab once the reply is on the clipboard.\n      document.dispatchEvent(new Event('am-reply-copied'));\n    } catch {\n      const tmp = Object.assign(document.createElement('textarea'), { value: str });\n      tmp.style.cssText = 'position:fixed;top:-100px;opacity:0';\n      // Inside the sheet while it is open: while a modal dialog is open the rest of the document cannot take focus, so a textarea\n      // in the body can be selected but not focused, and the keyboard shortcut the reader is told to press would copy nothing.\n      // The bottom bar copies while the sheet is closed, and a closed dialog is not rendered, so there the textarea goes in the body.\n      (sheet.open ? sheet : document.body).append(tmp);\n      tmp.select();\n      let copied = false;\n      try {\n        copied = document.execCommand('copy');\n      } catch {\n        copied = false;\n      }\n      if (!copied) {\n        stuck = tmp;\n        btn.textContent = ui.copyFailed;\n        setTimeout(() => { btn.textContent = ui.copy; }, 3000);\n        return;\n      }\n      tmp.remove();\n    }\n    btn.textContent = ui.done;\n    setTimeout(() => { btn.textContent = ui.copy; }, 1400);\n  };\n\n  const open = () => {\n    const reply = compose();\n    if (reply) view.innerHTML = replyViewHtml(reply);\n    else view.textContent = ui.empty;\n    view.scrollTop = 0;\n    text.value = reply;\n    raw.open = false;\n    raw.hidden = !reply;\n    copy.disabled = !reply;\n    if (sheet.showModal) sheet.showModal();\n    else sheet.setAttribute('open', '');\n    (reply ? copy : close).focus();\n  };\n  replyBtn.addEventListener('click', open);\n  close.addEventListener('click', () => (sheet.close ? sheet.close() : sheet.removeAttribute('open')));\n  // A failed copy leaves the text selected for Cmd/Ctrl+C; closing the sheet drops that textarea.\n  sheet.addEventListener('close', () => { stuck?.remove(); stuck = null; });\n  copy.addEventListener('click', () => copyText(text.value, copy));\n\n  const bar = Object.assign(document.createElement('div'), { className: 'am-reply-bar', hidden: true });\n  bar.setAttribute('role', 'region');\n  bar.setAttribute('aria-label', ui.title);\n  const summary = Object.assign(document.createElement('span'), { className: 'am-reply-bar-count' });\n  summary.setAttribute('aria-live', 'polite');\n  const preview = Object.assign(document.createElement('button'), { type: 'button', className: 'am-btn', textContent: ui.preview });\n  const barCopy = Object.assign(document.createElement('button'), { type: 'button', className: 'am-btn am-btn--reply', textContent: ui.copy });\n  preview.addEventListener('click', open);\n  barCopy.addEventListener('click', () => copyText(compose(), barCopy));\n  bar.append(summary, preview, barCopy);\n  document.body.append(bar);\n\n  // The bar shows only the counts that are above zero, and only once there is any input at all.\n  refreshBar = () => {\n    const counts = {\n      answered: touched.size,\n      comments: [...boxes.values()].filter((box) => box.value.trim()).length,\n      remarks: (window.__amRemarkData?.() ?? []).length,\n    };\n    const parts = Object.entries(counts).filter(([, n]) => n > 0).map(([kind, n]) => ui.count[kind].replace('{n}', n));\n    summary.textContent = parts.join(' \xB7 ');\n    bar.hidden = !parts.length;\n    document.body.classList.toggle('am-has-reply-bar', parts.length > 0);\n  };\n  document.addEventListener('am-remark-change', () => refreshBar());\n  // Saved remarks are restored by remark.js, which runs after this script in the same <script> element: its data is not there yet.\n  // A microtask runs when that whole element has finished, so the first count includes them.\n  queueMicrotask(() => refreshBar());\n}\n})();\n(() => {\n// Text helpers for remark mode (src/runtime/remark.js): how a marked block is named and quoted.\n// A plain ES module for tests; the page gets it with its `export` keyword dropped (src/runtime/compose.js).\n// A block keeps its mark across `am patch` because the key is its panel, its tag and the start of its text, not its position.\n\nconst collapse = (text) => String(text).replace(/\\s+/g, ' ').trim();\n\n// The start of a block's text with whitespace collapsed: the readable identity of the block.\nfunction fingerprint(text, len = 80) {\n  return collapse(text).slice(0, len);\n}\n\n// What the reply quotes of a block: the start of its text, with an ellipsis when it is cut.\nfunction quote(text, len = 60) {\n  const t = collapse(text);\n  return t.length > len ? `${t.slice(0, len).trimEnd()}\u2026` : t;\n}\n\n// Two blocks with the same text (two identical list items) get the same base key. The n-th one in the page gets \"\\t<n>\" added;\n// a tab cannot be in a fingerprint, which has its whitespace collapsed, so the new key never meets another base key.\nfunction occurrenceKeys(bases) {\n  const seen = new Map();\n  return bases.map((base) => {\n    const n = seen.get(base) ?? 0;\n    seen.set(base, n + 1);\n    return n ? `${base}\\t${n}` : base;\n  });\n}\n\n// Remark mode: the reader turns it on, clicks a block, tags it (suggestion, keep, question, concern) and may add a note.\n// A mark shows as a bar and a note chip inside the block, lives in localStorage like panel comments, and the Reply button carries it\n// back to the agent: reply.js calls window.__amRemarkData, and replyText (reply-text.js) writes the Remarks section.\n(() => {\n  const btn = document.querySelector('[data-am=\"remark\"]');\n  if (!btn) return;\n  const ui = JSON.parse(btn.dataset.ui);\n  const KINDS = ['suggestion', 'keep', 'question', 'concern'];\n  const storeKey = `am-remark:${location.pathname}`;\n  // A page served by `am serve` has no localStorage and the phone may discard its tab; it keeps the marks on the server, in the\n  // same record as the answers (reply.js), so a re-opened page finds them again.\n  const serve = (() => {\n    const { amSave: save, amState: state } = document.body?.dataset ?? {};\n    if (!save) return null;\n    try {\n      return { save, restored: state ? JSON.parse(state) : null };\n    } catch {\n      return { save, restored: null };\n    }\n  })();\n  let saveTimer = null;\n  let pendingPatch = null;\n  const sendSave = (patch) => {\n    fetch(serve.save, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), keepalive: true })\n      .catch(() => {});\n  };\n  const saveSoon = (patch) => {\n    clearTimeout(saveTimer);\n    pendingPatch = patch;\n    saveTimer = setTimeout(() => {\n      pendingPatch = null;\n      sendSave(patch);\n    }, 400);\n  };\n  // A hidden or closing page sends the change it still holds, before the timer can run.\n  const flushSave = () => {\n    if (!pendingPatch) return;\n    clearTimeout(saveTimer);\n    sendSave(pendingPatch);\n    pendingPatch = null;\n  };\n  document.addEventListener('visibilitychange', () => {\n    if (document.visibilityState === 'hidden') flushSave();\n  });\n  window.addEventListener('pagehide', flushSave);\n  // The one definition of a block a reader can mark: the content under <main>. The page and panel titles are left out, because the\n  // reply reads them as text; a panel has its Comment button.\n  // A $$ block on its own is a div; a $$ formula inside a sentence is a span of its paragraph.\n  const BLOCK = 'main :is(h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table,dd,dt,figure,div.am-math-block):not(.am-head *, .am-panel-head *, .am-toc *)';\n  // A click on these does what it always did.\n  const LIVE = '.am-remark-pop, .am-toolbar, a, button, input, textarea, select, label';\n  const blockAt = (target) => (target.closest(LIVE) ? null : target.closest(BLOCK));\n\n  const WJ = new RegExp(String.fromCharCode(0x2060), 'g'); // word joiners of a right-to-left page (src/bidi.js); not part of the draft's text\n  // A narrow horizontal timeline shows its date and title inline (src/themes/base.css). They stay parts of their own, so a block key\n  // does not change with the width of the window (#194).\n  const OWN_BOX = '.am-timeline--h .am-tl-when, .am-timeline--h .am-tl-title';\n  const inlineBox = new WeakMap();\n  const isInline = (el) => {\n    if (!inlineBox.has(el)) inlineBox.set(el, !el.matches(OWN_BOX) && getComputedStyle(el).display.startsWith('inline'));\n    return inlineBox.get(el);\n  };\n  // The text of a block as the reader sees it: separate lines, cells and timeline parts are joined by a space (textContent would run\n  // \"2026\" and \"Ship\" together), and the note chip is not part of it. A formula is one box and reads as the TeX the draft wrote\n  // (src/runtime/math-text.js), not as the MathML tokens.\n  const blockText = (el) => {\n    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);\n    let text = '';\n    let last = null;\n    for (let node = walker.nextNode(); node; node = walker.nextNode()) {\n      if (node.parentElement.closest('.am-mark-note')) continue;\n      let box = formulaOf(node) ?? node.parentElement;\n      while (box !== el && isInline(box)) box = box.parentElement;\n      if (last && box !== last) text += ' ';\n      text += nodeText(node).replace(WJ, '');\n      last = box;\n    }\n    return text;\n  };\n\n  const panelOf = (el) => el.closest('.am-panel')?.id.replace(/^panel-/, '') ?? '';\n  // Block keys, in page order. Built when first needed: a page nobody marked pays nothing.\n  let keys = null;\n  const keyMap = () => {\n    if (!keys) {\n      const blocks = [...document.querySelectorAll(BLOCK)];\n      const ids = occurrenceKeys(blocks.map((el) => `${panelOf(el)}|${el.localName}|${fingerprint(blockText(el))}`));\n      keys = new Map(blocks.map((el, i) => [el, ids[i]]));\n    }\n    return keys;\n  };\n\n  const load = () => {\n    const restored = serve?.restored?.remark;\n    if (Array.isArray(restored)) return restored.filter((m) => typeof m?.key === 'string' && KINDS.includes(m.kind));\n    try {\n      const saved = JSON.parse(localStorage.getItem(storeKey));\n      return Array.isArray(saved) ? saved.filter((m) => typeof m?.key === 'string' && KINDS.includes(m.kind)) : [];\n    } catch {\n      return [];\n    }\n  };\n  // A mark whose block is gone from the page stays stored (it may return with `am patch`); it is neither painted nor sent.\n  const marks = new Map(load().map((m) => [m.key, { key: m.key, kind: m.kind, note: String(m.note ?? '') }]));\n  // Kind and note of a popover closed without Save, by block key, until the page reloads (see open below).\n  const drafts = new Map();\n  const clearBtn = document.createElement('button');\n  clearBtn.type = 'button';\n  clearBtn.className = 'am-btn am-btn--remark-clear';\n  clearBtn.textContent = ui.clear;\n  // Clear all drops saved marks and drafts, so it shows while either exists.\n  const toClear = () => marks.size + drafts.size;\n  const showClear = () => { clearBtn.hidden = toClear() === 0; };\n  btn.insertAdjacentElement('afterend', clearBtn);\n  let clearTimer = null;\n  let clearArmed = false;\n  const resetClear = () => {\n    if (clearTimer !== null) clearTimeout(clearTimer);\n    clearTimer = null;\n    clearArmed = false;\n    clearBtn.classList.remove('is-armed');\n    clearBtn.textContent = ui.clear;\n    showClear();\n  };\n  const armClear = () => {\n    clearArmed = true;\n    clearBtn.classList.add('is-armed');\n    clearBtn.textContent = ui.clearConfirm.replace('{n}', toClear());\n    clearTimer = setTimeout(resetClear, 4000);\n  };\n  clearBtn.addEventListener('click', () => {\n    if (!clearArmed) {\n      armClear();\n      return;\n    }\n    for (const el of document.querySelectorAll('.am-mark')) unpaint(el);\n    marks.clear();\n    // A draft is a remark the reader has not saved yet; Clear all drops it too, so no block reopens with an old kind.\n    drafts.clear();\n    try {\n      localStorage.removeItem(storeKey);\n    } catch {\n      // Storage may be off (private window, a sandboxed page); the in-memory marks still clear.\n    }\n    if (serve) saveSoon({ remark: [] });\n    resetClear();\n    document.dispatchEvent(new Event('am-remark-change'));\n  });\n  const save = () => {\n    try {\n      localStorage.setItem(storeKey, JSON.stringify([...marks.values()]));\n    } catch {\n      // Storage may be off (private window, a sandboxed page); marks then last until the page closes.\n    }\n    if (serve) saveSoon({ remark: [...marks.values()] });\n    // The reply bar (reply.js) shows the number of marks.\n    document.dispatchEvent(new Event('am-remark-change'));\n    showClear();\n  };\n\n  const chip = (el, mark) => {\n    const note = document.createElement(el.localName === 'table' ? 'caption' : 'span');\n    note.className = 'am-mark-note';\n    const kind = document.createElement('b');\n    kind.textContent = ui.kinds[mark.kind];\n    note.append(kind, mark.note ? ` ${mark.note}` : '');\n    return note;\n  };\n  const clearChip = (el) => el.querySelector(':scope > .am-mark-note')?.remove();\n  const paint = (el, mark) => {\n    clearChip(el);\n    el.classList.add('am-mark');\n    el.dataset.kind = mark.kind;\n    // Inside the block, so a list item stays a child of its list. A table takes it as its caption; a list item with a sub-list shows\n    // it under its own text, before the sub-list.\n    const sub = el.querySelector(':scope > ul, :scope > ol');\n    if (el.localName === 'table') el.prepend(chip(el, mark));\n    else if (sub) sub.before(chip(el, mark));\n    else el.append(chip(el, mark));\n  };\n  const unpaint = (el) => {\n    clearChip(el);\n    el.classList.remove('am-mark');\n    delete el.dataset.kind;\n  };\n  showClear();\n  if (marks.size) for (const [el, key] of keyMap()) if (marks.has(key)) paint(el, marks.get(key));\n\n  // The popover edits one block. Save stays off until a kind is picked, and a hint says so. 1\u20134 pick a kind from the keyboard and\n  // move to the note; Ctrl / Cmd + Enter saves. A popover closed without Save keeps its kind and note as a draft for that block until the page reloads.\n  const pop = document.createElement('div');\n  pop.className = 'am-remark-pop';\n  pop.hidden = true;\n  pop.setAttribute('role', 'dialog');\n  pop.setAttribute('aria-label', ui.button);\n  document.body.append(pop);\n  let opener = null;\n  let anchor = null;\n  let keepDraft = null;\n  const close = (restoreFocus) => {\n    if (pop.hidden) return;\n    keepDraft?.();\n    keepDraft = null;\n    pop.hidden = true;\n    if (restoreFocus) (opener?.isConnected && opener !== document.body ? opener : btn).focus();\n  };\n  const place = () => {\n    const rect = anchor.getBoundingClientRect();\n    const rtl = getComputedStyle(document.documentElement).direction === 'rtl';\n    const x = rtl ? rect.right - pop.offsetWidth : rect.left;\n    // Under the block; a block taller than the window gets the popover at the bottom of the window instead.\n    const y = Math.min(rect.bottom + 6, window.innerHeight - pop.offsetHeight - 8);\n    pop.style.left = `${window.scrollX + Math.min(Math.max(8, x), window.innerWidth - pop.offsetWidth - 8)}px`;\n    pop.style.top = `${window.scrollY + Math.max(8, y)}px`;\n  };\n  const make = (tag, props) => Object.assign(document.createElement(tag), props);\n  const open = (el) => {\n    const key = keyMap().get(el);\n    const mark = marks.get(key);\n    const draft = drafts.get(key);\n    let kind = draft?.kind ?? mark?.kind ?? '';\n    opener = document.activeElement;\n    anchor = el;\n\n    const note = make('textarea', { rows: 2, placeholder: ui.hint, value: draft?.note ?? mark?.note ?? '' });\n    note.setAttribute('aria-label', ui.hint);\n    const keep = make('button', { type: 'button', className: 'am-btn', textContent: ui.save, disabled: !kind });\n    const need = make('span', { className: 'am-remark-need', textContent: ui.need, hidden: Boolean(kind) });\n    keepDraft = () => {\n      if (kind || note.value.trim()) drafts.set(key, { kind, note: note.value });\n      else drafts.delete(key);\n      showClear();\n    };\n    const done = () => { drafts.delete(key); keepDraft = null; showClear(); };\n    keep.addEventListener('click', () => {\n      done();\n      const saved = { key, kind, note: note.value.trim() };\n      marks.set(key, saved);\n      save();\n      paint(el, saved);\n      close(true);\n    });\n    const actions = make('div', { className: 'am-remark-actions' });\n    actions.append(keep);\n    if (mark) {\n      const drop = make('button', { type: 'button', className: 'am-btn', textContent: ui.remove });\n      drop.addEventListener('click', () => {\n        done();\n        marks.delete(key);\n        save();\n        unpaint(el);\n        close(true);\n      });\n      actions.append(drop);\n    }\n    const choose = (k) => {\n      kind = k;\n      for (const other of kindBtns) other.setAttribute('aria-pressed', String(other.dataset.kind === k));\n      keep.disabled = false;\n      need.hidden = true;\n    };\n    const kindBtns = KINDS.map((k, i) => {\n      const kb = make('button', { type: 'button', className: 'am-remark-kind', textContent: ui.kinds[k] });\n      kb.dataset.kind = k;\n      kb.dataset.n = i + 1;\n      kb.setAttribute('aria-pressed', String(k === kind));\n      kb.addEventListener('click', () => choose(k));\n      return kb;\n    });\n    // Ctrl / Cmd + Enter presses Save (nothing while Save waits for a kind). A digit types into the note, so it picks a kind\n    // only while the focus is outside the note.\n    pop.onkeydown = (e) => {\n      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {\n        e.preventDefault();\n        if (!keep.disabled) keep.click();\n        return;\n      }\n      if (e.target === note || e.ctrlKey || e.metaKey || e.altKey || !/^[1-4]$/.test(e.key)) return;\n      e.preventDefault();\n      choose(KINDS[Number(e.key) - 1]);\n      note.focus();\n    };\n    actions.append(need);\n    pop.replaceChildren(make('div', { className: 'am-remark-kinds' }), note, actions);\n    pop.firstChild.append(...kindBtns);\n    pop.hidden = false;\n    place();\n    (kindBtns.find((b) => b.dataset.kind === kind) ?? kindBtns[0]).focus({ preventScroll: true });\n  };\n\n  // Picking works only while remark mode is on. A click on a marked block edits its mark, on a plain block starts one.\n  // The block under the pointer gets an outline: the same blockAt decides what is outlined and what a click picks.\n  let hover = null;\n  const track = (e) => {\n    const el = e.type === 'mouseout' && e.relatedTarget === null ? null : blockAt(e.target);\n    if (el === hover) return;\n    hover?.classList.remove('am-remark-hover');\n    hover = el;\n    hover?.classList.add('am-remark-hover');\n  };\n  const pick = (e) => {\n    const el = blockAt(e.target);\n    if (el) open(el);\n  };\n  // The keyboard picks too: while the mode is on, every block takes focus with Tab, and Enter or Space opens its popover. A block\n  // that already had a tabindex keeps it; only the ones the mode added lose it again.\n  const pickKey = (e) => {\n    if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey || !e.target.hasAttribute?.('data-am-pick')) return;\n    e.preventDefault();\n    open(e.target);\n  };\n  const focusable = (on) => {\n    if (!on && !keys) return; // the mode starts off: a page nobody marked builds no block keys\n    for (const el of keyMap().keys()) {\n      if (on && !el.hasAttribute('tabindex')) {\n        el.tabIndex = 0;\n        el.setAttribute('data-am-pick', '');\n      } else if (!on && el.hasAttribute('data-am-pick')) {\n        el.removeAttribute('tabindex');\n        el.removeAttribute('data-am-pick');\n      }\n    }\n  };\n  const setMode = (on) => {\n    btn.classList.toggle('is-on', on);\n    btn.setAttribute('aria-pressed', String(on));\n    const toggle = on ? 'addEventListener' : 'removeEventListener';\n    document.body[toggle]('click', pick);\n    document.body[toggle]('mouseover', track);\n    document.body[toggle]('mouseout', track);\n    document.body[toggle]('keydown', pickKey);\n    focusable(on);\n    if (!on) {\n      track({ type: 'mouseout', relatedTarget: null });\n      close(false);\n    }\n  };\n  btn.addEventListener('click', () => setMode(btn.getAttribute('aria-pressed') !== 'true'));\n  document.addEventListener('keydown', (e) => {\n    if (e.key === 'Escape') close(true);\n  });\n  // A click outside the popover closes it; the same click may then start another mark.\n  document.addEventListener('click', (e) => {\n    if (!pop.hidden && !pop.contains(e.target)) close(false);\n  }, true);\n  setMode(false);\n\n  // What the Reply button reads: the marked blocks that are on the page, in page order.\n  window.__amRemarkData = () => {\n    if (!marks.size) return [];\n    const live = [];\n    for (const [el, key] of keyMap()) {\n      const mark = marks.get(key);\n      if (mark) live.push({ panel: panelOf(el), quote: quote(blockText(el)), kind: mark.kind, note: mark.note });\n    }\n    return live;\n  };\n})();\n})();\n(() => {\n// Pure planner for justified (\"photo wall\") rows on sheet pages. No DOM access.\n//\n// This file must stay inlinable into the page script: top-level declarations only, no imports, and the exports are\n// `planLayout` and the constants the DOM adapter shares (STEP, MAX_SCALE, MIN_SCALE). The page build strips the `export ` keyword,\n// and test/layout-plan.test.js checks that this still works.\n//\n// planLayout({ width, gap, cols, panels }) -> { rows: [{ columns: [{ panels: [index, ...], width }], height }] }\n//\n// Input (all lengths in px):\n//   width   container width\n//   gap     space between columns, and between two panels stacked in one column\n//   cols    most columns in one row (the planner never uses more than MAX_COLUMNS, but spans stay shares of `cols`)\n//   panels  one entry per panel, in reading order:\n//     samples   [{ w, h }] panel height at sampled widths, ascending by w (heights between samples are interpolated)\n//     minWidth  narrowest feasible width (clamped to `width`)\n//     maxWidth  widest useful width; beyond it the panel only gains empty space (default: no limit)\n//     natural   natural diagram width for a diagram-only panel (default: none)\n//     pad       panel width not used by the diagram (padding and border; default 0)\n//     span      the author's width hint in grid columns (default 1); span >= cols keeps the panel alone in its row\n//\n// Output: { rows, maxScale }. Rows are in reading order; a row is a list of columns (at most `cols`); a column holds one panel or two\n// consecutive panels, stacked. For integer inputs the column widths plus the gaps between them equal `width`.\n// Rows are chosen by dynamic programming over break points; widths by a search in STEP px steps. Cost per row:\n//   H = tallest column; waste = sum((H - columnHeight) * columnWidth) + sum over diagrams wider than maxWidth of (w - maxWidth) * h\n//   dev = sum(((w - preferred) / oneColumn)^2) + SCALE_WEIGHT * sum over diagrams of (ln(scale) / ln(MAX_SCALE))^2\n//   cost = waste / 1000 + PREF_WEIGHT * dev * H\n// Scale band: diagrams on one page stay at similar sizes. With the result's `maxScale` as the diagram size limit, a diagram is\n// shown at scale min(maxScale, (width - pad) / natural). The planner tries a few bands [lo, lo * BAND_RATIO] (lo in BAND_LOS) and\n// keeps the cheapest plan in which no diagram is narrower than scale lo and none is shown above the band's top, so the largest and\n// smallest diagram scale on the page differ by at most BAND_RATIO. A panel wider than its diagram's top size keeps the diagram at\n// that size, and the page script must set the diagram's max-width to natural * maxScale. The band starts no higher than the\n// largest scale the page allows the least roomy diagram, so one wide diagram lowers the band for the others.\n// If no band is feasible the plan is made without a band (maxScale = MAX_SCALE); if no plan fits (or the input is unusable) the\n// result is a single column: one panel per row at the full width.\n\nconst STEP = 10;\nconst MAX_SCALE = 1.25;\nconst MIN_SCALE = 0.75; // the narrowest a diagram is shown, as a share of its natural width\nconst MAX_COLUMNS = 6; // rows with more columns are unreadable, and the search grows steeply with the column count\nconst BAND_RATIO = 1.25; // the largest and smallest diagram scale on a page differ by at most this\nconst BAND_LOS = [MIN_SCALE, 0.85, 0.95, 1]; // lower ends tried for the band; lo * BAND_RATIO is the upper end (1.25 means no upper limit)\nconst SCALE_WEIGHT = 3;\nconst PREF_WEIGHT = 0.15;\n\nfunction heightAt(samples, w) {\n  const i = samples.findIndex((s) => s.w >= w);\n  if (i === -1) return samples[samples.length - 1].h;\n  if (i === 0) return samples[0].h;\n  const a = samples[i - 1];\n  const b = samples[i];\n  return a.h + ((b.h - a.h) * (w - a.w)) / (b.w - a.w);\n}\n\n// Every way to split `len` consecutive panels into columns of 1 or 2 panels, as lists of column sizes.\nfunction splits(len) {\n  if (len === 0) return [[]];\n  return [1, 2].filter((k) => k <= len).flatMap((k) => splits(len - k).map((rest) => [k, ...rest]));\n}\n\nfunction singleColumn(width, panels) {\n  return { rows: panels.map((_, i) => ({ columns: [{ panels: [i], width }], height: 0 })) };\n}\n\nfunction planLayout({ width, gap = 0, cols = 3, panels }) {\n  const usable = Number.isFinite(width) && width > 0 && panels.every((p) => Array.isArray(p.samples) && p.samples.length > 0);\n  if (!usable) return singleColumn(width, panels);\n\n  // `cols` stays the unit of the author's spans; no row gets more than MAX_COLUMNS columns however large `cols` is.\n  const maxColumns = Math.min(cols, MAX_COLUMNS);\n  const oneColumn = Math.max(1, (width - gap * (cols - 1)) / cols);\n  // Per-panel limits. With a band [lo, lo * BAND_RATIO], a diagram is no narrower than scale lo and shown at most at the top of the\n  // band: a wider panel keeps it at that size and gains empty space, which the cost counts as waste.\n  const prepare = (lo) => panels.map((p) => {\n    const pad = p.pad ?? 0;\n    const diagram = lo > 0 && p.natural > 0;\n    const scaleCap = diagram ? Math.min(MAX_SCALE, lo * BAND_RATIO) : MAX_SCALE;\n    return {\n      ...p,\n      minWidth: Math.min(width, Math.max(Math.ceil(p.minWidth || 0), diagram ? Math.ceil(p.natural * lo + pad) : 0)),\n      maxWidth: Math.min(p.maxWidth ?? Infinity, diagram ? p.natural * scaleCap + pad : Infinity),\n      scaleCap,\n      pad,\n      preferred: Math.min(width, (p.span ?? 1) * oneColumn + ((p.span ?? 1) - 1) * gap),\n      alone: (p.span ?? 1) >= cols,\n    };\n  });\n  let info = prepare(0);\n  // Beyond its maxWidth a panel only gains empty space, so its height stops changing there (matters when a band lowers maxWidth).\n  const heightOf = (p, w) => heightAt(p.samples, Math.min(w, p.maxWidth));\n  const columnHeight = (col, w) => col.reduce((h, k) => h + heightOf(info[k], w), 0) + gap * (col.length - 1);\n\n  function bestColumns(columns) {\n    const avail = width - gap * (columns.length - 1);\n    const mins = columns.map((c) => Math.max(...c.map((k) => info[k].minWidth)));\n    const minsFrom = mins.map((_, n) => mins.slice(n).reduce((s, w) => s + w, 0));\n    if (minsFrom[0] > avail) return null;\n    let best = null;\n    const evaluate = (ws) => {\n      const hs = ws.map((w, n) => columnHeight(columns[n], w));\n      const H = Math.max(...hs);\n      let waste = 0;\n      let dev = 0;\n      ws.forEach((w, n) => {\n        waste += (H - hs[n]) * w;\n        for (const k of columns[n]) {\n          const p = info[k];\n          if (w > p.maxWidth) waste += (w - p.maxWidth) * heightOf(p, w);\n          dev += ((w - p.preferred) / oneColumn) ** 2;\n          if (p.natural > 0) {\n            const scale = Math.min(p.scaleCap, Math.max(w - p.pad, 1) / p.natural);\n            dev += SCALE_WEIGHT * (Math.log(scale) / Math.log(MAX_SCALE)) ** 2;\n          }\n        }\n      });\n      const cost = waste / 1000 + PREF_WEIGHT * dev * H;\n      if (!best || cost < best.cost) best = { cost, ws, height: H, columns };\n    };\n    const choose = (n, used, ws) => {\n      if (n === columns.length - 1) {\n        const w = avail - used;\n        if (w >= mins[n]) evaluate([...ws, w]);\n        return;\n      }\n      for (let w = mins[n]; used + w + minsFrom[n + 1] <= avail; w += STEP) choose(n + 1, used + w, [...ws, w]);\n    };\n    choose(0, 0, []);\n    return best;\n  }\n\n  // Best columns for one row of panels i..j.\n  function bestRow(i, j) {\n    if (j > i && info.slice(i, j + 1).some((p) => p.alone)) return null;\n    let best = null;\n    for (const split of splits(j - i + 1)) {\n      if (split.length > maxColumns) continue;\n      let next = i;\n      const columns = split.map((size) => Array.from({ length: size }, () => next++));\n      const r = bestColumns(columns);\n      if (r && (!best || r.cost < best.cost)) best = r;\n    }\n    return best;\n  }\n\n  // Row breaks in reading order, for the band set up in `info`. A row holds at most 2 * maxColumns panels. Null if nothing fits.\n  function solve() {\n    const n = panels.length;\n    const total = Array(n + 1).fill(Infinity);\n    const from = Array(n + 1).fill(-1);\n    const chosen = Array(n + 1).fill(null);\n    total[0] = 0;\n    for (let j = 1; j <= n; j++) {\n      for (let i = Math.max(0, j - 2 * maxColumns); i < j; i++) {\n        if (total[i] === Infinity) continue;\n        const r = bestRow(i, j - 1);\n        if (r && total[i] + r.cost < total[j]) {\n          total[j] = total[i] + r.cost;\n          from[j] = i;\n          chosen[j] = r;\n        }\n      }\n    }\n    if (total[n] === Infinity) return null;\n    const rows = [];\n    for (let j = n; j > 0; j = from[j]) {\n      const r = chosen[j];\n      rows.unshift({ columns: r.columns.map((panelsInColumn, c) => ({ panels: panelsInColumn, width: r.ws[c] })), height: r.height });\n    }\n    return { rows, cost: total[n] };\n  }\n\n  let best = null;\n  const diagrams = panels.filter((p) => p.natural > 0);\n  if (diagrams.length > 1) {\n    // No diagram can be shown larger than the page allows, so the band cannot start above the smallest of those limits.\n    const reach = Math.min(...diagrams.map((p) => Math.min(MAX_SCALE, Math.max(width - (p.pad ?? 0), 1) / p.natural)));\n    for (const lo of new Set([...BAND_LOS.filter((x) => x < reach), reach])) {\n      info = prepare(lo);\n      const r = solve();\n      if (r && (!best || r.cost < best.cost)) best = { ...r, maxScale: Math.min(MAX_SCALE, lo * BAND_RATIO) };\n    }\n    info = prepare(0);\n  }\n  best ??= solve();\n  return best ? { rows: best.rows, maxScale: best.maxScale ?? MAX_SCALE } : singleColumn(width, panels);\n}\n\n// DOM adapter for the sheet's justified (\"photo wall\") layout. Not a module: compose.js puts it after src/runtime/layout-plan.js\n// (which defines planLayout and the shared STEP, MAX_SCALE, MIN_SCALE) inside one function scope of the page script.\n//\n// It measures every panel at sampled widths, asks planLayout for rows and column widths, and applies them with flexbox.\n// The rendered HTML keeps the plain CSS grid: with JavaScript off, at the single-column breakpoint, or while printing, the grid is what\n// shows (the planned widths belong to the screen width, so print never gets a mix of the two); after printing the layout comes back.\n\n// A diagram is never drawn under MIN_SCALE of its natural width, the floor the planner keeps: below it the text is too small to read,\n// so its figure scrolls sideways instead. This covers what the planner does not size: the plain grid, a phone, a one-panel page and a\n// panel that holds more than the diagram. The svg width follows the reader's text size (page.js), so the floor follows am-scale;\n// restore() puts it back after resetting the inline styles. Printing drops it (base.css).\nconst floorDiagrams = () => {\n  for (const svg of document.querySelectorAll('.am-diagram:not(.am-lightbox-canvas) > svg')) {\n    const width = Number(svg.getAttribute('width'));\n    if (width > 0) svg.style.minWidth = `${Math.floor(width * MIN_SCALE)}px`;\n  }\n};\nfloorDiagrams();\naddEventListener('am-scale', floorDiagrams);\n\nconst grid = document.querySelector('.am-grid');\nconst panels = grid ? [...grid.children].filter((el) => el.classList.contains('am-panel')) : [];\n\nif (panels.length > 1) {\n  const SINGLE_COLUMN = '(max-width: 760px)'; // the single-column breakpoint in src/themes/base.css\n  const TWO_COLUMNS = '(max-width: 1100px)'; // below this the CSS grid has two columns\n  const SAMPLE_STEP = 20; // width sampling step, px; the planner interpolates between samples\n  // The width floors are text sizes (px at scale 1). They take the page scale on every pass, so a runtime change of --am-scale re-plans.\n  const TEXT_MIN = 260; // text keeps at least about 16 CJK characters per line\n  const TABLE_COL_MIN = 96; // per table column, px\n  const TABLE_COL_COMFORT = 220; // a table column this wide reads three or four words per line\n  const TABLE_WORD_MAX = 160; // a longer word (an id, a path) counts as this wide and may break inside its cell when room is short\n  const KV_COL_MIN = 120; // per key-value column, px: a value of two short words stays on one line\n  const DIAGRAM_MIN = 160;\n  const RESIZE_DELAY = 150;\n  const pageScale = () => {\n    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--am-scale'));\n    return Number.isFinite(scale) && scale > 0 ? scale : 1;\n  };\n  const OVERFLOWING = '.am-table-wrap, .am-diagram, .am-annot-scroll, pre';\n\n  // The first-row cells of each table carry the column widths fitTables() sets, so restore() resets them too.\n  const tables = [...grid.querySelectorAll('.am-table-wrap > table')];\n  const headCells = (table) => [...(table.rows[0]?.cells ?? [])];\n  const original = new Map([grid, ...panels, ...grid.querySelectorAll('.am-diagram > svg'), ...tables.flatMap(headCells)].map((el) => [el, el.getAttribute('style')]));\n  const restoreStyle = (el) => (original.get(el) === null ? el.removeAttribute('style') : el.setAttribute('style', original.get(el)));\n\n  // Back to the plain grid markup and styles.\n  const restore = () => {\n    for (const box of grid.querySelectorAll(':scope > .am-col')) box.replaceWith(...box.children);\n    for (const el of original.keys()) restoreStyle(el);\n    for (const table of tables) table.classList.remove('am-table-fit');\n    floorDiagrams();\n  };\n\n  // The author's width hint, rendered as data-span only when the author wrote one. The inline grid-column is the no-JavaScript fallback\n  // and may hold spans the server added, so it is never read here.\n  const spanHint = (el) => Number(el.dataset.span) || 1;\n  const diagramOnly = (el) => {\n    const body = el.querySelector(':scope > .am-panel-body');\n    return body && body.children.length === 1 ? body.querySelector(':scope > .am-diagram > svg') : null;\n  };\n  const naturalWidth = (svg) => Number(svg.getAttribute('width')) || 0;\n\n  // The width each column of a table reads well at: its natural width, but no wider than TABLE_COL_COMFORT unless its longest word\n  // needs more. Below it the cells wrap one word per line, so a panel with a table is not planned narrower than the sum, and\n  // fitTables() keeps each column at its share (the browser would otherwise give the room to the longest column).\n  // A column's floor is its longest word, but no more than TABLE_WORD_MAX: a long id would otherwise hold its column at full width and\n  // leave a prose column one word per line. fitTables() lets such a word break (am-table-fit) when the table is short of room.\n  const columnWidths = new Map();\n  function comfortableWidth(table, scale) {\n    const saved = table.getAttribute('style');\n    const columns = (width) => {\n      table.style.width = width;\n      return headCells(table).map((cell) => cell.getBoundingClientRect().width);\n    };\n    const most = columns('max-content');\n    const unbroken = columns('min-content');\n    const least = unbroken.map((w) => Math.min(w, TABLE_WORD_MAX * scale));\n    if (saved === null) table.removeAttribute('style');\n    else table.setAttribute('style', saved);\n    // A max-content column comes out a fraction under its text in Chrome, enough to wrap the last word, so it gets one pixel more.\n    const want = most.map((w, i) => Math.min(Math.ceil(w) + 1, Math.max(least[i], TABLE_COL_COMFORT * scale)));\n    // unbroken: each column's longest word. A column the browser lays out is at least that wide, whatever its min-width, so\n    // fitTables() turns am-table-fit on when the columns would not fit at those widths, even if the capped widths do.\n    columnWidths.set(table, { least, want, unbroken });\n    return want.reduce((sum, w) => sum + w, 0);\n  }\n\n  // After the layout: each column gets at least its comfortable width, scaled down toward its longest word when the panel came out\n  // narrower than planned (a page narrower than the table), so a table scrolls sideways only when even its longest words do not fit.\n  function fitTables() {\n    for (const [table, { least, want, unbroken }] of columnWidths) {\n      // Each width is rounded up to a whole pixel (a column a fraction too narrow wraps its last word), so keep a pixel per column spare.\n      const room = table.parentElement.clientWidth - want.length;\n      const low = least.reduce((s, w) => s + w, 0);\n      const high = want.reduce((s, w) => s + w, 0);\n      const k = high > room ? Math.max(0, (room - low) / (high - low || 1)) : 1;\n      const widths = want.map((w, i) => Math.ceil(least[i] + (w - least[i]) * k));\n      headCells(table).forEach((cell, i) => { cell.style.minWidth = `${widths[i]}px`; });\n      // Without am-table-fit a column holds its longest word, so a long id can widen the table past the room the widths left.\n      const whole = widths.reduce((s, w, i) => s + Math.max(w, unbroken[i]), 0);\n      table.classList.toggle('am-table-fit', high > room || whole > room);\n    }\n  }\n\n  // Height (and, for panels with tables or code, the narrowest width without sideways scrolling) at sampled widths.\n  // Only one panel is displayed while it is measured, so each width change lays out that panel alone.\n  function measure(width) {\n    const scale = pageScale();\n    grid.style.display = 'block';\n    for (const el of panels) {\n      el.style.display = 'none';\n      el.style.boxSizing = 'border-box';\n      for (const svg of el.querySelectorAll('.am-diagram > svg')) {\n        svg.style.width = '100%';\n        svg.style.maxWidth = `${naturalWidth(svg) * MAX_SCALE}px`;\n      }\n    }\n    const info = panels.map((el) => {\n      const svg = diagramOnly(el);\n      const svgs = [...el.querySelectorAll('.am-diagram > svg')];\n      const scrollers = el.querySelectorAll(OVERFLOWING);\n      const tableCols = Math.max(0, ...[...el.querySelectorAll('table tr:first-child')].map((tr) => tr.children.length));\n      el.style.display = '';\n      el.style.width = `${width}px`;\n      const pad = svg ? el.offsetWidth - svg.parentElement.clientWidth : 0;\n      const natural = svg ? naturalWidth(svg) : 0;\n      const shrunk = Math.max(0, ...svgs.map((s) => naturalWidth(s) * MIN_SCALE)) + (svg ? pad : 34);\n      const tableFloors = [...el.querySelectorAll('.am-table-wrap > table')].map((t) => comfortableWidth(t, scale) + el.offsetWidth - t.parentElement.clientWidth);\n      // A key-value grid gets the same care: the room a table gains must not squeeze a neighbouring grid to one word per line.\n      const kvs = [...el.querySelectorAll('.am-kv')].map((kv) => (Number(kv.style.getPropertyValue('--kv-cols')) || 1) * KV_COL_MIN * scale + el.offsetWidth - kv.clientWidth);\n      const floor = svg ? Math.max(DIAGRAM_MIN * scale, natural * MIN_SCALE + pad) : Math.max(TEXT_MIN * scale, shrunk, tableCols * TABLE_COL_MIN * scale + 34, ...tableFloors, ...kvs);\n      const from = Math.min(width, Math.floor(floor / STEP) * STEP);\n      const samples = [];\n      let fits = null;\n      for (let w = from; ; w += SAMPLE_STEP) {\n        w = Math.min(w, width);\n        el.style.width = `${w}px`;\n        if (fits === null && !svg && scrollers.length && ![...scrollers].some((s) => s.scrollWidth > s.clientWidth + 1)) fits = w;\n        samples.push({ w, h: el.offsetHeight });\n        if (w === width) break;\n      }\n      el.style.display = 'none';\n      return {\n        samples,\n        minWidth: svg ? floor : Math.max(floor, fits ?? (scrollers.length ? width : 0)),\n        maxWidth: svg ? natural * MAX_SCALE + pad : Infinity,\n        natural,\n        pad,\n        span: spanHint(el),\n      };\n    });\n    for (const el of panels) {\n      el.style.display = '';\n      el.style.width = '';\n    }\n    return info;\n  }\n\n  // Each column gets a fixed width. A row adds up to the full width, so flex-wrap breaks rows by itself.\n  // Stacked panels go into a column wrapper whose last panel absorbs the extra height.\n  function apply(plan, gap) {\n    grid.style.display = 'flex';\n    grid.style.flexWrap = 'wrap';\n    grid.style.alignItems = 'stretch';\n    grid.style.gap = `${gap}px`;\n    for (const el of panels) {\n      el.style.gridColumn = '';\n      el.style.gridRow = '';\n      el.style.flex = '0 0 auto';\n    }\n    for (const row of plan.rows) {\n      for (const col of row.columns) {\n        const width = `${col.width}px`;\n        if (col.panels.length === 1) {\n          panels[col.panels[0]].style.width = width;\n          continue;\n        }\n        const box = document.createElement('div');\n        box.className = 'am-col';\n        box.style.cssText = `width:${width};flex:0 0 auto;display:flex;flex-direction:column;gap:${gap}px`;\n        panels[col.panels[0]].before(box);\n        for (const k of col.panels) {\n          panels[k].style.width = '';\n          box.append(panels[k]);\n        }\n        panels[col.panels[col.panels.length - 1]].style.flex = '1 1 auto';\n      }\n    }\n  }\n\n  // Diagram-only panels show their diagram at most at the top of the page's scale band; a wider panel gains empty space instead.\n  function capDiagrams(maxScale) {\n    for (const el of panels) {\n      const svg = diagramOnly(el);\n      if (svg) svg.style.maxWidth = `${naturalWidth(svg) * maxScale}px`;\n    }\n  }\n\n  const containerWidth = () => Math.floor(grid.getBoundingClientRect().width);\n\n  function justify() {\n    if (printing || printQuery.matches) return;\n    try {\n      // A vertical scrollbar can appear or vanish once the rows change height; plan again if the width moved.\n      // A later pass plans for the width the previous layout left, not the grid's: restoring the grid first would bring back the\n      // grid's scrollbar, so a page whose grid scrolls and whose rows do not (or the reverse) would never settle.\n      let planned = -1;\n      let laidOut = NaN;\n      for (let pass = 0; pass < 3 && planned !== laidOut; pass++) {\n        restore();\n        if (matchMedia(SINGLE_COLUMN).matches) return;\n        planned = pass === 0 ? containerWidth() : laidOut;\n        const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;\n        const cols = Math.max(1, Number(getComputedStyle(grid).getPropertyValue('--cols')) || 3);\n        const plan = planLayout({ width: planned, gap, cols: matchMedia(TWO_COLUMNS).matches ? Math.min(cols, 2) : cols, panels: measure(planned) });\n        apply(plan, gap);\n        capDiagrams(plan.maxScale);\n        fitTables();\n        laidOut = containerWidth();\n      }\n      // The width never settled: columns planned for another width would overflow or leave gaps, so show the plain grid.\n      if (planned !== laidOut) restore();\n    } catch {\n      restore();\n    }\n  }\n\n  // Printing: back to the plain grid (spans and all), and the layout again afterwards. Browsers disagree on which of the\n  // `beforeprint` event and the print media query change fires first, or at all, so listen to both; both are idempotent.\n  // While `printing` is set (beforeprint to afterprint) justify() does nothing, so a late resize cannot bring flex widths into the print layout.\n  let printing = false;\n  const printQuery = matchMedia('print');\n  let timer = 0;\n  const later = () => {\n    clearTimeout(timer);\n    timer = setTimeout(justify, RESIZE_DELAY);\n  };\n  const toPrint = () => {\n    clearTimeout(timer);\n    restore();\n  };\n  justify();\n  addEventListener('resize', later);\n  // A reader's text size changes every panel's text widths and heights, so the sheet is planned again like a resize.\n  addEventListener('am-scale', later);\n  addEventListener('beforeprint', () => {\n    printing = true;\n    toPrint();\n  });\n  addEventListener('afterprint', () => {\n    printing = false;\n    later();\n  });\n  printQuery.addEventListener('change', (e) => (e.matches ? toPrint() : later()));\n  // Late changes to panel heights: web fonts arriving, and images inside the grid finishing their load (load does not bubble, so capture it).\n  // Only images: a <style> or <iframe> fires load again each time the layout moves its panel into or out of a column, which would loop.\n  document.fonts?.ready.then(later);\n  grid.addEventListener('load', (e) => {\n    if (e.target instanceof HTMLImageElement || e.target instanceof SVGImageElement) later();\n  }, true);\n  // Switching theme changes paddings and fonts, hence panel heights.\n  document.querySelector('[data-am=\"theme\"]')?.addEventListener('click', later);\n}\n})();\n// The outline rail of a doc page (src/templates/doc.js): the markup already works without a script, <details> opens the list and the\n// links jump. This adds the hover dwell, the open direction, the keys, the tap outside and the marking of the current section.\n(() => {\n  const nav = document.querySelector('nav.am-toc');\n  const box = nav && nav.querySelector('details.am-outline');\n  if (!box) return;\n  const sum = box.querySelector('summary');\n  const links = Array.from(box.querySelectorAll('.am-outline-list a'));\n  const ticks = Array.from(box.querySelectorAll('.am-tick'));\n  const LIST_W = 240; // keep in step with .am-outline-list in src/themes/base.css\n  const EDGE = 10; // the 6px gap to the rail plus a margin to the viewport edge\n  let current = '';\n  let byHover = false;\n  let dwell = 0;\n  let leave = 0;\n\n  // Open away from the body when the room outside the rail fits the list; otherwise over the body. Never past the viewport.\n  const place = () => {\n    const r = sum.getBoundingClientRect();\n    const right = r.left + r.width / 2 > innerWidth / 2;\n    const room = right ? innerWidth - r.right : r.left;\n    nav.dataset.flow = room >= Math.min(LIST_W, innerWidth - 48) + EDGE ? 'out' : 'in';\n  };\n  const setOpen = (open) => {\n    if (open) place();\n    box.open = open;\n    if (!open) byHover = false;\n  };\n  const peek = (tick) => ticks.forEach((t) => t.classList.toggle('is-peek', t === tick));\n  const currentLink = () => links.find((a) => a.getAttribute('aria-current') === 'true') || links[0];\n\n  const mark = (id) => {\n    current = id;\n    ticks.forEach((t) => t.classList.toggle('is-current', t.dataset.id === id));\n    links.forEach((a) => {\n      if (a.getAttribute('href') === `#panel-${id}`) a.setAttribute('aria-current', 'true');\n      else a.removeAttribute('aria-current');\n    });\n  };\n  const sections = ticks.map((t) => document.getElementById(`panel-${t.dataset.id}`)).filter(Boolean);\n  if (sections.length) mark(sections[0].id.slice(6));\n  if (sections.length && 'IntersectionObserver' in window) {\n    // A thin band a third of the way down the viewport: the section across it is the one being read.\n    const seen = new Set();\n    const io = new IntersectionObserver((entries) => {\n      entries.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));\n      const hit = sections.filter((s) => seen.has(s)).pop();\n      if (hit && hit.id.slice(6) !== current) mark(hit.id.slice(6));\n    }, { rootMargin: '-30% 0px -65% 0px' });\n    sections.forEach((s) => io.observe(s));\n  }\n\n  place();\n  addEventListener('resize', place);\n\n  // Mouse: dwelling on the rail opens the list, leaving it closes a list opened that way. A tap or click opens it for good.\n  box.addEventListener('pointerenter', (e) => {\n    clearTimeout(leave);\n    if (e.pointerType !== 'mouse' || box.open) return;\n    dwell = setTimeout(() => { setOpen(true); byHover = true; }, 300);\n  });\n  box.addEventListener('pointerleave', () => {\n    clearTimeout(dwell);\n    // A link the keyboard moved into keeps the list open; focusout closes it once the focus leaves the nav.\n    if (byHover) leave = setTimeout(() => { if (!nav.contains(document.activeElement)) setOpen(false); }, 250);\n  });\n  sum.addEventListener('click', (e) => {\n    clearTimeout(dwell);\n    if (box.open && byHover) { e.preventDefault(); byHover = false; return; }\n    place();\n  });\n  box.addEventListener('toggle', () => { if (box.open) peek(null); });\n\n  // Keyboard: the summary opens with Enter or Space (native); arrows move through the links; Esc closes and returns to the rail.\n  sum.addEventListener('focus', () => {\n    if (sum.matches(':focus-visible')) peek(ticks.find((t) => t.dataset.id === current));\n  });\n  sum.addEventListener('blur', () => peek(null));\n  nav.addEventListener('keydown', (e) => {\n    if (e.key === 'Escape' && box.open) {\n      e.preventDefault();\n      setOpen(false);\n      sum.focus();\n      return;\n    }\n    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;\n    const at = links.indexOf(document.activeElement);\n    if (at < 0 && e.target !== sum) return;\n    e.preventDefault();\n    if (!box.open) setOpen(true);\n    let next;\n    if (e.key === 'Home') next = links[0];\n    else if (e.key === 'End') next = links[links.length - 1];\n    else if (at < 0) next = e.key === 'ArrowDown' ? currentLink() : links[links.length - 1];\n    else next = links[Math.min(links.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];\n    next.focus();\n  });\n  nav.addEventListener('focusout', (e) => {\n    if (box.open && e.relatedTarget && !nav.contains(e.relatedTarget)) setOpen(false);\n  });\n\n  // Choosing a section or tapping outside closes the list.\n  links.forEach((a) => a.addEventListener('click', () => setOpen(false)));\n  document.addEventListener('pointerdown', (e) => { if (box.open && !nav.contains(e.target)) setOpen(false); });\n  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.open && !nav.contains(e.target)) setOpen(false); });\n})();\n\n// The toolbar's Export menu: Copy as image, Download PNG and Save as PDF. The menu is a native popover that src/render.js writes next to\n// the toolbar (a click on the button, Esc and a click outside open and close it with no script); this script shows the button, moves\n// focus with the arrow keys, says why an item cannot run, and does the work. A browser without popovers gets the same menu from a class\n// toggle instead of losing it.\n//\n// Copy and Download share one rasterizer. An item that cannot run is marked aria-disabled and carries the reason as its muted second\n// line (also its accessible description), never as the toolbar button's text: no rasterizer disables both; a preview frame whose feature\n// policy forbids clipboard-write, or a missing async Clipboard API / secure context, disables only Copy. Chromium and Firefox (as of\n// version 160) can rasterize the page; Safari and unknown browsers keep both items but carry a note that the effect is not guaranteed.\n// A refused copy reports a failure and never falls back to downloading. Save as PDF is the browser's print dialog and always works\n// (the page's print CSS hides the toolbar and the menu).\n//\n// Pipeline: clone the page body \u2192 inline every computed style (CSS variables are resolved there, so a clone keeps theme colours and\n// sizes) and the ::before / ::after decorations \u2192 wrap it in an SVG foreignObject \u2192 draw that image on a canvas \u2192 toBlob('image/png')\n// \u2192 navigator.clipboard.write(new ClipboardItem(...)), passing the blob as a promise so the write keeps the user's click activation,\n// or a download through <a download>.\n(() => {\n  const XHTML = 'http://www.w3.org/1999/xhtml';\n  const SVG = 'http://www.w3.org/2000/svg';\n  const MAX_DIM = 16384;        // Chrome refuses a canvas wider or taller than this\n  const MAX_AREA = 268435456;   // and one with more pixels than this (16384 * 16384)\n\n  const btn = document.querySelector('[data-am=\"export\"]');\n  const menu = document.getElementById('am-export');\n  if (!btn || !menu) return;\n  const main = document.querySelector('main.am-sheet, main.am-doc');\n  if (!main) return;\n  const items = [...menu.querySelectorAll('[data-export]')];\n  const item = (kind) => menu.querySelector(`[data-export=\"${kind}\"]`);\n  const [copyItem, downloadItem, pdfItem] = ['copy', 'download', 'pdf'].map(item);\n  const note = (el) => document.getElementById(el.getAttribute('aria-describedby'));\n  const text = menu.dataset;\n\n  const canRasterize = typeof XMLSerializer !== 'undefined' && typeof document.createElement('canvas').getContext === 'function';\n  const canCopy = window.isSecureContext && typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard?.write === 'function';\n  // Chromium (including an embedded Chromium without navigator.userAgentData, whose UA still names Chrome/) and Firefox can rasterize\n  // the page. Safari and unknown browsers are not rejected outright: their items stay usable but carry a note that the effect is not\n  // guaranteed.\n  const brands = navigator.userAgentData?.brands;\n  const chromium = brands ? brands.some((b) => /Chromium/.test(b.brand)) : /\\bChrome\\//.test(navigator.userAgent);\n  const gecko = /\\bFirefox\\//.test(navigator.userAgent);\n  const native = Object.hasOwn(HTMLElement.prototype, 'popover') && typeof menu.showPopover === 'function';\n  btn.hidden = false;\n\n  const idle = btn.textContent;\n  // The button keeps its name (\"Export\") while its text shows progress, so a screen reader hears each result through a hidden live\n  // region beside it. aria-live, not\n  // role=\"status\": the live-update notice owns role=\"status\" (src/runtime/page.js), and the two must stay apart.\n  const status = document.createElement('span');\n  status.setAttribute('aria-live', 'polite');\n  status.dataset.am = 'export-status';\n  status.className = 'am-visually-hidden';\n  btn.after(status);\n  btn.setAttribute('aria-label', idle);\n  // Short feedback on the button itself, restored after a moment; the live region carries the same words.\n  const say = (message, restore) => {\n    btn.textContent = message;\n    status.textContent = message;\n    clearTimeout(say.timer);\n    if (restore) say.timer = setTimeout(() => { btn.textContent = idle; }, 1800);\n  };\n\n  // An item that can never run here (aria-disabled, reason as its second line), in the order of the conditions the page can act on.\n  const unavailable = new Map();\n  if (!canRasterize) {\n    unavailable.set(copyItem, text.unavailableBrowser);\n    unavailable.set(downloadItem, text.unavailableBrowser);\n  } else {\n    if (document.featurePolicy && document.featurePolicy.allowsFeature('clipboard-write') === false) unavailable.set(copyItem, text.unavailablePolicy);\n    else if (!canCopy) unavailable.set(copyItem, text.unavailableClipboard);\n    // Safari and unknown browsers can draw the page often enough to keep the items, but the result is not guaranteed.\n    if (!chromium && !gecko) for (const el of [copyItem, downloadItem]) if (!unavailable.has(el)) note(el).textContent = text.unverifiedEffect;\n  }\n  for (const [el, reason] of unavailable) note(el).textContent = reason;\n\n  // A running export blocks the next copy or download (a second full-page rasterization beside the first); Save as PDF stays free.\n  let busy = false;\n  const sync = () => {\n    for (const el of items) {\n      const off = unavailable.has(el) || (busy && el !== pdfItem);\n      if (off) el.setAttribute('aria-disabled', 'true');\n      else el.removeAttribute('aria-disabled');\n    }\n    if (busy) btn.setAttribute('aria-busy', 'true');\n    else btn.removeAttribute('aria-busy');\n  };\n  sync();\n\n  // A stylesheet of only the local font declarations, so a font a theme embeds still draws inside the SVG.\n  const fontFaceCss = () => {\n    let css = '';\n    for (const sheet of document.styleSheets) {\n      let rules;\n      try { rules = sheet.cssRules; } catch { continue; } // a cross-origin sheet has no readable rules; pages never carry one\n      for (const rule of rules) {\n        if (rule.type === 5 /* CSSRule.FONT_FACE_RULE */) css += `${rule.cssText}\\n`;\n      }\n    }\n    return css;\n  };\n\n  // Copy every computed declaration of src onto dst. The clone then needs no page stylesheet: var() is already resolved.\n  const inlineStyle = (src, dst) => {\n    const cs = getComputedStyle(src);\n    let css = '';\n    for (let i = 0; i < cs.length; i++) {\n      const name = cs[i];\n      const value = cs.getPropertyValue(name);\n      if (value) css += `${name}:${value};`;\n    }\n    dst.style.cssText = css;\n  };\n\n  // A ::before / ::after box exists only while the rule applies, so copy its computed declarations into a rule of its own. Each element\n  // that has one gets a data-cp marker; the marker keeps the rule from touching any other node in the picture.\n  let cpSeq = 0;\n  const pseudoRule = (src, dst, pseudo) => {\n    // The header's spacer keeps text clear of the toolbar (base.css); a picture has no toolbar, so it has no spacer.\n    if (pseudo === '::before' && src.classList.contains('am-head')) return '';\n    const cs = getComputedStyle(src, pseudo);\n    const content = cs.getPropertyValue('content');\n    if (!content || content === 'none' || content === 'normal') return '';\n    let css = '';\n    for (let i = 0; i < cs.length; i++) {\n      const name = cs[i];\n      const value = cs.getPropertyValue(name);\n      if (value) css += `${name}:${value};`;\n    }\n    if (!css) return '';\n    const mark = dst.getAttribute('data-cp') ?? String(++cpSeq);\n    dst.setAttribute('data-cp', mark);\n    return `[data-cp=\"${mark}\"]${pseudo}{${css}}\\n`;\n  };\n\n  // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.\n  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*=\"delta-switch\"], .am-toc, .am-remark-hover, .am-mark-note, [data-export-skip]';\n\n  function buildSvg(width, height) {\n    const clone = main.cloneNode(true);\n    // The clone has the same node order as the original, so one index walks both trees.\n    const srcNodes = [main, ...main.querySelectorAll('*')];\n    const dstNodes = [clone, ...clone.querySelectorAll('*')];\n    for (let i = 0; i < srcNodes.length; i++) {\n      inlineStyle(srcNodes[i], dstNodes[i]);\n    }\n    let pseudoCss = '';\n    for (let i = 0; i < srcNodes.length; i++) {\n      pseudoCss += pseudoRule(srcNodes[i], dstNodes[i], '::before');\n      pseudoCss += pseudoRule(srcNodes[i], dstNodes[i], '::after');\n    }\n    for (const node of clone.querySelectorAll(CHROME)) node.remove();\n    // A rasterized image is a static snapshot, not a scrollable viewport. Inlined computed styles turn auto heights\n    // into fixed fractional heights on scrolling containers (.am-table-wrap, .am-diagram, .am-annot-scroll, .am-math-block, pre),\n    // and subpixel rounding inside the foreignObject can trigger unwanted scrollbars. Reset unconstrained containers to visible and auto.\n    // For containers with an author-specified finite max-height, keep inlined height and max-height, and hide overflow.\n    for (const scroller of clone.querySelectorAll('.am-table-wrap, .am-diagram, .am-annot-scroll, .am-math-block, pre')) {\n      const maxH = parseFloat(scroller.style.maxHeight || scroller.style.getPropertyValue('max-height'));\n      if (Number.isFinite(maxH) && maxH >= 0) {\n        scroller.style.setProperty('overflow', 'hidden', 'important');\n      } else {\n        scroller.style.setProperty('overflow', 'visible', 'important');\n        scroller.style.setProperty('height', 'auto', 'important');\n        scroller.style.setProperty('max-height', 'none', 'important');\n      }\n    }\n    clone.style.margin = '0';\n    clone.style.width = `${width}px`;\n    clone.style.maxWidth = 'none';\n\n    const wrap = document.createElementNS(XHTML, 'div');\n    wrap.setAttribute('xmlns', XHTML);\n    const body = getComputedStyle(document.body);\n    wrap.style.cssText = `width:${width}px;height:${height}px;margin:0;padding:0;box-sizing:border-box;color:${body.color};font-family:${body.fontFamily};font-size:${body.fontSize};line-height:${body.lineHeight};background-color:${body.backgroundColor};background-image:${body.backgroundImage};`;\n\n    const style = document.createElementNS(XHTML, 'style');\n    style.textContent = `${fontFaceCss()}\\n${pseudoCss}`;\n    wrap.append(style, clone);\n\n    const svg = document.createElementNS(SVG, 'svg');\n    svg.setAttribute('xmlns', SVG);\n    svg.setAttribute('width', String(width));\n    svg.setAttribute('height', String(height));\n    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);\n    const foreign = document.createElementNS(SVG, 'foreignObject');\n    foreign.setAttribute('x', '0');\n    foreign.setAttribute('y', '0');\n    foreign.setAttribute('width', String(width));\n    foreign.setAttribute('height', String(height));\n    foreign.append(wrap);\n    svg.append(foreign);\n    return new XMLSerializer().serializeToString(svg);\n  }\n\n  // A canvas may not exceed the browser's dimension or area limit: shrink the pixels rather than fail on a long page. No lower bound:\n  // one would let a very long page exceed the limits again.\n  const pixelScale = (width, height) => {\n    const wanted = Math.min(2, window.devicePixelRatio || 1);\n    return Math.min(wanted, MAX_DIM / width, MAX_DIM / height, Math.sqrt(MAX_AREA / (width * height)));\n  };\n\n  async function rasterize() {\n    await document.fonts?.ready;\n    // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same\n    // for image export); the page goes live again right after.\n    const live = [...document.querySelectorAll('.am-steps--live')];\n    for (const el of live) el.classList.remove('am-steps--live');\n    let width;\n    let height;\n    let svg;\n    try {\n      const rect = main.getBoundingClientRect();\n      width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));\n      height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));\n      svg = buildSvg(width, height);\n    } finally {\n      for (const el of live) el.classList.add('am-steps--live');\n    }\n    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;\n    const image = new Image();\n    image.decoding = 'async';\n    await new Promise((resolve, reject) => {\n      image.onload = resolve;\n      image.onerror = () => reject(new Error('the browser cannot draw the page as an SVG image'));\n      image.src = url;\n    });\n    const scale = pixelScale(width, height);\n    const canvas = document.createElement('canvas');\n    canvas.width = Math.max(1, Math.round(width * scale));\n    canvas.height = Math.max(1, Math.round(height * scale));\n    const ctx = canvas.getContext('2d');\n    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);\n    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));\n    if (!blob) throw new Error('the browser could not encode the image');\n    return blob;\n  }\n\n  // The PNG is saved under the page title (letters and digits of any script, joined by dashes).\n  const fileName = () => {\n    const slug = (document.title || '').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, '-').slice(0, 40).replace(/^-+|-+$/g, '');\n    return `${slug || 'page'}.png`;\n  };\n  const download = (blob) => {\n    const link = document.createElement('a');\n    link.href = URL.createObjectURL(blob);\n    link.download = fileName();\n    document.body.append(link);\n    link.click();\n    link.remove();\n    setTimeout(() => URL.revokeObjectURL(link.href), 4000);\n  };\n\n  // Start rasterizing, then hand the pending blob to ClipboardItem and write within the same click task so the browser keeps the\n  // user's activation. Awaiting the raster first would spend it, and the write would be rejected. The write can be refused at once\n  // while the page is still being drawn; wait for both to settle, so a retry cannot start a second rasterization beside the first.\n  const copy = async () => {\n    const blobPromise = rasterize();\n    const written = (async () => {\n      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);\n    })();\n    const [write] = await Promise.allSettled([written, blobPromise]);\n    if (write.status === 'rejected') throw write.reason;\n  };\n  const save = async () => { download(await rasterize()); };\n\n  async function run(work, done) {\n    busy = true;\n    sync();\n    say(text.working, false);\n    try {\n      await work();\n      say(done, true);\n    } catch (e) {\n      console.error('[am] export failed', e);\n      say(text.failed, true);\n    } finally {\n      busy = false;\n      sync();\n    }\n  }\n\n  // The menu. Native: the popover opens and closes itself and tells us through toggle events. Fallback: the same menu toggled by a\n  // class, with Esc and a click outside handled here.\n  const isOpen = () => (native ? menu.matches(':popover-open') : menu.classList.contains('is-open'));\n  // Under the button, aligned to its inline-end edge, and inside the viewport (the toolbar scrolls sideways on a phone, so the button\n  // can sit near an edge). On a short viewport the menu is cut to the space below the button and scrolls, so every item stays reachable.\n  const place = () => {\n    const r = btn.getBoundingClientRect();\n    // clientWidth, not 100vw: the viewport width in CSS includes a classic scrollbar, so a menu sized from it can stick out.\n    const room = document.documentElement.clientWidth - 16;\n    menu.style.maxWidth = `${room}px`;\n    menu.style.minWidth = `${Math.min(200, room)}px`;\n    const width = menu.offsetWidth;\n    const rtl = getComputedStyle(btn).direction === 'rtl';\n    const left = Math.max(8, Math.min(rtl ? r.left : r.right - width, document.documentElement.clientWidth - 8 - width));\n    const top = r.bottom + 6;\n    menu.style.top = `${top}px`;\n    menu.style.left = `${left}px`;\n    menu.style.maxHeight = `${Math.max(48, document.documentElement.clientHeight - 8 - top)}px`;\n  };\n  const firstEnabled = () => items.find((el) => el.getAttribute('aria-disabled') !== 'true');\n  const opened = () => {\n    btn.setAttribute('aria-expanded', 'true');\n    place();\n    menu.style.visibility = '';\n    firstEnabled()?.focus();\n  };\n  const closed = (restoreFocus) => {\n    btn.setAttribute('aria-expanded', 'false');\n    if (restoreFocus || menu.contains(document.activeElement)) btn.focus();\n  };\n  const close = (restoreFocus = true) => {\n    if (!isOpen()) return;\n    if (native) menu.hidePopover();\n    else { menu.classList.remove('is-open'); closed(restoreFocus); }\n  };\n\n  if (native) {\n    // Place the box before it is first drawn, so it never flashes in the wrong spot.\n    menu.addEventListener('beforetoggle', (e) => {\n      btn.setAttribute('aria-expanded', String(e.newState === 'open'));\n      if (e.newState === 'open') menu.style.visibility = 'hidden';\n    });\n    menu.addEventListener('toggle', (e) => { if (e.newState === 'open') opened(); else closed(false); });\n  } else {\n    // No popover: the browser must not half-handle the attributes, and the button toggles the class itself.\n    menu.removeAttribute('popover');\n    btn.removeAttribute('popovertarget');\n    btn.addEventListener('click', () => {\n      if (isOpen()) close();\n      else { menu.classList.add('is-open'); opened(); }\n    });\n    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { e.preventDefault(); close(); } });\n    document.addEventListener('pointerdown', (e) => { if (isOpen() && !menu.contains(e.target) && !btn.contains(e.target)) close(false); });\n  }\n  window.addEventListener('resize', () => { if (isOpen()) place(); });\n\n  menu.addEventListener('keydown', (e) => {\n    const at = items.indexOf(document.activeElement);\n    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];\n    if (to !== undefined) {\n      e.preventDefault();\n      items[(to + items.length) % items.length].focus();\n    } else if (e.key === 'Tab') {\n      close(true); // focus goes back to the button and Tab then moves on from there\n    }\n  });\n\n  menu.addEventListener('click', (e) => {\n    const el = e.target.closest('[data-export]');\n    if (!el || el.getAttribute('aria-disabled') === 'true') return;\n    close();\n    if (el === pdfItem) window.print();\n    else if (el === copyItem) run(copy, text.copied);\n    else run(save, text.saved);\n  });\n})();\n})();\n";
 var TABLE_JS = "(() => {\n  const NUMBER = /^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?$/i;\n  const FORMATTED_NUMBER = /^[+-]?\\$?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d*)?|\\.\\d+)%?$/;\n  const INTEGER = /^[+-]?\\d+$/;\n  const ZERO_FRACTION = /^[+-]?\\d+\\.0*$/;\n  const DATE = /^\\d{4}-\\d{2}-\\d{2}(?:[T ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:?\\d{2})?)?$/;\n  const INTERACTIVE = 'a, button, input, select, textarea, details, audio[controls], video[controls], [contenteditable], [tabindex]';\n  const validDate = (text) => {\n    if (!DATE.test(text)) return false;\n    const [year, month, day] = text.slice(0, 10).split('-').map(Number);\n    const date = new Date(0);\n    date.setUTCHours(0, 0, 0, 0);\n    date.setUTCFullYear(year, month - 1, day);\n    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && Number.isFinite(Date.parse(text));\n  };\n  const numberValue = (text) => {\n    let normalized = text;\n    if (FORMATTED_NUMBER.test(text)) normalized = text.replace(/[$,%]/g, '');\n    else if (!NUMBER.test(text)) return null;\n    if (INTEGER.test(normalized)) return BigInt(normalized);\n    if (ZERO_FRACTION.test(normalized)) return BigInt(normalized.slice(0, normalized.indexOf('.')));\n    const value = Number(normalized);\n    return Number.isFinite(value) ? value : null;\n  };\n  const typedValue = (text) => {\n    const number = numberValue(text);\n    if (number !== null) return number;\n    return validDate(text) ? Date.parse(text) : null;\n  };\n  const relayout = () => window.dispatchEvent(new Event('resize'));\n\n  for (const table of document.querySelectorAll('table[data-am-table]')) {\n    const options = new Set(table.dataset.amTable.split(/\\s+/));\n    const body = table.tBodies[0];\n    if (!body) continue;\n\n    if (options.has('filter')) {\n      const controls = table.parentElement.previousElementSibling;\n      const input = controls?.classList.contains('am-table-controls') ? controls.querySelector('[data-am-table-filter]') : null;\n      if (input) {\n        controls.hidden = false;\n        input.addEventListener('input', () => {\n          const query = input.value.trim().toLocaleLowerCase();\n          for (const row of body.rows) row.hidden = Boolean(query) && !row.textContent.toLocaleLowerCase().includes(query);\n          relayout();\n        });\n      }\n    }\n\n    if (!options.has('sort')) continue;\n    const headers = [...(table.tHead?.rows[0]?.cells ?? [])];\n    headers.forEach((head, column) => {\n      const button = document.createElement('button');\n      button.type = 'button';\n      button.className = 'am-table-sort';\n      button.setAttribute('aria-label', head.textContent.trim());\n      const moved = [...head.childNodes].filter((child) => !(child.nodeType === 1 && (child.matches(INTERACTIVE) || child.querySelector(INTERACTIVE))));\n      head.insertBefore(button, moved[0] ?? null);\n      button.append(...moved);\n      button.addEventListener('click', () => {\n        const direction = head.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';\n        for (const cell of headers) cell.removeAttribute('aria-sort');\n        head.setAttribute('aria-sort', direction);\n        const rows = [...body.rows];\n        const texts = rows.map((row) => row.cells[column]?.textContent.trim() ?? '');\n        const numeric = texts.every((text) => numberValue(text) !== null);\n        const dates = texts.every(validDate);\n        const byValue = head.getAttribute('align') === 'right' || numeric || dates;\n        const sorted = rows.map((row, index) => ({ row, index, text: texts[index], value: byValue ? typedValue(texts[index]) : null }));\n        sorted.sort((a, b) => {\n          let compared;\n          if (byValue && (a.value !== null || b.value !== null)) {\n            if (a.value === null) compared = 1;\n            else if (b.value === null) compared = -1;\n            else compared = a.value < b.value ? -1 : a.value > b.value ? 1 : 0;\n          }\n          compared ??= a.text.localeCompare(b.text);\n          return compared === 0 ? a.index - b.index : direction === 'ascending' ? compared : -compared;\n        });\n        body.append(...sorted.map(({ row }) => row));\n        relayout();\n      });\n    });\n  }\n})();\n";
 var TABLE_CSS = `.am-table-controls { margin: 0 0 8px; }
 .am-table-filter { display: flex; align-items: center; gap: 8px; font-size: var(--am-fs-small); color: var(--ink-2); }
@@ -1277,8 +1277,114 @@ math:not(.tml-display) { max-width: 100%; overflow-x: auto; overflow-y: hidden; 
 `;
 var FONT_CSS = { "bangers": '/* Bangers, Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers), SIL Open Font License 1.1 (https://openfontlicense.org) */\n@font-face {\n  font-family: "Bangers";\n  font-style: normal;\n  font-weight: 400 900;\n  src: url(data:font/woff2;base64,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) format("woff2");\n}' };
 var DELTA_JS = "\n// \u2500\u2500 Change markers: the Before / Changes / After switch \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The switch starts hidden because it needs this script. It swaps the am-view-* class of its diagram; the delta styles show the colors and badges only in\n// the Changes view and hide the items that do not exist in the view.\n(() => {\n  const VIEWS = ['before', 'changes', 'after'];\n  const setView = (el, view) => {\n    el.classList.remove(...VIEWS.map((v) => `am-view-${v}`));\n    el.classList.add(`am-view-${view}`);\n  };\n  for (const bar of document.querySelectorAll('.am-delta-bar')) {\n    const view = bar.parentElement;\n    const group = bar.querySelector('.am-delta-switch');\n    if (!group) continue;\n    group.hidden = false;\n    group.addEventListener('click', (e) => {\n      const btn = e.target.closest('button[data-view]');\n      if (!btn) return;\n      setView(view, btn.dataset.view);\n      for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === btn));\n    });\n  }\n  // The expand button copies only the drawing into the viewer; the viewer shows the view the diagram is in.\n  document.addEventListener('click', (e) => {\n    const host = e.target.closest?.('.am-diagram-expand')?.parentElement;\n    const canvas = document.querySelector('.am-lightbox-canvas');\n    const view = host && VIEWS.find((v) => host.classList.contains(`am-view-${v}`));\n    if (view && canvas) setView(canvas, view);\n  });\n})();\n";
-var STEPS_CSS = "/* Steps block (only on pages that have one): a diagram and a code block linked by numbered steps (src/steps.js).\n   The default look is the static one that print, an image export and a page with no JavaScript show: every step is numbered on its\n   diagram item (a badge) and beside its first line (a gutter number), and a numbered list of the steps follows the pair.\n   The page runtime (src/runtime/steps.js) adds the class am-steps--live; only then, and only on screen, the numbers and the list give way\n   to the bar, the boxes and the note. The layout follows the block's own width, not the window's. */\n.am-steps { container-type: inline-size; margin: 10px 0; --steps-pad: 24px; }\n.am-steps-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }\n.am-steps-pair > * { margin: 0; min-width: 0; }\n.am-steps:focus { outline: none; }\n.am-steps .am-diagram { display: flex; justify-content: center; }\n.am-steps .am-diagram svg { max-width: 100%; height: auto; }\n/* The pair is in the order of the draft. Stacked, the diagram always comes first; side by side the order of the draft shows. */\n.am-steps-pair > .am-steps-diagram { order: -1; }\n/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column. */\n@container (min-width: 720px) {\n  .am-steps-pair > .am-steps-diagram { order: 0; }\n  .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: fit-content(45%) minmax(0, 1fr); }\n  .am-steps-pair:has(> .am-steps-diagram:last-child) { grid-template-columns: minmax(0, 1fr) fit-content(45%); }\n}\n\n/* A long line wraps under its own text, so the linked code never scrolls sideways; the number stays in the gutter (a hanging indent). */\n.am-steps .am-code code { min-width: 0; }\n.am-steps .am-ln {\n  white-space: pre-wrap; overflow-wrap: anywhere;\n  padding-inline-start: calc(var(--steps-pad) + 3.5ch + 12px); text-indent: calc(-3.5ch - 12px);\n}\n.am-steps .am-code--num .am-ln::before { text-indent: 0; }\n.am-steps .am-ln[data-sn] { position: relative; }\n.am-steps .am-ln[data-sn]::after {\n  content: attr(data-sn); position: absolute; inset-inline-start: 3px; top: 0.75em; transform: translateY(-50%); text-indent: 0; white-space: normal;\n  box-sizing: border-box; min-width: var(--am-ln-treeBadge); height: var(--am-ln-treeBadge); padding: 0 3px; border-radius: 50%;\n  background: var(--ink); color: var(--paper); font: 600 var(--am-fs-label)/var(--am-ln-treeBadge) var(--font-sans); text-align: center;\n}\n\n/* The numbers on the diagram: a disc on an svg item, a tag on a tree entry. */\ng.am-step-badge circle { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; }\ng.am-step-badge text { fill: var(--paper); font: 600 var(--am-fs-d-badge) var(--font-sans, sans-serif); }\n.am-steps .am-tree-box { position: relative; }\nspan.am-step-badge {\n  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; min-width: var(--am-ln-treeBadge); height: var(--am-ln-treeBadge);\n  border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 var(--am-fs-label)/1 var(--font-sans); text-indent: 0;\n}\n.am-tree-box > span.am-step-badge { position: absolute; top: -8px; inset-inline-start: -8px; }\n.am-tree-label > span.am-step-badge { margin-inline-end: 6px; vertical-align: 1px; }\n\n/* The list under the pair. */\n.am-steps-list { margin: 12px 0 0; padding-inline-start: 1.8em; font-size: var(--am-fs-text); color: var(--ink-2); }\n.am-steps-list li { margin: 3px 0; }\n.am-steps-item { font-weight: 600; color: var(--ink); }\n.am-steps-lines { font: var(--am-fs-small) var(--font-mono); color: var(--ink-3); margin-inline: 4px; }\n\n/* The bar and the note are for the live page on screen: a page with no script has none, and a picture or print never shows them. */\n.am-steps-bar, .am-steps-note { display: none; }\n\n/* The hint is the first thing to go when the block is narrow: it would wrap under the buttons. */\n@container (max-width: 560px) { .am-steps-hint { display: none; } }\n\n/* Live: on screen only. */\n@media screen {\n  .am-steps--live .am-step-badge, .am-steps--live .am-ln[data-sn]::after, .am-steps--live .am-steps-list { display: none; }\n  .am-steps--live .am-steps-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; font: var(--am-fs-small)/1.3 var(--font-sans); color: var(--ink-2); }\n  .am-steps-bar .am-btn { padding: 5px 9px; }\n  .am-steps-bar .am-btn:disabled { opacity: .5; cursor: default; }\n  .am-steps-count { min-width: 7em; text-align: center; font-variant-numeric: tabular-nums; }\n  .am-steps-hint { font-size: var(--am-fs-label); color: var(--ink-3); }\n\n  /* The lines of the selected step: a box, with its note above the first line. */\n  .am-steps--live .am-ln[data-link]::before { cursor: pointer; }\n  .am-steps--live .am-ln[data-link]:hover::before { color: var(--accent); }\n  .am-steps--live .am-ln.am-step-on { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }\n  .am-steps--live .am-ln.am-step-first { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 2px 0 var(--accent); }\n  .am-steps--live .am-ln.am-step-last { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 -2px 0 var(--accent); }\n  .am-steps--live .am-ln.am-step-first.am-step-last { box-shadow: inset 0 0 0 2px var(--accent); }\n  .am-steps--live .am-steps-note {\n    display: block; box-sizing: border-box; margin: 6px 8px 4px; padding: 6px 10px; border-radius: var(--radius); text-indent: 0; white-space: normal;\n    background: var(--accent); color: var(--paper); font: var(--am-fs-small)/1.45 var(--font-sans); user-select: none;\n  }\n  .am-steps--live .am-steps-note strong { margin-inline-end: 0.35em; }\n  .am-steps--live .am-steps-note code { background: transparent; color: inherit; }\n\n  /* The items of the diagram a step names are buttons. */\n  .am-steps--live .am-node[data-link], .am-steps--live .am-tree-box[data-link], .am-steps--live .am-tree-label[data-link] { cursor: pointer; }\n  .am-steps--live .am-node[data-link]:hover .am-node-shape { stroke: var(--accent); }\n  .am-steps--live .am-node[data-link]:focus { outline: none; }\n  .am-steps--live .am-node[data-link]:focus-visible .am-node-shape { stroke: var(--accent); stroke-width: 3; }\n  .am-steps--live .am-tree-box[data-link]:hover { border-color: var(--accent); }\n  .am-steps--live .am-tree-box[data-link]:focus-visible, .am-steps--live .am-tree-label[data-link]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n  .am-steps--live .am-node.am-step-sel .am-node-shape { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }\n  .am-steps--live .am-node.am-step-sel .am-node-text { fill: var(--accent); font-weight: 600; }\n  .am-steps--live .am-tree-box.am-step-sel { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }\n  .am-steps--live .am-tree-label.am-step-sel { color: var(--accent); font-weight: 600; }\n  .am-steps--live .am-edge.am-step-edge { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; animation: am-step-flow 0.9s linear infinite; }\n  @media (prefers-reduced-motion: reduce) { .am-steps--live .am-edge.am-step-edge { animation: none; } }\n}\n@keyframes am-step-flow { to { stroke-dashoffset: -20; } }\n";
-var STEPS_JS = "// \u2500\u2500 Steps block: the bar, the boxes and the clicks \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The markup already carries every step (a number on its item and its first line, a list under the pair), so a page with no script still reads.\n// This script makes the block live: a bar with Previous, Next and the step count; a click on an item or on a line number boxes the lines of its\n// step and shows the note above them; the arrow keys move and Esc clears. The css hides the static numbers and the list while am-steps--live is on,\n// on screen only, so print and image export show the numbers. The block can take focus (tabindex -1), so a click on a line number leaves the keys working.\n(() => {\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n\n  for (const root of document.querySelectorAll('.am-steps')) {\n    const total = Number(root.dataset.steps);\n    const linked = [...root.querySelectorAll('[data-link]')].filter((el) => !el.closest('.am-steps-list'));\n    const lines = linked.filter((el) => el.classList.contains('am-ln'));\n    const items = linked.filter((el) => !el.classList.contains('am-ln'));\n    const groups = [...root.querySelectorAll('g[data-ends]')].map((g) => ({ ends: g.dataset.ends.split(' '), edge: g.querySelector('.am-edge') }));\n\n    const button = (kind, label) => {\n      const b = document.createElement('button');\n      b.type = 'button';\n      b.className = 'am-btn';\n      b.dataset.steps = kind;\n      b.textContent = label;\n      b.setAttribute('aria-label', label.replace(/[\u2190\u2192]/g, '').trim());\n      return b;\n    };\n    const bar = document.createElement('div');\n    bar.className = 'am-steps-bar';\n    bar.dataset.exportSkip = '';\n    const prev = button('prev', root.dataset.prev);\n    const next = button('next', root.dataset.next);\n    const count = document.createElement('span');\n    count.className = 'am-steps-count';\n    count.setAttribute('aria-live', 'polite');\n    const hint = document.createElement('span');\n    hint.className = 'am-steps-hint';\n    hint.textContent = root.dataset.hint;\n    bar.setAttribute('role', 'group');\n    bar.setAttribute('aria-label', root.dataset.bar);\n    bar.append(prev, count, next, hint);\n    root.tabIndex = -1;\n    root.prepend(bar);\n    root.classList.add('am-steps--live');\n\n    let current = -1;\n    let note = null;\n    const of = (list, i) => list.filter((el) => el.dataset.link === String(i));\n    const listed = (i, part) => root.querySelector(`.am-steps-list li[data-link=\"${i}\"] .am-steps-${part}`);\n\n    // A button that has the focus keeps the keys of the block only while it is enabled: the browser moves the focus of a disabled one out of the block.\n    const enable = (button, on) => {\n      if (!on && document.activeElement === button) root.focus({ preventScroll: true });\n      button.disabled = !on;\n    };\n\n    function select(i, { scroll = true } = {}) {\n      for (const el of root.querySelectorAll('.am-step-on')) el.classList.remove('am-step-on', 'am-step-first', 'am-step-last');\n      for (const el of items) el.classList.remove('am-step-sel');\n      for (const { edge } of groups) edge?.classList.remove('am-step-edge');\n      note?.remove();\n      note = null;\n      current = i;\n      enable(prev, i > 0);\n      enable(next, i < total - 1);\n      if (i < 0) {\n        count.textContent = root.dataset.idle;\n        return;\n      }\n      count.textContent = fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });\n      const boxed = of(lines, i);\n      for (const l of boxed) l.classList.add('am-step-on');\n      boxed[0]?.classList.add('am-step-first');\n      boxed.at(-1)?.classList.add('am-step-last');\n      for (const el of of(items, i)) el.classList.add('am-step-sel');\n      for (const { ends, edge } of groups) if (ends.includes(String(i))) edge?.classList.add('am-step-edge');\n      if (boxed[0]) {\n        note = document.createElement('span');\n        note.className = 'am-steps-note';\n        note.dataset.exportSkip = '';\n        const head = document.createElement('strong');\n        head.append(`${i + 1}. `, ...listed(i, 'item').cloneNode(true).childNodes);\n        note.append(head);\n        const text = listed(i, 'text');\n        if (text) note.append(' ', ...text.cloneNode(true).childNodes);\n        boxed[0].before(note);\n      }\n      if (scroll) (note ?? boxed[0])?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });\n    }\n    const step = (by) => { if (by > 0 || current >= 0) select(Math.min(total - 1, Math.max(0, current + by))); };\n\n    // The number sits in the start padding of its line; a click on the code text is left to text selection.\n    const inGutter = (line, e) => {\n      const style = getComputedStyle(line);\n      const rect = line.getBoundingClientRect();\n      const x = style.direction === 'rtl' ? rect.right - e.clientX : e.clientX - rect.left;\n      return x <= parseFloat(style.paddingInlineStart) - 6;\n    };\n\n    root.addEventListener('click', (e) => {\n      const pressed = e.target.closest('.am-steps-bar button');\n      if (pressed) return step(pressed.dataset.steps === 'next' ? 1 : -1);\n      const el = e.target.closest('[data-link]');\n      if (!el || el.closest('.am-steps-list')) return;\n      const isLine = el.classList.contains('am-ln');\n      if (isLine && !inGutter(el, e)) return;\n      select(Number(el.dataset.link), { scroll: !isLine });\n      if (isLine) root.focus({ preventScroll: true });\n    });\n    root.addEventListener('keydown', (e) => {\n      if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;\n      const el = e.target.closest('[data-link]');\n      const item = el && !el.classList.contains('am-ln') && !el.closest('.am-steps-list') ? el : null;\n      if (item && (e.key === 'Enter' || e.key === ' ')) {\n        e.preventDefault();\n        select(Number(item.dataset.link));\n      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n        e.preventDefault();\n        const rtl = getComputedStyle(root).direction === 'rtl';\n        step((e.key === 'ArrowRight') !== rtl ? 1 : -1);\n        if (item) of(items, current)[0]?.focus();\n      } else if (e.key === 'Escape') {\n        select(-1);\n      }\n    });\n    select(-1);\n  }\n})();\n";
+var STEPS_CSS = `/* Steps block (only on pages that have one): a diagram and a code block (or, in explain mode, a list of explanations) linked by numbered steps (src/steps.js).
+   The default look is the static one that print, an image export and a page with no JavaScript show: every step is numbered on its
+   diagram item (a badge) and beside its first line (a gutter number), and a numbered list of the steps follows the pair.
+   The page runtime (src/runtime/steps.js) adds the class am-steps--live; only then, and only on screen, the numbers and the list give way
+   to the bar, the boxes and the note. The layout follows the block's own width, not the window's. */
+.am-steps { container-type: inline-size; margin: 10px 0; --steps-pad: 24px; }
+.am-steps-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.am-steps-pair > * { margin: 0; min-width: 0; }
+.am-steps:focus { outline: none; }
+.am-steps .am-diagram svg { max-width: 100%; height: auto; }
+/* The pair is in the order of the draft. Stacked, the diagram always comes first; side by side the order of the draft shows. */
+.am-steps-pair > .am-steps-diagram { order: -1; }
+/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column. */
+@container (min-width: 720px) {
+  .am-steps-pair > .am-steps-diagram { order: 0; }
+  .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
+  .am-steps-pair:has(> .am-steps-diagram:last-child) { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+}
+
+/* A long line wraps under its own text, so the linked code never scrolls sideways; the number stays in the gutter (a hanging indent). */
+.am-steps .am-code code { min-width: 0; }
+.am-steps .am-ln {
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  padding-inline-start: calc(var(--steps-pad) + 3.5ch + 12px); text-indent: calc(-3.5ch - 12px);
+}
+.am-steps .am-code--num .am-ln::before { text-indent: 0; }
+.am-steps .am-ln[data-sn] { position: relative; }
+.am-steps .am-ln[data-sn]::after {
+  content: attr(data-sn); position: absolute; inset-inline-start: 3px; top: 0.75em; transform: translateY(-50%); text-indent: 0; white-space: normal;
+  box-sizing: border-box; min-width: var(--am-ln-treeBadge); height: var(--am-ln-treeBadge); padding: 0 3px; border-radius: 50%;
+  background: var(--ink); color: var(--paper); font: 600 var(--am-fs-label)/var(--am-ln-treeBadge) var(--font-sans); text-align: center;
+}
+
+/* The numbers on the diagram: a disc on an svg item, a tag on a tree entry. */
+g.am-step-badge circle { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; }
+g.am-step-badge text { fill: var(--paper); font: 600 var(--am-fs-d-badge) var(--font-sans, sans-serif); }
+.am-steps .am-tree-box { position: relative; }
+span.am-step-badge {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; min-width: var(--am-ln-treeBadge); height: var(--am-ln-treeBadge);
+  border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 var(--am-fs-label)/1 var(--font-sans); text-indent: 0;
+}
+.am-tree-box > span.am-step-badge { position: absolute; top: -8px; inset-inline-start: -8px; }
+.am-tree-label > span.am-step-badge { margin-inline-end: 6px; vertical-align: 1px; }
+
+/* The list under the pair. */
+.am-steps-list { margin: 12px 0 0; padding-inline-start: 1.8em; font-size: var(--am-fs-text); color: var(--ink-2); }
+.am-steps-list li { margin: 3px 0; }
+.am-steps-item { font-weight: 600; color: var(--ink); }
+.am-steps-lines { font: var(--am-fs-small) var(--font-mono); color: var(--ink-3); margin-inline: 4px; }
+
+/* Explain mode (no code block): the list is the other side of the pair. Its numbers are text ("1. Item"), so it has no markers. */
+.am-steps-list--explain { list-style: none; margin: 0; padding: 0; }
+.am-steps-list--explain li { margin: 2px 0; }
+.am-steps-entry { padding: 6px 10px; border-inline-start: 3px solid transparent; border-radius: var(--radius); }
+
+/* The bar and the note are for the live page on screen: a page with no script has none, and a picture or print never shows them. */
+.am-steps-bar, .am-steps-note { display: none; }
+
+/* The hint is the first thing to go when the block is narrow: it would wrap under the buttons. */
+@container (max-width: 560px) { .am-steps-hint { display: none; } }
+
+/* Live: on screen only. */
+@media screen {
+  .am-steps--live .am-step-badge, .am-steps--live .am-ln[data-sn]::after, .am-steps--live:not([data-mode="explain"]) .am-steps-list { display: none; }
+  .am-steps--live .am-steps-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; font: var(--am-fs-small)/1.3 var(--font-sans); color: var(--ink-2); }
+  .am-steps-bar .am-btn { padding: 5px 9px; }
+  .am-steps-bar .am-btn:disabled { opacity: .5; cursor: default; }
+  .am-steps-count { min-width: 7em; text-align: center; font-variant-numeric: tabular-nums; }
+  .am-steps-hint { font-size: var(--am-fs-label); color: var(--ink-3); }
+
+  /* The lines of the selected step: a box, with its note above the first line. */
+  .am-steps--live .am-ln[data-link]::before { cursor: pointer; }
+  .am-steps--live .am-ln[data-link]:hover::before { color: var(--accent); }
+  .am-steps--live .am-ln.am-step-on { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+  .am-steps--live .am-ln.am-step-first { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 2px 0 var(--accent); }
+  .am-steps--live .am-ln.am-step-last { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 -2px 0 var(--accent); }
+  .am-steps--live .am-ln.am-step-first.am-step-last { box-shadow: inset 0 0 0 2px var(--accent); }
+  .am-steps--live .am-steps-note {
+    display: block; box-sizing: border-box; margin: 6px 8px 4px; padding: 6px 10px; border-radius: var(--radius); text-indent: 0; white-space: normal;
+    background: var(--accent); color: var(--paper); font: var(--am-fs-small)/1.45 var(--font-sans); user-select: none;
+  }
+  .am-steps--live .am-steps-note strong { margin-inline-end: 0.35em; }
+  .am-steps--live .am-steps-note code { background: transparent; color: inherit; }
+
+  /* Explain mode, live: the entries of the list are buttons; the current one has an accent edge and tint, and its text the full ink colour so it keeps its contrast on the tint. */
+  .am-steps--live .am-steps-entry { cursor: pointer; }
+  .am-steps--live .am-steps-entry:hover { background: var(--accent-bg); color: var(--ink); }
+  .am-steps--live .am-steps-entry:focus { outline: none; }
+  .am-steps--live .am-steps-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .am-steps--live .am-steps-entry.am-step-current { border-inline-start-color: var(--accent); background: var(--accent-bg); color: var(--ink); }
+
+  /* The items of the diagram a step names are buttons. */
+  .am-steps--live .am-node[data-link], .am-steps--live .am-tree-box[data-link], .am-steps--live .am-tree-label[data-link] { cursor: pointer; }
+  .am-steps--live .am-node[data-link]:hover .am-node-shape { stroke: var(--accent); }
+  .am-steps--live .am-node[data-link]:focus { outline: none; }
+  .am-steps--live .am-node[data-link]:focus-visible .am-node-shape { stroke: var(--accent); stroke-width: 3; }
+  .am-steps--live .am-tree-box[data-link]:hover { border-color: var(--accent); }
+  .am-steps--live .am-tree-box[data-link]:focus-visible, .am-steps--live .am-tree-label[data-link]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .am-steps--live .am-node.am-step-sel .am-node-shape { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }
+  .am-steps--live .am-node.am-step-sel .am-node-text { fill: var(--accent); font-weight: 600; }
+  .am-steps--live .am-tree-box.am-step-sel { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .am-steps--live .am-tree-label.am-step-sel { color: var(--accent); font-weight: 600; }
+  .am-steps--live .am-edge.am-step-edge { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; animation: am-step-flow 0.9s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .am-steps--live .am-edge.am-step-edge { animation: none; } }
+}
+@keyframes am-step-flow { to { stroke-dashoffset: -20; } }
+`;
+var STEPS_JS = "// \u2500\u2500 Steps block: the bar, the boxes and the clicks \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The markup already carries every step (a number on its item and its first line, a list under the pair), so a page with no script still reads.\n// This script makes the block live: a bar with Previous, Next and the step count; a click on an item or on a line number boxes the lines of its\n// step and shows the note above them; the arrow keys move and Esc clears. The css hides the static numbers and the list while am-steps--live is on,\n// on screen only, so print and image export show the numbers. The block can take focus (tabindex -1), so a click on a line number leaves the keys working.\n// Explain mode (data-mode=\"explain\", no code): the list stays on the page and is the other side of the pair. Its entries become buttons, the\n// selected step marks its entry (aria-current=\"step\"), and there is no note. The page is not scrolled to the entry; focus() scrolls it when a key moved the focus.\n(() => {\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n\n  for (const root of document.querySelectorAll('.am-steps')) {\n    const total = Number(root.dataset.steps);\n    const linked = [...root.querySelectorAll('[data-link]')].filter((el) => !el.closest('.am-steps-list'));\n    const lines = linked.filter((el) => el.classList.contains('am-ln'));\n    const items = linked.filter((el) => !el.classList.contains('am-ln'));\n    const entries = [...root.querySelectorAll('.am-steps-entry[data-link]')];\n    for (const entry of entries) {\n      entry.setAttribute('role', 'button');\n      entry.tabIndex = 0;\n    }\n    const groups = [...root.querySelectorAll('g[data-ends]')].map((g) => ({ ends: g.dataset.ends.split(' '), edge: g.querySelector('.am-edge') }));\n\n    const button = (kind, label) => {\n      const b = document.createElement('button');\n      b.type = 'button';\n      b.className = 'am-btn';\n      b.dataset.steps = kind;\n      b.textContent = label;\n      b.setAttribute('aria-label', label.replace(/[\u2190\u2192]/g, '').trim());\n      return b;\n    };\n    const bar = document.createElement('div');\n    bar.className = 'am-steps-bar';\n    bar.dataset.exportSkip = '';\n    const prev = button('prev', root.dataset.prev);\n    const next = button('next', root.dataset.next);\n    const count = document.createElement('span');\n    count.className = 'am-steps-count';\n    count.setAttribute('aria-live', 'polite');\n    const hint = document.createElement('span');\n    hint.className = 'am-steps-hint';\n    hint.textContent = root.dataset.hint;\n    bar.setAttribute('role', 'group');\n    bar.setAttribute('aria-label', root.dataset.bar);\n    bar.append(prev, count, next, hint);\n    root.tabIndex = -1;\n    root.prepend(bar);\n    root.classList.add('am-steps--live');\n\n    let current = -1;\n    let note = null;\n    const of = (list, i) => list.filter((el) => el.dataset.link === String(i));\n    const listed = (i, part) => root.querySelector(`.am-steps-list [data-link=\"${i}\"] .am-steps-${part}`);\n\n    // A button that has the focus keeps the keys of the block only while it is enabled: the browser moves the focus of a disabled one out of the block.\n    const enable = (button, on) => {\n      if (!on && document.activeElement === button) root.focus({ preventScroll: true });\n      button.disabled = !on;\n    };\n\n    function select(i, { scroll = true } = {}) {\n      for (const el of root.querySelectorAll('.am-step-on')) el.classList.remove('am-step-on', 'am-step-first', 'am-step-last');\n      for (const el of items) el.classList.remove('am-step-sel');\n      for (const el of entries) {\n        el.classList.remove('am-step-current');\n        el.removeAttribute('aria-current');\n      }\n      for (const { edge } of groups) edge?.classList.remove('am-step-edge');\n      note?.remove();\n      note = null;\n      current = i;\n      enable(prev, i > 0);\n      enable(next, i < total - 1);\n      if (i < 0) {\n        count.textContent = root.dataset.idle;\n        return;\n      }\n      count.textContent = fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });\n      const boxed = of(lines, i);\n      for (const l of boxed) l.classList.add('am-step-on');\n      boxed[0]?.classList.add('am-step-first');\n      boxed.at(-1)?.classList.add('am-step-last');\n      for (const el of of(items, i)) el.classList.add('am-step-sel');\n      for (const el of of(entries, i)) {\n        el.classList.add('am-step-current');\n        el.setAttribute('aria-current', 'step');\n      }\n      for (const { ends, edge } of groups) if (ends.includes(String(i))) edge?.classList.add('am-step-edge');\n      if (boxed[0]) {\n        note = document.createElement('span');\n        note.className = 'am-steps-note';\n        note.dataset.exportSkip = '';\n        const head = document.createElement('strong');\n        head.append(`${i + 1}. `, ...listed(i, 'item').cloneNode(true).childNodes);\n        note.append(head);\n        const text = listed(i, 'text');\n        if (text) note.append(' ', ...text.cloneNode(true).childNodes);\n        boxed[0].before(note);\n      }\n      if (scroll) (note ?? boxed[0] ?? of(entries, i)[0])?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });\n    }\n    const step = (by) => { if (by > 0 || current >= 0) select(Math.min(total - 1, Math.max(0, current + by))); };\n\n    // The number sits in the start padding of its line; a click on the code text is left to text selection.\n    const inGutter = (line, e) => {\n      const style = getComputedStyle(line);\n      const rect = line.getBoundingClientRect();\n      const x = style.direction === 'rtl' ? rect.right - e.clientX : e.clientX - rect.left;\n      return x <= parseFloat(style.paddingInlineStart) - 6;\n    };\n\n    root.addEventListener('click', (e) => {\n      const pressed = e.target.closest('.am-steps-bar button');\n      if (pressed) return step(pressed.dataset.steps === 'next' ? 1 : -1);\n      const el = e.target.closest('[data-link]');\n      if (!el || (el.closest('.am-steps-list') && !el.classList.contains('am-steps-entry')) || e.target.closest('a')) return;\n      const isLine = el.classList.contains('am-ln');\n      if (isLine && !inGutter(el, e)) return;\n      select(Number(el.dataset.link), { scroll: !isLine });\n      if (isLine) root.focus({ preventScroll: true });\n    });\n    root.addEventListener('keydown', (e) => {\n      if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;\n      const el = e.target.closest('[data-link]');\n      const pickable = el && !el.classList.contains('am-ln') && (!el.closest('.am-steps-list') || el.classList.contains('am-steps-entry'));\n      const item = pickable && !e.target.closest('a') ? el : null;\n      if (item && (e.key === 'Enter' || e.key === ' ')) {\n        e.preventDefault();\n        select(Number(item.dataset.link));\n      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n        e.preventDefault();\n        const rtl = getComputedStyle(root).direction === 'rtl';\n        step((e.key === 'ArrowRight') !== rtl ? 1 : -1);\n        if (item) (item.classList.contains('am-steps-entry') ? of(entries, current) : of(items, current))[0]?.focus();\n      } else if (e.key === 'Escape') {\n        select(-1);\n      }\n    });\n    select(-1);\n  }\n})();\n";
 var UPDATE_CSS = "/* New-version button and popover (src/render.js adds this file only to a page that has the button). The popover sits under the\n   toolbar and stays hidden unless open, so a browser without native popovers never shows it. */\n.am-btn--update { color: var(--ok); border-color: var(--ok); white-space: nowrap; }\n.am-update { display: none; }\n.am-update:popover-open {\n  display: block; position: fixed; inset-block: 52px auto; inset-inline: auto 12px; margin: 0; width: min(380px, calc(100vw - 24px));\n  padding: 14px 16px; font-size: var(--am-fs-text); color: var(--ink); background: var(--paper);\n  border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.25);\n}\n.am-update p { margin: 0 0 8px; }\n.am-update-title { font-weight: 600; color: var(--ok); }\n.am-update-label { color: var(--ink-2); font-size: var(--am-fs-small); }\n.am-update-notes { margin: 0 0 12px; padding-inline-start: 18px; }\n.am-update-notes li { margin: 2px 0; }\n.am-update-notes code { font-size: var(--am-fs-small); }\n.am-update-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }\n.am-update-row > :first-child {\n  flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--am-fs-small); padding: 6px 8px;\n  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);\n}\n.am-update a { color: var(--accent); font-size: var(--am-fs-small); }\n/* A phone has no room for the words: the button keeps only its dot, and its aria-label still names the version. */\n@media (max-width: 760px) {\n  .am-btn--update .am-update-text { display: none; }\n}\n@media print {\n  .am-update { display: none !important; }\n}\n";
 var UPDATE_JS = `// Pages with a new-version button only: src/render.js adds this script after the page script.
 // The button shows where the browser has native popovers (they open and close the popover with no script). A page that am serve
@@ -1606,7 +1712,7 @@ var zh_default = {
     chart: { name: "\u56FE\u8868", data: "\u6570\u636E", value: "\u6570\u503C", share: "\u5360\u6BD4" },
     api: { path: "\u8DEF\u5F84\u53C2\u6570", query: "\u67E5\u8BE2\u53C2\u6570", headers: "\u8BF7\u6C42\u5934", request: "\u8BF7\u6C42", response: "\u54CD\u5E94", field: "\u5B57\u6BB5", type: "\u7C7B\u578B", description: "\u8BF4\u660E", requirement: "\u5FC5\u586B\u6027", required: "\u5FC5\u586B", optional: "\u53EF\u9009" },
     table: { filter: "\u7B5B\u9009\u8868\u683C" },
-    steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u70B9\u8282\u70B9\u6216\u884C\u53F7\uFF1B\u2190 \u2192 \u5207\u6362\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9AA4\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9AA4", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" }
+    steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u70B9\u8282\u70B9\u6216\u884C\u53F7\uFF1B\u2190 \u2192 \u5207\u6362\uFF0CEsc \u53D6\u6D88", hintExplain: "\u70B9\u8282\u70B9\u6216\u8BB2\u89E3\uFF1B\u2190 \u2192 \u5207\u6362\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9AA4\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9AA4", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" }
   },
   videoUi: {
     play: "\u64AD\u653E",
@@ -1708,7 +1814,7 @@ var zh_Hant_default = {
     chart: { name: "\u5716\u8868", data: "\u8CC7\u6599", value: "\u6578\u503C", share: "\u5360\u6BD4" },
     api: { path: "\u8DEF\u5F91\u53C3\u6578", query: "\u67E5\u8A62\u53C3\u6578", headers: "\u8ACB\u6C42\u6A19\u982D", request: "\u8ACB\u6C42", response: "\u56DE\u61C9", field: "\u6B04\u4F4D", type: "\u578B\u5225", description: "\u8AAA\u660E", requirement: "\u5FC5\u586B\u6027", required: "\u5FC5\u586B", optional: "\u9078\u586B" },
     table: { filter: "\u7BE9\u9078\u8868\u683C" },
-    steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u9EDE\u7BC0\u9EDE\u6216\u884C\u865F\uFF1B\u2190 \u2192 \u5207\u63DB\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9A5F\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9A5F", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" }
+    steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u9EDE\u7BC0\u9EDE\u6216\u884C\u865F\uFF1B\u2190 \u2192 \u5207\u63DB\uFF0CEsc \u53D6\u6D88", hintExplain: "\u9EDE\u7BC0\u9EDE\u6216\u8B1B\u89E3\uFF1B\u2190 \u2192 \u5207\u63DB\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9A5F\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9A5F", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" }
   },
   videoUi: {
     play: "\u64AD\u653E",
@@ -1804,7 +1910,7 @@ var en_default = {
     chart: { name: "Chart", data: "Data", value: "Value", share: "Share" },
     api: { path: "Path parameters", query: "Query parameters", headers: "Headers", request: "Request", response: "Response", field: "Field", type: "Type", description: "Description", requirement: "Requirement", required: "Required", optional: "Optional" },
     table: { filter: "Filter table" },
-    steps: { prev: "\u2190 Previous", next: "Next \u2192", count: "Step {n} of {m}: {item}", hint: "Click an item or a line number; \u2190 \u2192 to move, Esc to clear", bar: "Step controls", idle: "{m} steps", node: "Step {n}: {item}", list: "Steps", line: "Line {n}", lines: "Lines {from}-{to}" }
+    steps: { prev: "\u2190 Previous", next: "Next \u2192", count: "Step {n} of {m}: {item}", hint: "Click an item or a line number; \u2190 \u2192 to move, Esc to clear", hintExplain: "Click an item or a step; \u2190 \u2192 to move, Esc to clear", bar: "Step controls", idle: "{m} steps", node: "Step {n}: {item}", list: "Steps", line: "Line {n}", lines: "Lines {from}-{to}" }
   },
   // Player labels. drawn..duration are the title block cells; sheet is the scene header, with {n} and {total} the zero-padded numbers.
   videoUi: {
@@ -1906,7 +2012,7 @@ var ja_default = {
     chart: { name: "\u30B0\u30E9\u30D5", data: "\u30C7\u30FC\u30BF", value: "\u5024", share: "\u5272\u5408" },
     api: { path: "\u30D1\u30B9\u30D1\u30E9\u30E1\u30FC\u30BF\u30FC", query: "\u30AF\u30A8\u30EA\u30D1\u30E9\u30E1\u30FC\u30BF\u30FC", headers: "\u30D8\u30C3\u30C0\u30FC", request: "\u30EA\u30AF\u30A8\u30B9\u30C8", response: "\u30EC\u30B9\u30DD\u30F3\u30B9", field: "\u30D5\u30A3\u30FC\u30EB\u30C9", type: "\u578B", description: "\u8AAC\u660E", requirement: "\u5FC5\u9808\u30FB\u4EFB\u610F", required: "\u5FC5\u9808", optional: "\u4EFB\u610F" },
     table: { filter: "\u8868\u3092\u7D5E\u308A\u8FBC\u3080" },
-    steps: { prev: "\u2190 \u524D\u3078", next: "\u6B21\u3078 \u2192", count: "\u30B9\u30C6\u30C3\u30D7 {n} / {m}\uFF1A{item}", hint: "\u9805\u76EE\u304B\u884C\u756A\u53F7\u3092\u30AF\u30EA\u30C3\u30AF\u3002\u2190 \u2192 \u3067\u79FB\u52D5\u3001Esc \u3067\u89E3\u9664", bar: "\u30B9\u30C6\u30C3\u30D7\u306E\u64CD\u4F5C", idle: "\u5168 {m} \u30B9\u30C6\u30C3\u30D7", node: "\u30B9\u30C6\u30C3\u30D7 {n}\uFF1A{item}", list: "\u30B9\u30C6\u30C3\u30D7", line: "{n} \u884C\u76EE", lines: "{from}-{to} \u884C\u76EE" }
+    steps: { prev: "\u2190 \u524D\u3078", next: "\u6B21\u3078 \u2192", count: "\u30B9\u30C6\u30C3\u30D7 {n} / {m}\uFF1A{item}", hint: "\u9805\u76EE\u304B\u884C\u756A\u53F7\u3092\u30AF\u30EA\u30C3\u30AF\u3002\u2190 \u2192 \u3067\u79FB\u52D5\u3001Esc \u3067\u89E3\u9664", hintExplain: "\u9805\u76EE\u304B\u89E3\u8AAC\u3092\u30AF\u30EA\u30C3\u30AF\u3002\u2190 \u2192 \u3067\u79FB\u52D5\u3001Esc \u3067\u89E3\u9664", bar: "\u30B9\u30C6\u30C3\u30D7\u306E\u64CD\u4F5C", idle: "\u5168 {m} \u30B9\u30C6\u30C3\u30D7", node: "\u30B9\u30C6\u30C3\u30D7 {n}\uFF1A{item}", list: "\u30B9\u30C6\u30C3\u30D7", line: "{n} \u884C\u76EE", lines: "{from}-{to} \u884C\u76EE" }
   },
   videoUi: {
     play: "\u518D\u751F",
@@ -2006,7 +2112,7 @@ var he_default = {
     chart: { name: "\u05EA\u05E8\u05E9\u05D9\u05DD", data: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", value: "\u05E2\u05E8\u05DA", share: "\u05D7\u05DC\u05E7" },
     api: { path: "\u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D1\u05E0\u05EA\u05D9\u05D1", query: "\u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D1\u05E9\u05D0\u05D9\u05DC\u05EA\u05D4", headers: "\u05DB\u05D5\u05EA\u05E8\u05D5\u05EA", request: "\u05D1\u05E7\u05E9\u05D4", response: "\u05EA\u05D2\u05D5\u05D1\u05D4", field: "\u05E9\u05D3\u05D4", type: "\u05D8\u05D9\u05E4\u05D5\u05E1", description: "\u05EA\u05D9\u05D0\u05D5\u05E8", requirement: "\u05D3\u05E8\u05D9\u05E9\u05D4", required: "\u05D7\u05D5\u05D1\u05D4", optional: "\u05E8\u05E9\u05D5\u05EA" },
     table: { filter: "\u05E1\u05D9\u05E0\u05D5\u05DF \u05D4\u05D8\u05D1\u05DC\u05D4" },
-    steps: { prev: "\u2192 \u05D4\u05E7\u05D5\u05D3\u05DD", next: "\u05D4\u05D1\u05D0 \u2190", count: "\u05E9\u05DC\u05D1 {n} \u05DE\u05EA\u05D5\u05DA {m}: {item}", hint: "\u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D0\u05D5 \u05E2\u05DC \u05DE\u05E1\u05E4\u05E8 \u05E9\u05D5\u05E8\u05D4; \u2190 \u2192 \u05DC\u05DE\u05E2\u05D1\u05E8, Esc \u05DC\u05D1\u05D9\u05D8\u05D5\u05DC", bar: "\u05D1\u05E7\u05E8\u05EA \u05E9\u05DC\u05D1\u05D9\u05DD", idle: "{m} \u05E9\u05DC\u05D1\u05D9\u05DD", node: "\u05E9\u05DC\u05D1 {n}: {item}", list: "\u05E9\u05DC\u05D1\u05D9\u05DD", line: "\u05E9\u05D5\u05E8\u05D4 {n}", lines: "\u05E9\u05D5\u05E8\u05D5\u05EA {from}-{to}" }
+    steps: { prev: "\u2192 \u05D4\u05E7\u05D5\u05D3\u05DD", next: "\u05D4\u05D1\u05D0 \u2190", count: "\u05E9\u05DC\u05D1 {n} \u05DE\u05EA\u05D5\u05DA {m}: {item}", hint: "\u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D0\u05D5 \u05E2\u05DC \u05DE\u05E1\u05E4\u05E8 \u05E9\u05D5\u05E8\u05D4; \u2190 \u2192 \u05DC\u05DE\u05E2\u05D1\u05E8, Esc \u05DC\u05D1\u05D9\u05D8\u05D5\u05DC", hintExplain: "\u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D0\u05D5 \u05E2\u05DC \u05E9\u05DC\u05D1; \u2190 \u2192 \u05DC\u05DE\u05E2\u05D1\u05E8, Esc \u05DC\u05D1\u05D9\u05D8\u05D5\u05DC", bar: "\u05D1\u05E7\u05E8\u05EA \u05E9\u05DC\u05D1\u05D9\u05DD", idle: "{m} \u05E9\u05DC\u05D1\u05D9\u05DD", node: "\u05E9\u05DC\u05D1 {n}: {item}", list: "\u05E9\u05DC\u05D1\u05D9\u05DD", line: "\u05E9\u05D5\u05E8\u05D4 {n}", lines: "\u05E9\u05D5\u05E8\u05D5\u05EA {from}-{to}" }
   },
   // Names for the frontmatter keys an agent writes most (`author: …`), shown under the title. Other keys show as written.
   metaKeys: {
@@ -2118,7 +2224,7 @@ var tr_default = {
     chart: { name: "Grafik", data: "Veri", value: "De\u011Fer", share: "Pay" },
     api: { path: "Yol parametreleri", query: "Sorgu parametreleri", headers: "Ba\u015Fl\u0131klar", request: "\u0130stek", response: "Yan\u0131t", field: "Alan", type: "T\xFCr", description: "A\xE7\u0131klama", requirement: "Gereklilik", required: "Zorunlu", optional: "\u0130ste\u011Fe ba\u011Fl\u0131" },
     table: { filter: "Tabloyu filtrele" },
-    steps: { prev: "\u2190 \xD6nceki", next: "Sonraki \u2192", count: "Ad\u0131m {n} / {m}: {item}", hint: "Bir \xF6\u011Feye veya sat\u0131r numaras\u0131na t\u0131klay\u0131n; \u2190 \u2192 ile gezin, Esc ile temizleyin", bar: "Ad\u0131m denetimleri", idle: "{m} ad\u0131m", node: "Ad\u0131m {n}: {item}", list: "Ad\u0131mlar", line: "Sat\u0131r {n}", lines: "Sat\u0131r {from}-{to}" },
+    steps: { prev: "\u2190 \xD6nceki", next: "Sonraki \u2192", count: "Ad\u0131m {n} / {m}: {item}", hint: "Bir \xF6\u011Feye veya sat\u0131r numaras\u0131na t\u0131klay\u0131n; \u2190 \u2192 ile gezin, Esc ile temizleyin", hintExplain: "Bir \xF6\u011Feye veya ad\u0131ma t\u0131klay\u0131n; \u2190 \u2192 ile gezin, Esc ile temizleyin", bar: "Ad\u0131m denetimleri", idle: "{m} ad\u0131m", node: "Ad\u0131m {n}: {item}", list: "Ad\u0131mlar", line: "Sat\u0131r {n}", lines: "Sat\u0131r {from}-{to}" },
     export: {
       button: "D\u0131\u015Fa aktar",
       copy: "G\xF6rsel olarak kopyala",
@@ -2431,15 +2537,15 @@ import { basename, join } from "node:path";
 var HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 var FN = /^(rgba?|hsla?)\(\s*([^)]*)\)$/i;
 function parseColor(value) {
-  const v = String(value).trim();
-  const hex = v.match(HEX);
+  const v2 = String(value).trim();
+  const hex = v2.match(HEX);
   if (hex) {
-    let h3 = hex[1];
-    if (h3.length <= 4) h3 = [...h3].map((c) => c + c).join("");
-    const n = [0, 2, 4, 6].map((i) => parseInt(h3.slice(i, i + 2) || "ff", 16));
+    let h2 = hex[1];
+    if (h2.length <= 4) h2 = [...h2].map((c) => c + c).join("");
+    const n = [0, 2, 4, 6].map((i) => parseInt(h2.slice(i, i + 2) || "ff", 16));
     return [n[0], n[1], n[2], n[3] / 255];
   }
-  const fn2 = v.match(FN);
+  const fn2 = v2.match(FN);
   if (!fn2) return null;
   const parts = fn2[2].split(/[\s,/]+/).filter(Boolean);
   if (parts.length < 3 || parts.length > 4) return null;
@@ -2449,15 +2555,15 @@ function parseColor(value) {
     const rgb = parts.slice(0, 3).map((s2) => num(s2, 255));
     return [...rgb, alpha].some(Number.isNaN) ? null : [...rgb, alpha];
   }
-  const [h2, s, l3] = [parseFloat(parts[0]), num(parts[1], 1), num(parts[2], 1)];
-  if ([h2, s, l3, alpha].some(Number.isNaN)) return null;
-  const k = (n) => (n + h2 / 30) % 12;
+  const [h, s, l3] = [parseFloat(parts[0]), num(parts[1], 1), num(parts[2], 1)];
+  if ([h, s, l3, alpha].some(Number.isNaN)) return null;
+  const k = (n) => (n + h / 30) % 12;
   const f2 = (n) => l3 - s * Math.min(l3, 1 - l3) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
   return [f2(0) * 255, f2(8) * 255, f2(4) * 255, alpha];
 }
-var over = ([r, g, b, a], [br2, bg, bb]) => [r * a + br2 * (1 - a), g * a + bg * (1 - a), b * a + bb * (1 - a), 1];
-var luminance = ([r, g, b]) => {
-  const c = [r, g, b].map((x2) => x2 / 255).map((x2) => x2 <= 0.03928 ? x2 / 12.92 : ((x2 + 0.055) / 1.055) ** 2.4);
+var over = ([r, g2, b, a], [br2, bg, bb]) => [r * a + br2 * (1 - a), g2 * a + bg * (1 - a), b * a + bb * (1 - a), 1];
+var luminance = ([r, g2, b]) => {
+  const c = [r, g2, b].map((x2) => x2 / 255).map((x2) => x2 <= 0.03928 ? x2 / 12.92 : ((x2 + 0.055) / 1.055) ** 2.4);
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 };
 function contrast(fg, bg, base = [255, 255, 255, 1]) {
@@ -2478,8 +2584,8 @@ var FONT_NAMES = Object.freeze(Object.keys(FONTS));
 
 // src/version.js
 var SEMVER = /^v?(\d+)\.(\d+)\.(\d+)$/;
-function parseVersion(v) {
-  const m = String(v).trim().match(SEMVER);
+function parseVersion(v2) {
+  const m = String(v2).trim().match(SEMVER);
   return m ? m.slice(1, 4).map(Number) : null;
 }
 function newer(a, b) {
@@ -2548,9 +2654,9 @@ var LENGTH = /^(?:\d+|\d*\.\d+)(?:px|em)?$/;
 var LANGS = languageIds();
 var UNSAFE_VALUE = /[;{}<]/;
 function shadowOk(value) {
-  const v = value.trim();
-  if (v === "none") return true;
-  let rest = v;
+  const v2 = value.trim();
+  if (v2 === "none") return true;
+  let rest = v2;
   while (rest) {
     if (!/^drop-shadow\(/i.test(rest)) return false;
     let depth = 0;
@@ -2575,19 +2681,19 @@ function normalizeTheme(name2, data, builtinNames = []) {
   if (builtinNames.includes(name2)) errors.push(`"${name2}" is a built-in theme; rename the file`);
   if (!data || typeof data !== "object" || Array.isArray(data)) return { theme: null, errors: [...errors, "the file must hold a JSON object"] };
   const tokens = data.tokens ?? {};
-  const group = (where, g) => {
-    if (g === void 0) return {};
-    if (!g || typeof g !== "object" || Array.isArray(g)) {
+  const group = (where, g2) => {
+    if (g2 === void 0) return {};
+    if (!g2 || typeof g2 !== "object" || Array.isArray(g2)) {
       errors.push(`${where} must be an object of CSS variables`);
       return {};
     }
     const out = {};
-    for (const [k, v] of Object.entries(g)) {
-      out[k] = v;
+    for (const [k, v2] of Object.entries(g2)) {
+      out[k] = v2;
       if (!k.startsWith("--")) errors.push(`${where}: "${k}" must start with --`);
-      else if (typeof v !== "string" || UNSAFE_VALUE.test(v)) errors.push(`${where}: ${k} must be a string without ; { } <`);
-      else if (diagramTokenProblem(k, v)) errors.push(`${where}: ${k} ${diagramTokenProblem(k, v)}`);
-      else if (LENGTH_TOKENS.includes(k) && /^[\d.]+$/.test(v.trim())) out[k] = `${v.trim()}px`;
+      else if (typeof v2 !== "string" || UNSAFE_VALUE.test(v2)) errors.push(`${where}: ${k} must be a string without ; { } <`);
+      else if (diagramTokenProblem(k, v2)) errors.push(`${where}: ${k} ${diagramTokenProblem(k, v2)}`);
+      else if (LENGTH_TOKENS.includes(k) && /^[\d.]+$/.test(v2.trim())) out[k] = `${v2.trim()}px`;
     }
     return out;
   };
@@ -2601,11 +2707,11 @@ function normalizeTheme(name2, data, builtinNames = []) {
   const css = cssField("css", data.css, errors);
   let video;
   if (data.video !== void 0) {
-    const v = data.video && typeof data.video === "object" ? data.video : {};
-    const vt3 = v.tokens ?? {};
+    const v2 = data.video && typeof data.video === "object" ? data.video : {};
+    const vt3 = v2.tokens ?? {};
     video = {
       tokens: { common: group("video.tokens.common", vt3.common), light: group("video.tokens.light", vt3.light), dark: group("video.tokens.dark", vt3.dark) },
-      css: cssField("video.css", v.css, errors)
+      css: cssField("video.css", v2.css, errors)
     };
   }
   const label = labelField(data.label, name2, errors);
@@ -2644,7 +2750,7 @@ function requiresField(requires, errors) {
 function labelField(label, name2, errors) {
   if (label === void 0) return Object.fromEntries(LANGS.map((l3) => [l3, name2]));
   if (typeof label === "string") return Object.fromEntries(LANGS.map((l3) => [l3, label]));
-  if (!label || typeof label !== "object" || Object.values(label).some((v) => typeof v !== "string")) {
+  if (!label || typeof label !== "object" || Object.values(label).some((v2) => typeof v2 !== "string")) {
     errors.push(`label must be a string or an object of ${LANGS.join(" / ")} strings`);
     return Object.fromEntries(LANGS.map((l3) => [l3, name2]));
   }
@@ -2684,7 +2790,7 @@ function externalResources(css) {
   return found;
 }
 function themeLinks(theme) {
-  const groups = (where, tokens) => ["common", "light", "dark"].flatMap((mode) => Object.entries(tokens?.[mode] ?? {}).map(([k, v]) => ({ where: `${where}.${mode} ${k}`, text: v })));
+  const groups = (where, tokens) => ["common", "light", "dark"].flatMap((mode) => Object.entries(tokens?.[mode] ?? {}).map(([k, v2]) => ({ where: `${where}.${mode} ${k}`, text: v2 })));
   const sources = [
     { where: "css", text: theme?.css },
     { where: "video.css", text: theme?.video?.css },
@@ -2847,170 +2953,171 @@ function loadThemes(home, { extra } = {}) {
 }
 
 // node_modules/marked/lib/marked.esm.js
-function j() {
+function G() {
   return { async: false, breaks: false, extensions: null, gfm: true, hooks: null, pedantic: false, renderer: null, silent: false, tokenizer: null, walkTokens: null };
 }
-var y = j();
-function ie(l3) {
-  y = l3;
+var S = G();
+function ue(l3) {
+  S = l3;
 }
-var D = { exec: () => null };
-function B(l3) {
+var q = { exec: () => null };
+function D(l3) {
   let e = [];
   return (t) => {
-    let n = Math.max(0, Math.min(3, t - 1)), s = e[n];
-    return s || (s = l3(n), e[n] = s), s;
+    let n = Math.max(0, Math.min(3, t - 1)), r = e[n];
+    return r || (r = l3(n), e[n] = r), r;
   };
 }
-function h(l3, e = "") {
-  let t = typeof l3 == "string" ? l3 : l3.source, n = { replace: (s, i) => {
-    let r = typeof i == "string" ? i : i.source;
-    return r = r.replace(T.caret, "$1"), t = t.replace(s, r), n;
+function g(l3, e = "") {
+  let t = typeof l3 == "string" ? l3 : l3.source, n = { replace: (r, s) => {
+    let o = typeof s == "string" ? s : s.source;
+    return o = o.replace(O.caret, "$1"), t = t.replace(r, o), n;
   }, getRegex: () => new RegExp(t, e) };
   return n;
 }
-var we = ((l3 = "") => {
+var _e = ((l3 = "") => {
   try {
     return !!new RegExp("(?<=1)(?<!1)" + l3);
   } catch {
     return false;
   }
 })();
-var T = { codeRemoveIndent: /^(?: {0,3}\t| {1,4})/gm, listInterruptsParagraph: /^ {0,3}(?:[*+-]|1[.)])[ \t]+[^ \t\n]/, outputLinkReplace: /\\([\[\]])/g, indentCodeCompensation: /^(\s+)(?:```)/, beginningSpace: /^\s+/, endingHash: /#$/, startingSpaceChar: /^ /, endingSpaceChar: / $/, endingSpaceTabChar: /[ \t]$/, nonSpaceChar: /[^ ]/, newLineCharGlobal: /\n/g, tabCharGlobal: /\t/g, leadingSpaceTab: /^[ \t]+/, multipleSpaceGlobal: /\s+/g, blankLine: /^[ \t]*$/, doubleBlankLine: /\n[ \t]*\n[ \t]*$/, blockquoteStart: /^ {0,3}>/, blockquoteSetextReplace: /\n {0,3}((?:=+|-+)[ \t]*)(?=\n|$)/g, blockquoteSetextReplace2: /^ {0,3}>[ \t]?/gm, blockquoteMarkerWhitespace: /^( {0,3}>)([ \t]+)/gm, listReplaceNesting: /^ {1,4}(?=( {4})*[^ ])/g, listIsTask: /^\[[ xX]\][ \t]+\S/, listReplaceTask: /^\[[ xX]\][ \t]+/, listTaskCheckbox: /\[[ xX]\]/, anyLine: /\n.*\n/, hrefBrackets: /^<(.*)>$/, tableDelimiter: /[:|]/, tableAlignChars: /^\||\| *$/g, tableRowBlankLine: /\n[ \t]*$/, tableAlignRight: /^ *-+: *$/, tableAlignCenter: /^ *:-+: *$/, tableAlignLeft: /^ *:-+ *$/, startATag: /^<a /i, endATag: /^<\/a>/i, startPreScriptTag: /^<(pre|code|kbd|script)(\s|>)/i, endPreScriptTag: /^<\/(pre|code|kbd|script)(\s|>)/i, startAngleBracket: /^</, endAngleBracket: />$/, pedanticHrefTitle: /^([^'"]*[^\s])\s+(['"])(.*)\2/, unicodeAlphaNumeric: /[\p{L}\p{N}]/u, numericCharacterReference: /&#(?:(\d{1,7})|[Xx]([A-Fa-f0-9]{1,6}));/, numericCharacterReferenceOrAmpersand: /&#(?:(\d{1,7})|[Xx]([A-Fa-f0-9]{1,6}));|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/g, escapeTest: /[&<>"']/, escapeReplace: /[&<>"']/g, escapeTestNoEncode: /[<>"']|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/, escapeReplaceNoEncode: /[<>"']|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/g, caret: /(^|[^\[])\^/g, percentDecode: /%25/g, findPipe: /\|/g, splitPipe: / \|/, slashPipe: /\\\|/g, carriageReturn: /\r\n|\r/g, spaceLine: /^ +$/gm, notSpaceStart: /^\S*/, endingNewline: /\n$/, listItemRegex: (l3) => new RegExp(`^( {0,3}${l3})((?:[	 ][^\\n]*)?(?:\\n|$))`), nextBulletRegex: B((l3) => new RegExp(`^ {0,${l3}}(?:[*+-]|\\d{1,9}[.)])((?:[ 	][^\\n]*)?(?:\\n|$))`)), hrRegex: B((l3) => new RegExp(`^ {0,${l3}}((?:-[ 	]*){3,}|(?:_[ 	]*){3,}|(?:\\*[ 	]*){3,})(?:\\n+|$)`)), fencesBeginRegex: B((l3) => new RegExp(`^ {0,${l3}}(?:\`\`\`|~~~)`)), headingBeginRegex: B((l3) => new RegExp(`^ {0,${l3}}#{1,6}(?:\\s|$)`)), pedanticHeadingBeginRegex: B((l3) => new RegExp(`^ {0,${l3}}#`)), htmlBeginRegex: B((l3) => new RegExp(`^ {0,${l3}}(?:</?(?:${K})(?: +|$|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)`, "i")), blockquoteBeginRegex: B((l3) => new RegExp(`^ {0,${l3}}>`)), nestedContainerMarkers: /^(?: {0,3}(?:(?:[*+-]|\d{1,9}[.)])[ \t]+|>[ \t]?))+/ };
-var He = /^(?:[ \t]*(?:\n|$))+/;
-var je = /^((?: {4}| {0,3}\t)[^\n]+(?:\n(?:[ \t]*(?:\n|$))*)?)+/;
-var Ge = /^ {0,3}(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})([^\n]*)(?:\n|$)(?:|([\s\S]*?)(?:\n|$))(?: {0,3}(?:(?=`)\1`*|(?=~)\1~*) *(?=\n|$)|$)/;
-var W = /^ {0,3}((?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/;
-var Ne = /^ {0,3}(#{1,6})(?=\s|$)(.*)(?:\n+|$)/;
-var ae = / {0,3}(?:[*+-]|\d{1,9}[.)])/;
-var Pe = /^(?!bull |blockCode|fences|blockquote|heading|html|table)((?:.|\n(?!\s*?\n|bull |fences|blockquote|heading|hr|html|table))+?)\n {0,3}(=+|-+)[ \t]*(?:\n+|$)/;
-var ye = h(Pe).replace(/bull/g, ae).replace(/blockCode/g, /(?: {4}| {0,3}\t)/).replace(/fences/g, / {0,3}(?:`{3,}|~{3,})/).replace(/blockquote/g, / {0,3}>/).replace(/heading/g, / {0,3}#{1,6}(?:\s|$)/).replace(/hr/g, / {0,3}(?:(?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/).replace(/html/g, / {0,3}<[^\n>]+>\n/).replace(/\|table/g, "").getRegex();
-var Fe = h(Pe).replace(/bull/g, ae).replace(/blockCode/g, /(?: {4}| {0,3}\t)/).replace(/fences/g, / {0,3}(?:`{3,}|~{3,})/).replace(/blockquote/g, / {0,3}>/).replace(/heading/g, / {0,3}#{1,6}(?:\s|$)/).replace(/hr/g, / {0,3}(?:(?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/).replace(/html/g, / {0,3}<[^\n>]+>\n/).replace(/table/g, / {0,3}\|?(?:[:\- ]*\|)+[\:\- ]*\n/).getRegex();
-var le = /^([^\n]+(?:\n(?!hr|heading|lheading|blockquote|fences|list|html|table|[ \t]+\n)[^\n]+)*)/;
-var Qe = /^[^\n]+/;
-var ue = /(?!\s*\])(?:\\[\s\S]|[^\[\]\\\n]|\n(?![ \t]*\n))+/;
-var Ue = h(/^ {0,3}\[(label)\]: *(?:\n[ \t]*)?([^<\s][^\s]*|<.*?>)(?:(?: +(?:\n[ \t]*)?| *\n[ \t]*)(title))? *(?:\n+|$)/).replace("label", ue).replace("title", /(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\\n]|\n(?!\n))*'|\((?:\\[\s\S]|[^()\\])*\))/).getRegex();
-var We = h(/^(bull)([ \t][^\n]*?)?(?:\n|$)/).replace(/bull/g, ae).getRegex();
-var K = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
-var pe = /<!--(?:-?>|[\s\S]*?(?:-->|$))/;
-var Ke = h("^ {0,3}(?:<(script|pre|style|textarea)[\\s>][\\s\\S]*?(?:</\\1>[^\\n]*\\n*|$)|comment[^\\n]*(\\n+|$)|<\\?[\\s\\S]*?(?:\\?>[^\\n]*\\n*|$)|<![A-Z][\\s\\S]*?(?:>[^\\n]*\\n*|$)|<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>[^\\n]*\\n*|$)|</?(tag)(?:[ \\t]+|\\n|/?>|$)[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$)|<(?!(?:script|pre|style|textarea)(?![a-z0-9-]))([a-z][a-z0-9-]*)(?:attribute)*? */?>(?=[ \\t]*(?:\\n|$))[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$)|</[a-z][a-z0-9-]*\\s*>(?=[ \\t]*(?:\\n|$))[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$))", "i").replace("comment", pe).replace("tag", K).replace("attribute", / +[a-zA-Z:_][\w.:-]*(?: *= *"[^"\n]*"| *= *'[^'\n]*'| *= *[^\s"'=<>`]+)?/).getRegex();
-var Se = (l3) => h(le).replace("hr", W).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("|lheading", "").replace("|table", "").replace("blockquote", " {0,3}>").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", l3).replace("html", " {0,3}(?:</?(?:tag)(?: +|\\n|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)").replace("tag", K).getRegex();
-var Xe = Se(/ {0,3}(?:[*+-]|1[.)])[ \t]+[^ \t\n]/);
-var Ve = Se(/ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|\n|$)/);
-var Je = h(/^( {0,3}> ?(?:(?![ \t]*(?:\n|$))(paragraph)|[^\n]*)(?:\n|$))+/).replace("paragraph", Ve).getRegex();
-var ce = { blockquote: Je, code: je, def: Ue, fences: Ge, heading: Ne, hr: W, html: Ke, lheading: ye, list: We, newline: He, paragraph: Xe, table: D, text: Qe };
-var Re = h("^ *([^\\n ].*)\\n {0,3}((?:\\| *)?:?-+:? *(?:\\| *:?-+:? *)*(?:\\| *)?)(?:\\n((?:(?! *\\n|hr|heading|blockquote|code|fences|list|html).*(?:\\n|$))*)\\n*|$)").replace("hr", W).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("blockquote", " {0,3}>").replace("code", "(?: {4}| {0,3}	)[^\\n]").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", " {0,3}(?:[*+-]|1[.)])[ \\t]").replace("html", " {0,3}(?:</?(?:tag)(?: +|\\n|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)").replace("tag", K).getRegex();
-var Ye = { ...ce, lheading: Fe, table: Re, paragraph: h(le).replace("hr", W).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("|lheading", "").replace("table", Re).replace("blockquote", " {0,3}>").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", " {0,3}(?:[*+-]|1[.)])[ \\t]+[^ \\t\\n]").replace("html", " {0,3}(?:</?(?:tag)(?: +|\\n|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)").replace("tag", K).getRegex() };
-var et = { ...ce, html: h(`^ *(?:comment(?: *\\n|\\s*$)|<(tag)[\\s\\S]+?</\\1>(?: *\\n{2,}|\\s*$)|<tag(?:"[^"]*"|'[^']*'|\\s[^'"/>\\s]*)*?/?>(?: *\\n{2,}|\\s*$))`).replace("comment", pe).replace(/tag/g, "(?!(?:a|em|strong|small|s|cite|q|dfn|abbr|data|time|code|var|samp|kbd|sub|sup|i|b|u|mark|ruby|rt|rp|bdi|bdo|span|br|wbr|ins|del|img)\\b)\\w+(?!:|[^\\w\\s@]*@)\\b").getRegex(), def: /^ *\[([^\]]+)\]: *<?([^\s>]+)>?(?: +(["(][^\n]+[")]))? *(?:\n+|$)/, heading: /^(#{1,6})(.*)(?:\n+|$)/, fences: D, lheading: /^(.+?)\n {0,3}(=+|-+) *(?:\n+|$)/, paragraph: h(le).replace("hr", W).replace("heading", ` *#{1,6} *[^
-]`).replace("lheading", ye).replace("|table", "").replace("blockquote", " {0,3}>").replace("|fences", "").replace("|list", "").replace("|html", "").replace("|tag", "").getRegex() };
-var tt = /^\\([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_`{|}~])/;
-var nt = /^(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/;
-var _e = /^( {2,}|\\)\n(?!\s*$)[ \t]*/;
-var rt = /^(`+|[^`])(?:(?= {2,}\n)|[\s\S]*?(?:(?=[\\<!\[`*_]|\b_|$)|[^ ](?= {2,}\n)))/;
-var $ = /[\p{P}\p{S}]/u;
-var G = /[\s\p{P}\p{S}]/u;
-var X = /[^\s\p{P}\p{S}]/u;
-var st = h(/^((?![*_])punctSpace)/, "u").replace(/punctSpace/g, G).getRegex();
-var it = /[\p{Pi}\p{Ps}"']/u;
-var $e = /(?!~)[\p{P}\p{S}]/u;
-var ot = /(?!~)[\s\p{P}\p{S}]/u;
-var at = /(?:[^\s\p{P}\p{S}]|~)/u;
-var lt = h(/link|precode-code|html/, "g").replace("link", /\[(?:[^\[\]`]|(?<a>`+)[^`]+\k<a>(?!`))*?\]\((?:\\[\s\S]|[^\\\(\)]|\((?:\\[\s\S]|[^\\\(\)])*\))*\)/).replace("precode-", we ? "(?<!`)()" : "(^^|[^`])").replace("code", /(?<b>`+)[^`]+\k<b>(?!`)/).replace("html", /<(?! )[^<>]*?>/).getRegex();
-var Le = /^(?:\*+(?:((?!\*)punct)|([^\s*]))?)|^_+(?:((?!_)punct)|([^\s_]))?/;
-var ut = h(Le, "u").replace(/punct/g, $).getRegex();
-var pt = h(Le, "u").replace(/punct/g, $e).getRegex();
-var ct = /^(?:\*+(?:((?!\*)(?!openQuote)punct)|([^\s*]))?)|^_+(?:((?!_)(?!openQuote)punct)|([^\s_]))?/;
-var ht = h(ct, "u").replace(/openQuote/g, it).replace(/punct/g, $).getRegex();
-var Ce = "^[^_*]*?__[^_*]*?\\*[^_*]*?(?=__)|[^*]+(?=[^*])|(?!\\*)punct(\\*+)(?=[\\s]|$)|notPunctSpace(\\*+)(?!\\*)(?=punctSpace|$)|(?!\\*)punctSpace(\\*+)(?=notPunctSpace)|[\\s](\\*+)(?!\\*)(?=punct)|(?!\\*)punct(\\*+)(?!\\*)(?=punct)|notPunctSpace(\\*+)(?=notPunctSpace)";
-var dt = h(Ce, "gu").replace(/notPunctSpace/g, X).replace(/punctSpace/g, G).replace(/punct/g, $).getRegex();
-var gt = h(Ce, "gu").replace(/notPunctSpace/g, at).replace(/punctSpace/g, ot).replace(/punct/g, $e).getRegex();
-var kt = "^[^_*]*?__[^_*]*?\\*[^_*]*?(?=__)|[^*]+(?=[^*])|(?!\\*)punct(\\*+)(?=[\\s]|$)|notPunctSpace(\\*+)(?!\\*)(?=punctSpace|$)|(?!\\*)[\\s](\\*+)(?=notPunctSpace)|[\\s](\\*+)(?!\\*)(?=punct)|(?!\\*)punct(\\*+)(?!\\*)(?=punct)|(?:(?!\\*)punct|notPunctSpace)(\\*+)(?!\\*)(?=notPunctSpace)";
-var ft = h(kt, "gu").replace(/notPunctSpace/g, X).replace(/punctSpace/g, G).replace(/punct/g, $).getRegex();
-var mt = h("^[^_*]*?\\*\\*[^_*]*?_[^_*]*?(?=\\*\\*)|[^_]+(?=[^_])|(?!_)punct(_+)(?=[\\s]|$)|notPunctSpace(_+)(?!_)(?=punctSpace|$)|(?!_)punctSpace(_+)(?=notPunctSpace)|[\\s](_+)(?!_)(?=punct)|(?!_)punct(_+)(?!_)(?=punct)", "gu").replace(/notPunctSpace/g, X).replace(/punctSpace/g, G).replace(/punct/g, $).getRegex();
-var xt = "^[^_*]*?\\*\\*[^_*]*?_[^_*]*?(?=\\*\\*)|[^_]+(?=[^_])|(?!_)punct(_+)(?=[\\s]|$)|notPunctSpace(_+)(?!_)(?=punctSpace|$)|(?!_)[\\s](_+)(?=notPunctSpace)|[\\s](_+)(?!_)(?=punct)|(?!_)punct(_+)(?!_)(?=punct)|(?:(?!_)punct|notPunctSpace)(_+)(?!_)(?=notPunctSpace)";
-var bt = h(xt, "gu").replace(/notPunctSpace/g, X).replace(/punctSpace/g, G).replace(/punct/g, $).getRegex();
-var Rt = h(/^~~?(?:((?!~)punct)|[^\s~])/, "u").replace(/punct/g, $).getRegex();
-var Tt = "^[^~]+(?=[^~])|(?!~)punct(~~?)(?=[\\s]|$)|notPunctSpace(~~?)(?!~)(?=punctSpace|$)|(?!~)punctSpace(~~?)(?=notPunctSpace)|[\\s](~~?)(?!~)(?=punct)|(?!~)punct(~~?)(?!~)(?=punct)|notPunctSpace(~~?)(?=notPunctSpace)";
-var Ot = h(Tt, "gu").replace(/notPunctSpace/g, X).replace(/punctSpace/g, G).replace(/punct/g, $).getRegex();
-var wt = h(/\\(punct)/, "gu").replace(/punct/g, $).getRegex();
-var Pt = h(/(`+)(?:[^`]|[^`][\s\S]*?[^`])\1(?!`)|`+|\\(punct)/, "gu").replace(/punct/g, $).getRegex();
-var yt = h(/^<(scheme:[^\s\x00-\x1f<>]*|email)>/).replace("scheme", /[a-zA-Z][a-zA-Z0-9+.-]{1,31}/).replace("email", /[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+(@)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(?![-_])/).getRegex();
-var St = h(pe).replace("(?:-->|$)", "-->").getRegex();
-var _t = h("^comment|^</[a-zA-Z][a-zA-Z0-9-]*\\s*>|^<[a-zA-Z][a-zA-Z0-9-]*(?:attribute)*?\\s*/?>|^<\\?[\\s\\S]*?\\?>|^<![a-zA-Z]+\\s[\\s\\S]*?>|^<!\\[CDATA\\[[\\s\\S]*?\\]\\]>").replace("comment", St).replace("attribute", /\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*"[^"]*"|\s*=\s*'[^']*'|\s*=\s*[^\s"'=<>`]+)?/).getRegex();
-var Ie = /\[(?:\\[\s\S]|[^\[\]\\])*\]/;
-var re = h(/(?:\[(?:brackets|\\[\s\S]|[^\[\]\\])*\]|\\[\s\S]|`+(?!`)[^`]*?`+(?!`)|``+(?=\])|[^\[\]\\`])*?/).replace("brackets", Ie).getRegex();
-var $t = h(/^!?\[(label)\]\([ \t\n]*(href)(?:(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)(title))?[ \t\n]*\)/).replace("label", re).replace("href", /<(?:\\.|[^\n<>\\])+>|[^ \t\n\x00-\x1f]+|(?=\))/).replace("title", /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^)\\])*\)/).getRegex();
-var Lt = h(/^!?\[(label)\]\[(ref)\]/).replace("label", re).replace("ref", ue).getRegex();
-var Ct = h(/^!?\[(ref)\](?:\[\])?/).replace("ref", ue).getRegex();
-var Te = /(?!\s*\])(?:\\[\s\S]|[^\[\]\\]){1,999}/;
-var It = h(/(?:[^\[\]\\`]*(?:\[(?:brackets|\\[\s\S]|[^\[\]\\])*\]|\\[\s\S]|`+(?!`)[^`]*?`+(?!`)|``+(?=\]))){0,999}?[^\[\]\\`]*?/).replace("brackets", Ie).getRegex();
-var At = h("reflink|nolink(?!\\()", "g").replace("reflink", h(/^!?\[(label)\]\[(ref)\]/).replace("label", It).replace("ref", Te).getRegex()).replace("nolink", h(/^!?\[(ref)\](?:\[\])?/).replace("ref", Te).getRegex()).getRegex();
-var Oe = /[hH][tT][tT][pP][sS]?|[fF][tT][pP]/;
-var Et = /[A-Za-z0-9._+-]+@[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![\w-])/;
-var zt = h(/(?:mailto:email|xmpp:email(?:\/[A-Za-z0-9@.]+)?)/).replace(/email/g, Et).getRegex();
-var he = { _backpedal: D, anyPunctuation: wt, anyPunctuationOutsideCode: Pt, autolink: yt, blockSkip: lt, br: _e, code: nt, del: D, delLDelim: D, delRDelim: D, emStrongLDelim: ut, emStrongRDelimAst: dt, emStrongRDelimUnd: mt, escape: tt, link: $t, nolink: Ct, punctuation: st, reflink: Lt, reflinkSearch: At, tag: _t, text: rt, url: D };
-var Mt = { ...he, emStrongLDelim: ht, emStrongRDelimAst: ft, emStrongRDelimUnd: bt, link: h(/^!?\[(label)\]\((.*?)\)/).replace("label", re).getRegex(), reflink: h(/^!?\[(label)\]\s*\[([^\]]*)\]/).replace("label", re).getRegex() };
-var oe = { ...he, emStrongRDelimAst: gt, emStrongLDelim: pt, delLDelim: Rt, delRDelim: Ot, url: h(/^emailProtocol|^((?:protocol):\/\/|www\.)(?:[a-zA-Z0-9\-]+\.?)+[^\s<]*|^email/).replace("emailProtocol", zt).replace("protocol", Oe).replace("email", /[A-Za-z0-9._+-]+(@)[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![\w-])/).getRegex(), _backpedal: /(?:[^?!.,:;*_'"~()&]+|\([^)]*\)|&(?![a-zA-Z0-9]+;$)|[?!.,:;*_'"~)]+(?!$))+/, del: /^(~~?)(?=[^\s~])((?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\s~\\]))\1(?=[^~]|$)/, text: h(/^(?:[^a-zA-Z0-9](?=emailProtocol)|(`+|~+|[^`~])(?:(?=[`~])|(?= {2,}\n)|(?=[a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-]+@)|[\s\S]*?(?:(?=[\\<!\[`*~_]|\b_|protocol:\/\/|wwwStart|$)|[^ ](?= {2,}\n)|[^a-zA-Z0-9](?=emailProtocol)|[^a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-](?=[a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-]+@))))/).replace("protocol", Oe).replace(/emailProtocol/g, /(?:mailto|xmpp):/).replace("wwwStart", we ? "(?<![^\\s*_~(])www\\." : "www\\.").getRegex() };
-var Bt = { ...oe, br: h(_e).replace("{2,}", "*").getRegex(), text: h(oe.text).replace("\\b_", "\\b_| {2,}\\n").replace(/\{2,\}/g, "*").getRegex() };
-var V = { normal: ce, gfm: Ye, pedantic: et };
-var N = { normal: he, gfm: oe, breaks: Bt, pedantic: Mt };
-var Dt = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-var Ae = (l3) => Dt[l3];
-function P(l3, e) {
+var O = { codeRemoveIndent: /^(?: {0,3}\t| {1,4})/gm, listInterruptsParagraph: /^ {0,3}(?:[*+-]|1[.)])[ \t]+[^ \t\n]/, outputLinkReplace: /\\([\[\]])/g, indentCodeCompensation: /^(\s+)(?:```)/, beginningSpace: /^\s+/, endingHash: /#$/, startingSpaceChar: /^ /, endingSpaceChar: / $/, endingSpaceTabChar: /[ \t]$/, nonSpaceChar: /[^ ]/, newLineCharGlobal: /\n/g, tabCharGlobal: /\t/g, leadingSpaceTab: /^[ \t]+/, multipleSpaceGlobal: /\s+/g, blankLine: /^[ \t]*$/, doubleBlankLine: /\n[ \t]*\n[ \t]*$/, blockquoteStart: /^ {0,3}>/, blockquoteSetextReplace: /\n {0,3}((?:=+|-+)[ \t]*)(?=\n|$)/g, blockquoteSetextReplace2: /^ {0,3}>[ \t]?/gm, blockquoteMarkerWhitespace: /^( {0,3}>)(\t[ \t]*)/gm, nestedBlockMarker: /^ {0,3}(?:(?:[*+-]|\d{1,9}[.)])(?: |$)|> ?)/, listReplaceNesting: /^ {1,4}(?=( {4})*[^ ])/g, listIsTask: /^\[[ xX]\][ \t]+\S/, listReplaceTask: /^\[[ xX]\][ \t]+/, listTaskCheckbox: /\[[ xX]\]/, anyLine: /\n.*\n/, hrefBrackets: /^<(.*)>$/, tableDelimiter: /[:|]/, tableAlignChars: /^\||\| *$/g, tableRowBlankLine: /\n[ \t]*$/, tableAlignRight: /^ *-+: *$/, tableAlignCenter: /^ *:-+: *$/, tableAlignLeft: /^ *:-+ *$/, startATag: /^<a /i, endATag: /^<\/a>/i, startPreScriptTag: /^<(pre|code|kbd|script)(\s|>)/i, endPreScriptTag: /^<\/(pre|code|kbd|script)(\s|>)/i, startAngleBracket: /^</, endAngleBracket: />$/, pedanticHrefTitle: /^([^'"]*[^\s])\s+(['"])(.*)\2/, unicodeAlphaNumeric: /[\p{L}\p{N}]/u, numericCharacterReference: /&#(?:(\d{1,7})|[Xx]([A-Fa-f0-9]{1,6}));/, numericCharacterReferenceOrAmpersand: /&#(?:(\d{1,7})|[Xx]([A-Fa-f0-9]{1,6}));|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/g, escapeTest: /[&<>"']/, escapeReplace: /[&<>"']/g, escapeTestNoEncode: /[<>"']|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/, escapeReplaceNoEncode: /[<>"']|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/g, caret: /(^|[^\[])\^/g, percentDecode: /%25/g, findPipe: /\|/g, splitPipe: / \|/, slashPipe: /\\\|/g, carriageReturn: /\r\n|\r/g, spaceLine: /^ +$/gm, notSpaceStart: /^\S*/, endingNewline: /\n$/, listItemRegex: (l3) => new RegExp(`^( {0,3}${l3})((?:[	 ][^\\n]*)?(?:\\n|$))`), nextBulletRegex: D((l3) => new RegExp(`^ {0,${l3}}(?:[*+-]|\\d{1,9}[.)])((?:[ 	][^\\n]*)?(?:\\n|$))`)), hrRegex: D((l3) => new RegExp(`^ {0,${l3}}((?:-[ 	]*){3,}|(?:_[ 	]*){3,}|(?:\\*[ 	]*){3,})(?:\\n+|$)`)), fencesBeginRegex: D((l3) => new RegExp(`^ {0,${l3}}(?:\`\`\`|~~~)`)), headingBeginRegex: D((l3) => new RegExp(`^ {0,${l3}}#{1,6}(?:\\s|$)`)), pedanticHeadingBeginRegex: D((l3) => new RegExp(`^ {0,${l3}}#`)), htmlBeginRegex: D((l3) => new RegExp(`^ {0,${l3}}(?:</?(?:${he})(?:[ \\t]+|$|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)`, "i")), blockquoteBeginRegex: D((l3) => new RegExp(`^ {0,${l3}}>`)), nestedContainerMarkers: /^(?: {0,3}(?:(?:[*+-]|\d{1,9}[.)])[ \t]+|>[ \t]?))+/ };
+var Ge = /^(?:[ \t]*(?:\n|$))+/;
+var Ne = /^((?: {4}| {0,3}\t)[^\n]+(?:\n(?:[ \t]*(?:\n|$))*)?)+/;
+var Fe = /^ {0,3}(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})([^\n]*)(?:\n|$)(?:|([\s\S]*?)(?:\n|$))(?: {0,3}(?:(?=`)\1`*|(?=~)\1~*) *(?=\n|$)|$)/;
+var V = /^ {0,3}((?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/;
+var Qe = /^ {0,3}(#{1,6})(?=\s|$)(.*)(?:\n+|$)/;
+var ce = / {0,3}(?:[*+-]|\d{1,9}[.)])/;
+var he = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+var J = g(" {0,3}(?:</?(?:tag)(?:[ \\t]+|\\n|/?>)|<(?:(?:script|pre|style|textarea)(?:[\\s>]|$)|!--)|<\\?|<![A-Za-z]|<!\\[CDATA\\[)").replace("tag", he).getRegex();
+var $e = /^(?!bull |blockCode|fences|blockquote|heading|html|table)((?:.|\n(?!\s*?\n|bull |fences|blockquote|heading|hr|html|table))+?)\n {0,3}(=+|-+)[ \t]*(?:\n+|$)/;
+var Le = g($e).replace(/bull/g, ce).replace(/blockCode/g, /(?: {4}| {0,3}\t)/).replace(/fences/g, / {0,3}(?:`{3,}|~{3,})/).replace(/blockquote/g, / {0,3}>/).replace(/heading/g, / {0,3}#{1,6}(?:\s|$)/).replace(/hr/g, / {0,3}(?:(?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/).replace(/\|table/g, "").replace(/html/g, J).getRegex();
+var We = g($e).replace(/bull/g, ce).replace(/blockCode/g, /(?: {4}| {0,3}\t)/).replace(/fences/g, / {0,3}(?:`{3,}|~{3,})/).replace(/blockquote/g, / {0,3}>/).replace(/heading/g, / {0,3}#{1,6}(?:\s|$)/).replace(/hr/g, / {0,3}(?:(?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)/).replace(/table/g, / {0,3}\|?(?:[:\- ]*\|)+[\:\- ]*\n/).replace(/html/g, J).getRegex();
+var de = /^([^\n]+(?:\n(?!hr|heading|lheading|blockquote|fences|list|html|table|[ \t]+\n)[^\n]+)*)/;
+var Ue = /^[^\n]+/;
+var ge = /(?!\s*\])(?:\\[\s\S]|[^\[\]\\\n]|\n(?![ \t]*\n))+/;
+var Ke = g(/^ {0,3}\[(label)\]: *(?:\n[ \t]*)?([^<\s][^\s]*|<(?:\\.|[^\n<>\\])*>)(?:(?: +(?:\n[ \t]*)?| *\n[ \t]*)(title))? *(?:\n+|$)/).replace("label", ge).replace("title", /(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\\n]|\n(?!\n))*'|\((?:\\[\s\S]|[^()\\])*\))/).getRegex();
+var Xe = g(/^(bull)([ \t][^\n]*?)?(?:\n|$)/).replace(/bull/g, ce).getRegex();
+var ke = /<!--(?:-?>|[\s\S]*?(?:-->|$))/;
+var Ve = g("^ {0,3}(?:<(script|pre|style|textarea)[\\s>][\\s\\S]*?(?:</\\1>[^\\n]*\\n*|$)|comment[^\\n]*(\\n+|$)|<\\?[\\s\\S]*?(?:\\?>[^\\n]*\\n*|$)|<![A-Z][\\s\\S]*?(?:>[^\\n]*\\n*|$)|<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>[^\\n]*\\n*|$)|</?(tag)(?:[ \\t]+|\\n|/?>|$)[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$)|<(?!(?:script|pre|style|textarea)(?![a-z0-9-]))([a-z][a-z0-9-]*)(?:attribute)*?[ \\t]*/?>(?=[ \\t]*(?:\\n|$))[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$)|</[a-z][a-z0-9-]*\\s*>(?=[ \\t]*(?:\\n|$))[\\s\\S]*?(?:(?:\\n[ 	]*)+\\n|$))", "i").replace("comment", ke).replace("tag", he).replace("attribute", /[ \t]+[a-zA-Z:_][\w.:-]*(?:[ \t]*=[ \t]*"[^"\n]*"|[ \t]*=[ \t]*'[^'\n]*'|[ \t]*=[ \t]*[^\s"'=<>`]+)?/).getRegex();
+var Ce = (l3) => g(de).replace("hr", V).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("|lheading", "").replace("|table", "").replace("blockquote", " {0,3}>").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", l3).replace("html", J).getRegex();
+var Je = Ce(/ {0,3}(?:[*+-]|1[.)])[ \t]+[^ \t\n]/);
+var Ye = Ce(/ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|\n|$)/);
+var et = g(/^( {0,3}> ?(?:(?![ \t]*(?:\n|$))(paragraph)|[^\n]*)(?:\n|$))+/).replace("paragraph", Ye).getRegex();
+var fe = { blockquote: et, code: Ne, def: Ke, fences: Fe, heading: Qe, hr: V, html: Ve, lheading: Le, list: Xe, newline: Ge, paragraph: Je, table: q, text: Ue };
+var Pe = g("^ *([^\\n ].*)\\n {0,3}((?:\\| *)?:?-+:? *(?:\\| *:?-+:? *)*(?:\\| *)?)(?:\\n((?:(?! *\\n|hr|heading|blockquote|code|fences|list|html).*(?:\\n|$))*)\\n*|$)").replace("hr", V).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("blockquote", " {0,3}>").replace("code", "(?: {4}| {0,3}	)[^\\n]").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", " {0,3}(?:[*+-]|1[.)])[ \\t]").replace("html", J).getRegex();
+var tt = { ...fe, lheading: We, table: Pe, paragraph: g(de).replace("hr", V).replace("heading", " {0,3}#{1,6}(?:\\s|$)").replace("|lheading", "").replace("table", Pe).replace("blockquote", " {0,3}>").replace("fences", " {0,3}(?:`{3,}(?=[^`\\n]*(?:\\n|$))|~~~)[^\\n]*(?:\\n|$)").replace("list", " {0,3}(?:[*+-]|1[.)])[ \\t]+[^ \\t\\n]").replace("html", J).getRegex() };
+var nt = { ...fe, html: g(`^ *(?:comment(?: *\\n|\\s*$)|<(tag)[\\s\\S]+?</\\1>(?: *\\n{2,}|\\s*$)|<tag(?:"[^"]*"|'[^']*'|\\s[^'"/>\\s]*)*?/?>(?: *\\n{2,}|\\s*$))`).replace("comment", ke).replace(/tag/g, "(?!(?:a|em|strong|small|s|cite|q|dfn|abbr|data|time|code|var|samp|kbd|sub|sup|i|b|u|mark|ruby|rt|rp|bdi|bdo|span|br|wbr|ins|del|img)\\b)\\w+(?!:|[^\\w\\s@]*@)\\b").getRegex(), def: /^ *\[([^\]]+)\]: *<?([^\s>]+)>?(?: +(["(][^\n]+[")]))? *(?:\n+|$)/, heading: /^(#{1,6})(.*)(?:\n+|$)/, fences: q, lheading: /^(.+?)\n {0,3}(=+|-+) *(?:\n+|$)/, paragraph: g(de).replace("hr", V).replace("heading", ` *#{1,6} *[^
+]`).replace("|table", "").replace("blockquote", " {0,3}>").replace("|fences", "").replace("|list", "").replace("|html", "").replace("|tag", "").replace("lheading", Le).getRegex() };
+var rt = /^\\([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_`{|}~])/;
+var st = /^(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/;
+var Ie = /^( {2,}|\\)\n(?!\s*$)[ \t]*/;
+var it = /^(`+|[^`])(?:(?= {2,}\n)|[\s\S]*?(?:(?=[\\<!\[`*_]|\b_|$)|[^ ](?= {2,}\n)))/;
+var L = /[\p{P}\p{S}]/u;
+var N = /[\s\p{P}\p{S}]/u;
+var Y = /[^\s\p{P}\p{S}]/u;
+var ot = g(/^((?![*_])punctSpace)/, "u").replace(/punctSpace/g, N).getRegex();
+var at = /[\p{Pi}\p{Ps}"']/u;
+var Ae = /(?!~)[\p{P}\p{S}]/u;
+var lt = /(?!~)[\s\p{P}\p{S}]/u;
+var ut = /(?:[^\s\p{P}\p{S}]|~)/u;
+var pt = g(/link|precode-code|html/, "g").replace("link", /\[(?:[^\[\]`]|(?<a>`+)[^`]+\k<a>(?!`))*?\]\((?:\\[\s\S]|[^\\\(\)]|\((?:\\[\s\S]|[^\\\(\)])*\))*\)/).replace("precode-", _e ? "(?<!`)()" : "(^^|[^`])").replace("code", /(?<b>`+)[^`]+\k<b>(?!`)/).replace("html", /<(?! )[^<>]*?>/).getRegex();
+var Ee = /^(?:\*+(?:((?!\*)punct)|([^\s*]))?)|^_+(?:((?!_)punct)|([^\s_]))?/;
+var ct = g(Ee, "u").replace(/punct/g, L).getRegex();
+var ht = g(Ee, "u").replace(/punct/g, Ae).getRegex();
+var dt = /^(?:\*+(?:((?!\*)(?!openQuote)punct)|([^\s*]))?)|^_+(?:((?!_)(?!openQuote)punct)|([^\s_]))?/;
+var gt = g(dt, "u").replace(/openQuote/g, at).replace(/punct/g, L).getRegex();
+var ze = "^[^_*]*?__[^_*]*?\\*[^_*]*?(?=__)|[^*]+(?=[^*])|(?!\\*)punct(\\*+)(?=[\\s]|$)|notPunctSpace(\\*+)(?!\\*)(?=punctSpace|$)|(?!\\*)punctSpace(\\*+)(?=notPunctSpace)|[\\s](\\*+)(?!\\*)(?=punct)|(?!\\*)punct(\\*+)(?!\\*)(?=punct)|notPunctSpace(\\*+)(?=notPunctSpace)";
+var kt = g(ze, "gu").replace(/notPunctSpace/g, Y).replace(/punctSpace/g, N).replace(/punct/g, L).getRegex();
+var ft = g(ze, "gu").replace(/notPunctSpace/g, ut).replace(/punctSpace/g, lt).replace(/punct/g, Ae).getRegex();
+var mt = "^[^_*]*?__[^_*]*?\\*[^_*]*?(?=__)|[^*]+(?=[^*])|(?!\\*)punct(\\*+)(?=[\\s]|$)|notPunctSpace(\\*+)(?!\\*)(?=punctSpace|$)|(?!\\*)[\\s](\\*+)(?=notPunctSpace)|[\\s](\\*+)(?!\\*)(?=punct)|(?!\\*)punct(\\*+)(?!\\*)(?=punct)|(?:(?!\\*)punct|notPunctSpace)(\\*+)(?!\\*)(?=notPunctSpace)";
+var xt = g(mt, "gu").replace(/notPunctSpace/g, Y).replace(/punctSpace/g, N).replace(/punct/g, L).getRegex();
+var bt = g("^[^_*]*?\\*\\*[^_*]*?_[^_*]*?(?=\\*\\*)|[^_]+(?=[^_])|(?!_)punct(_+)(?=[\\s]|$)|notPunctSpace(_+)(?!_)(?=punctSpace|$)|(?!_)punctSpace(_+)(?=notPunctSpace)|[\\s](_+)(?!_)(?=punct)|(?!_)punct(_+)(?!_)(?=punct)", "gu").replace(/notPunctSpace/g, Y).replace(/punctSpace/g, N).replace(/punct/g, L).getRegex();
+var Rt = "^[^_*]*?\\*\\*[^_*]*?_[^_*]*?(?=\\*\\*)|[^_]+(?=[^_])|(?!_)punct(_+)(?=[\\s]|$)|notPunctSpace(_+)(?!_)(?=punctSpace|$)|(?!_)[\\s](_+)(?=notPunctSpace)|[\\s](_+)(?!_)(?=punct)|(?!_)punct(_+)(?!_)(?=punct)|(?:(?!_)punct|notPunctSpace)(_+)(?!_)(?=notPunctSpace)";
+var Tt = g(Rt, "gu").replace(/notPunctSpace/g, Y).replace(/punctSpace/g, N).replace(/punct/g, L).getRegex();
+var Ot = g(/^~~?(?:((?!~)punct)|[^\s~])/, "u").replace(/punct/g, L).getRegex();
+var wt = "^[^~]+(?=[^~])|(?!~)punct(~~?)(?=[\\s]|$)|notPunctSpace(~~?)(?!~)(?=punctSpace|$)|(?!~)punctSpace(~~?)(?=notPunctSpace)|[\\s](~~?)(?!~)(?=punct)|(?!~)punct(~~?)(?!~)(?=punct)|notPunctSpace(~~?)(?=notPunctSpace)";
+var Pt = g(wt, "gu").replace(/notPunctSpace/g, Y).replace(/punctSpace/g, N).replace(/punct/g, L).getRegex();
+var yt = g(/\\(punct)/, "gu").replace(/punct/g, L).getRegex();
+var St = g(/(`+)(?:[^`]|[^`][\s\S]*?[^`])\1(?!`)|`+|\\(punct)/, "gu").replace(/punct/g, L).getRegex();
+var _t = g(/^<(scheme:[^\s\x00-\x1f<>]*|email)>/).replace("scheme", /[a-zA-Z][a-zA-Z0-9+.-]{1,31}/).replace("email", /[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+(@)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(?![-_])/).getRegex();
+var $t = g(ke).replace("(?:-->|$)", "-->").getRegex();
+var Lt = g("^comment|^</[a-zA-Z][a-zA-Z0-9-]*\\s*>|^<[a-zA-Z][a-zA-Z0-9-]*(?:attribute)*?\\s*/?>|^<\\?[\\s\\S]*?\\?>|^<![a-zA-Z]+\\s[\\s\\S]*?>|^<!\\[CDATA\\[[\\s\\S]*?\\]\\]>").replace("comment", $t).replace("attribute", /\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*"[^"]*"|\s*=\s*'[^']*'|\s*=\s*[^\s"'=<>`]+)?/).getRegex();
+var Me = /\[(?:\\[\s\S]|[^\[\]\\])*\]/;
+var ie = g(/(?:\[(?:brackets|\\[\s\S]|[^\[\]\\])*\]|\\[\s\S]|`+(?!`)[^`]*?`+(?!`)|``+(?=\])|[^\[\]\\`])*?/).replace("brackets", Me).getRegex();
+var Ct = g(/^!?\[(label)\]\([ \t\n]*(href)(?:(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)(title))?[ \t\n]*\)/).replace("label", ie).replace("href", /<(?:\\.|[^\n<>\\])*>|(?!<)[^ \t\n\x00-\x1f]+|(?=\))/).replace("title", /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^)\\])*\)/).getRegex();
+var It = g(/^!?\[(label)\]\[(ref)\]/).replace("label", ie).replace("ref", ge).getRegex();
+var At = g(/^!?\[(ref)\](?:\[\])?/).replace("ref", ge).getRegex();
+var ye = /(?!\s*\])(?:\\[\s\S]|[^\[\]\\]){1,999}/;
+var Et = g(/(?:[^\[\]\\`]*(?:\[(?:brackets|\\[\s\S]|[^\[\]\\])*\]|\\[\s\S]|`+(?!`)[^`]*?`+(?!`)|``+(?=\]))){0,999}?[^\[\]\\`]*?/).replace("brackets", Me).getRegex();
+var zt = g("reflink|nolink(?!\\()", "g").replace("reflink", g(/^!?\[(label)\]\[(ref)\]/).replace("label", Et).replace("ref", ye).getRegex()).replace("nolink", g(/^!?\[(ref)\](?:\[\])?/).replace("ref", ye).getRegex()).getRegex();
+var Se = /[hH][tT][tT][pP][sS]?|[fF][tT][pP]/;
+var Mt = /[A-Za-z0-9._+-]+@[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![\w-])/;
+var Bt = g(/(?:mailto:email|xmpp:email(?:\/[A-Za-z0-9@.]+)?)/).replace(/email/g, Mt).getRegex();
+var me = { _backpedal: q, anyPunctuation: yt, anyPunctuationOutsideCode: St, autolink: _t, blockSkip: pt, br: Ie, code: st, del: q, delLDelim: q, delRDelim: q, emStrongLDelim: ct, emStrongRDelimAst: kt, emStrongRDelimUnd: bt, escape: rt, link: Ct, nolink: At, punctuation: ot, reflink: It, reflinkSearch: zt, tag: Lt, text: it, url: q };
+var Dt = { ...me, emStrongLDelim: gt, emStrongRDelimAst: xt, emStrongRDelimUnd: Tt, link: g(/^!?\[(label)\]\((.*?)\)/).replace("label", ie).getRegex(), reflink: g(/^!?\[(label)\]\s*\[([^\]]*)\]/).replace("label", ie).getRegex() };
+var pe = { ...me, emStrongRDelimAst: ft, emStrongLDelim: ht, delLDelim: Ot, delRDelim: Pt, url: g(/^emailProtocol|^((?:protocol):\/\/|www\.)(?:[a-zA-Z0-9\-]+\.?)+[^\s<]*|^email/).replace("emailProtocol", Bt).replace("protocol", Se).replace("email", /[A-Za-z0-9._+-]+(@)[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![\w-])/).getRegex(), _backpedal: /(?:[^?!.,:;*_'"~()&]+|\([^)]*\)|&(?![a-zA-Z0-9]+;$)|[?!.,:;*_'"~)]+(?!$))+/, del: /^(~~?)(?=[^\s~])((?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\s~\\]))\1(?=[^~]|$)/, text: g(/^(?:[^a-zA-Z0-9](?=emailProtocol)|(`+|~+|[^`~])(?:(?=[`~])|(?= {2,}\n)|(?=[a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-]+@)|[\s\S]*?(?:(?=[\\<!\[`*~_]|\b_|protocol:\/\/|wwwStart|$)|[^ ](?= {2,}\n)|[^a-zA-Z0-9](?=emailProtocol)|[^a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-](?=[a-zA-Z0-9.!#$%&'*+\/=?_`{\|}~-]+@))))/).replace("protocol", Se).replace(/emailProtocol/g, /(?:mailto|xmpp):/).replace("wwwStart", _e ? "(?<![^\\s*_~(])www\\." : "www\\.").getRegex() };
+var qt = { ...pe, br: g(Ie).replace("{2,}", "*").getRegex(), text: g(pe.text).replace("\\b_", "\\b_| {2,}\\n").replace(/\{2,\}/g, "*").getRegex() };
+var ee = { normal: fe, gfm: tt, pedantic: nt };
+var F = { normal: me, gfm: pe, breaks: qt, pedantic: Dt };
+var vt = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+var Be = (l3) => vt[l3];
+function y(l3, e) {
   if (e) {
-    if (T.escapeTest.test(l3)) return l3.replace(T.escapeReplace, Ae);
-  } else if (T.escapeTestNoEncode.test(l3)) return l3.replace(T.escapeReplaceNoEncode, Ae);
+    if (O.escapeTest.test(l3)) return l3.replace(O.escapeReplace, Be);
+  } else if (O.escapeTestNoEncode.test(l3)) return l3.replace(O.escapeReplaceNoEncode, Be);
   return l3;
 }
-function Ee(l3) {
-  return T.numericCharacterReference.test(l3) ? l3.replace(T.numericCharacterReferenceOrAmpersand, (e, t, n) => {
+function De(l3) {
+  return O.numericCharacterReference.test(l3) ? l3.replace(O.numericCharacterReferenceOrAmpersand, (e, t, n) => {
     if (t === void 0 && n === void 0) return "&amp;";
-    let s = t === void 0 ? Number.parseInt(n, 16) : Number.parseInt(t, 10);
-    return s === 0 || s > 1114111 || s >= 55296 && s <= 57343 ? "\uFFFD" : s === 38 ? "&amp;" : String.fromCodePoint(s);
+    let r = t === void 0 ? Number.parseInt(n, 16) : Number.parseInt(t, 10);
+    return r === 0 || r > 1114111 || r >= 55296 && r <= 57343 ? "\uFFFD" : r === 38 ? "&amp;" : String.fromCodePoint(r);
   }) : l3;
 }
-function de(l3) {
+function xe(l3) {
   try {
-    l3 = encodeURI(l3).replace(T.percentDecode, "%");
+    l3 = encodeURI(l3).replace(O.percentDecode, "%");
   } catch {
     return null;
   }
   return l3;
 }
-function ge(l3, e) {
-  let t = l3.replace(T.findPipe, (i, r, o) => {
-    let a = false, p = r;
-    for (; --p >= 0 && o[p] === "\\"; ) a = !a;
+function be(l3, e) {
+  let t = l3.replace(O.findPipe, (s, o, i) => {
+    let a = false, c = o;
+    for (; --c >= 0 && i[c] === "\\"; ) a = !a;
     return a ? "|" : " |";
-  }), n = t.split(T.splitPipe), s = 0;
+  }), n = t.split(O.splitPipe), r = 0;
   if (n[0].trim() || n.shift(), n.length > 0 && !n.at(-1)?.trim() && n.pop(), e) if (n.length > e) n.splice(e);
   else for (; n.length < e; ) n.push("");
-  for (; s < n.length; s++) n[s] = n[s].trim().replace(T.slashPipe, "|");
+  for (; r < n.length; r++) n[r] = n[r].trim().replace(O.slashPipe, "|");
   return n;
 }
-function L(l3, e, t) {
+function C(l3, e, t) {
   let n = l3.length;
   if (n === 0) return "";
-  let s = 0;
-  for (; s < n; ) {
-    let i = l3.charAt(n - s - 1);
-    if (i === e && !t) s++;
-    else if (i !== e && t) s++;
+  let r = 0;
+  for (; r < n; ) {
+    let s = l3.charAt(n - r - 1);
+    if (s === e && !t) r++;
+    else if (s !== e && t) r++;
     else break;
   }
-  return l3.slice(0, n - s);
+  return l3.slice(0, n - r);
 }
-function ke(l3) {
+function Re(l3) {
   let e = l3.split(`
 `), t = e.length - 1;
-  for (; t >= 0 && T.blankLine.test(e[t]); ) t--;
+  for (; t >= 0 && O.blankLine.test(e[t]); ) t--;
   return e.length - t <= 2 ? l3 : e.slice(0, t + 1).join(`
 `);
 }
-function Q(l3) {
-  return l3.trim().replace(T.multipleSpaceGlobal, " ").toLowerCase().toUpperCase().toLowerCase();
+function W(l3) {
+  return l3.trim().replace(O.multipleSpaceGlobal, " ").toLowerCase().toUpperCase().toLowerCase();
 }
-function fe(l3, e) {
+function Te(l3, e) {
   if (l3.indexOf(e[0]) === -1 && l3.indexOf(e[1]) === -1) return -1;
   let t = 0;
   for (let n = 0; n < l3.length; n++) if (l3[n] === "\\") n++;
@@ -3018,89 +3125,107 @@ function fe(l3, e) {
   else if (l3[n] === e[1] && (t--, t < 0)) return n;
   return t > 0 ? -2 : -1;
 }
-var F = /* @__PURE__ */ new WeakMap();
-function me(l3) {
+var Q = /* @__PURE__ */ new WeakMap();
+function Oe(l3) {
   let e = { "*": -1, _: -1 }, t = -1, n = l3.length;
-  for (let s = 0; s < n; s++) {
-    let i = l3[s];
-    if (i !== "*" && i !== "_" && i !== "~") continue;
-    let r = s === 0 ? `
-` : l3[s - 1], o = s + 1;
-    for (; o < n && l3[o] === i; ) o++;
-    r !== " " && r !== "	" && r !== `
-` && r !== "\r" && r !== "\f" && (i === "~" ? t = s : e[i] = s), s = o - 1;
+  for (let r = 0; r < n; r++) {
+    let s = l3[r];
+    if (s !== "*" && s !== "_" && s !== "~") continue;
+    let o = r === 0 ? `
+` : l3[r - 1], i = r + 1;
+    for (; i < n && l3[i] === s; ) i++;
+    o !== " " && o !== "	" && o !== `
+` && o !== "\r" && o !== "\f" && (s === "~" ? t = r : e[s] = r), r = i - 1;
   }
   return { maskedSrc: l3, lastPossibleEmStrongCloserIndex: e, lastPossibleDelCloserIndex: t };
 }
-function ze(l3, e) {
-  let t = me(e), n = F.get(l3);
-  n ? n.push(t) : F.set(l3, [t]);
+function qe(l3, e) {
+  let t = Oe(e), n = Q.get(l3);
+  n ? n.push(t) : Q.set(l3, [t]);
 }
-function Me(l3) {
-  let e = F.get(l3);
-  e && (e.pop(), e.length === 0 && F.delete(l3));
+function ve(l3) {
+  let e = Q.get(l3);
+  e && (e.pop(), e.length === 0 && Q.delete(l3));
 }
-function Be(l3, e, t) {
-  let n = F.get(l3)?.at(-1);
-  return n && n.maskedSrc === e ? n.lastPossibleEmStrongCloserIndex[t] : me(e).lastPossibleEmStrongCloserIndex[t];
+function oe(l3, e, t) {
+  let n = Q.get(l3)?.at(-1);
+  return n && n.maskedSrc === e ? n.lastPossibleEmStrongCloserIndex[t] : Oe(e).lastPossibleEmStrongCloserIndex[t];
 }
-function De(l3, e) {
-  let t = F.get(l3)?.at(-1);
-  return t && t.maskedSrc === e ? t.lastPossibleDelCloserIndex : me(e).lastPossibleDelCloserIndex;
+function ae(l3, e) {
+  let t = Q.get(l3)?.at(-1);
+  return t && t.maskedSrc === e ? t.lastPossibleDelCloserIndex : Oe(e).lastPossibleDelCloserIndex;
 }
-function J(l3, e = 0) {
+function te(l3, e = 0) {
   let t = e, n = "";
-  for (let s of l3) if (s === "	") {
-    let i = 4 - t % 4;
-    n += " ".repeat(i), t += i;
-  } else n += s, t++;
+  for (let r of l3) if (r === "	") {
+    let s = 4 - t % 4;
+    n += " ".repeat(s), t += s;
+  } else n += r, t++;
   return n;
 }
-function qe(l3, e, t, n, s) {
-  let i = e.href, r = e.title || null, o = l3[1].replace(s.other.outputLinkReplace, "$1"), a = l3[0].charAt(0) === "!", p = n.state.inLink, c = n.state.linkEmitted, u = n.state.inRawBlock;
+function Ht(l3, e) {
+  let t = "";
+  for (let n = 0; n < l3.length; n++) {
+    if (l3[n] === "`") {
+      let r = e.inline.code.exec(l3.slice(n));
+      if (r) {
+        t += r[0], n += r[0].length - 1;
+        continue;
+      }
+    }
+    if (l3[n] === "\\" && (l3[n + 1] === "[" || l3[n + 1] === "]")) {
+      t += l3[n + 1], n++;
+      continue;
+    }
+    t += l3[n];
+  }
+  return t;
+}
+function He(l3, e, t, n, r) {
+  let s = e.href, o = e.title || null, i = Ht(l3[1], r), a = l3[0].charAt(0) === "!", c = n.state.inLink, u = n.state.linkEmitted, d = n.state.inRawBlock;
   n.state.inLink = true, n.state.linkEmitted = false;
-  let d = n.inlineTokens(o), k = n.state.linkEmitted;
-  if (n.state.linkEmitted = c, n.state.inLink = p, !a) {
-    if (k) {
-      n.state.inRawBlock = u;
+  let h = n.inlineTokens(i), p = n.state.linkEmitted;
+  if (n.state.linkEmitted = u, n.state.inLink = c, !a) {
+    if (p) {
+      n.state.inRawBlock = d;
       return;
     }
     n.state.linkEmitted = true;
   }
-  return { type: a ? "image" : "link", raw: t, href: i, title: r, text: o, tokens: d };
+  return { type: a ? "image" : "link", raw: t, href: s, title: o, text: i, tokens: h };
 }
-function qt(l3, e, t) {
+function Zt(l3, e, t) {
   let n = l3.match(t.other.indentCodeCompensation);
   if (n === null) return e;
-  let s = n[1];
+  let r = n[1];
   return e.split(`
-`).map((i) => {
-    let r = i.match(t.other.beginningSpace);
-    if (r === null) return i;
-    let [o] = r;
-    return i.slice(Math.min(o.length, s.length));
+`).map((s) => {
+    let o = s.match(t.other.beginningSpace);
+    if (o === null) return s;
+    let [i] = o;
+    return s.slice(Math.min(i.length, r.length));
   }).join(`
 `);
 }
-function ve(l3, e, t, n) {
+function Ze(l3, e, t, n) {
   if (!e.includes("<")) return false;
-  for (let s = 0; s < e.length; s++) {
-    if (e[s] === "\\") {
-      s++;
+  for (let r = 0; r < e.length; r++) {
+    if (e[r] === "\\") {
+      r++;
       continue;
     }
-    if (e[s] === "`") {
-      let o = n.inline.code.exec(e.slice(s));
-      if (o) {
-        s += o[0].length - 1;
+    if (e[r] === "`") {
+      let i = n.inline.code.exec(e.slice(r));
+      if (i) {
+        r += i[0].length - 1;
         continue;
       }
     }
-    if (e[s] !== "<") continue;
-    let i = l3.slice(t + s), r = n.inline.tag.exec(i) || n.inline.autolink.exec(i);
-    if (r) {
-      if (r[0].length > e.length - s) return true;
-      s += r[0].length - 1;
+    if (e[r] !== "<") continue;
+    let s = l3.slice(t + r), o = n.inline.tag.exec(s) || n.inline.autolink.exec(s);
+    if (o) {
+      if (o[0].length > e.length - r) return true;
+      r += o[0].length - 1;
     }
   }
   return false;
@@ -3110,7 +3235,7 @@ var _ = class {
   rules;
   lexer;
   constructor(e) {
-    this.options = e || y;
+    this.options = e || S;
   }
   space(e) {
     let t = this.rules.block.newline.exec(e);
@@ -3119,15 +3244,17 @@ var _ = class {
   code(e) {
     let t = this.rules.block.code.exec(e);
     if (t) {
-      let n = this.options.pedantic ? t[0] : ke(t[0]), s = n.replace(this.rules.other.codeRemoveIndent, "");
-      return { type: "code", raw: n, codeBlockStyle: "indented", text: s };
+      let n = this.options.pedantic ? t[0] : Re(t[0]), r = n.replace(this.rules.other.codeRemoveIndent, "");
+      return { type: "code", raw: n, codeBlockStyle: "indented", text: r };
     }
   }
   fences(e) {
     let t = this.rules.block.fences.exec(e);
     if (t) {
-      let n = t[0], s = qt(n, t[3] || "", this.rules);
-      return { type: "code", raw: n, lang: t[2] ? t[2].trim().replace(this.rules.inline.anyPunctuation, "$1") : t[2], text: s };
+      let n = t[0], r = Zt(n, t[3] || "", this.rules);
+      return t[3] !== void 0 && (r === "" || r.endsWith(`
+`)) && (r += `
+`), { type: "code", raw: n, lang: t[2] ? t[2].trim().replace(this.rules.inline.anyPunctuation, "$1") : t[2], text: r };
     }
   }
   heading(e) {
@@ -3135,176 +3262,187 @@ var _ = class {
     if (t) {
       let n = t[2].trim();
       if (this.rules.other.endingHash.test(n)) {
-        let s = L(n, "#");
-        (this.options.pedantic || !s || this.rules.other.endingSpaceTabChar.test(s)) && (n = s.trim());
+        let r = C(n, "#");
+        (this.options.pedantic || !r || this.rules.other.endingSpaceTabChar.test(r)) && (n = r.trim());
       }
-      return { type: "heading", raw: L(t[0], `
+      return { type: "heading", raw: C(t[0], `
 `), depth: t[1].length, text: n, tokens: this.lexer.inline(n) };
     }
   }
   hr(e) {
     let t = this.rules.block.hr.exec(e);
-    if (t) return { type: "hr", raw: L(t[0], `
+    if (t) return { type: "hr", raw: C(t[0], `
 `) };
   }
   blockquote(e) {
     let t = this.rules.block.blockquote.exec(e);
     if (t) {
-      let n = L(t[0], `
+      let n = C(t[0], `
 `).split(`
-`), s = "", i = "", r = [];
+`), r = "", s = "", o = [];
       for (; n.length > 0; ) {
-        let o = false, a = [], p;
-        for (p = 0; p < n.length; p++) if (this.rules.other.blockquoteStart.test(n[p])) a.push(n[p]), o = true;
-        else if (!o) a.push(n[p]);
+        let i = false, a = [], c;
+        for (c = 0; c < n.length; c++) if (this.rules.other.blockquoteStart.test(n[c])) a.push(n[c]), i = true;
+        else if (!i) a.push(n[c]);
         else break;
-        n = n.slice(p);
-        let c = a.join(`
-`), u = c.replace(this.rules.other.blockquoteMarkerWhitespace, (g, b, f2) => b + J(f2, b.length)).replace(this.rules.other.blockquoteSetextReplace, `
+        n = n.slice(c);
+        let u = a.join(`
+`), d = u.replace(this.rules.other.blockquoteMarkerWhitespace, (k, m, b) => b.startsWith(" ") ? m + " " + b.slice(1) : m + te(b, m.length)).replace(this.rules.other.blockquoteSetextReplace, `
     $1`).replace(this.rules.other.blockquoteSetextReplace2, "");
-        s = s ? `${s}
-${c}` : c, i = i ? `${i}
-${u}` : u;
-        let d = this.lexer.state.top;
-        if (this.lexer.state.top = true, this.lexer.blockTokens(u, r, true), this.lexer.state.top = d, n.length === 0) break;
-        let k = r.at(-1);
-        if (k?.type === "code" || k?.type === "heading" || k?.type === "hr" || k?.type === "html" || k?.type === "table") break;
-        if (k?.type === "blockquote") {
-          let g = k, b = n.join(`
-`), f2 = g.raw + `
-` + b.replace(this.rules.other.blockquoteSetextReplace2, ""), m = this.blockquote(f2);
-          r[r.length - 1] = m;
-          let S2 = f2.substring(m.raw.length).replace(/^\n/, ""), R3 = S2 ? S2.split(`
-`).length : 0, A2 = R3 ? n.slice(0, -R3) : n;
-          if (A2.length > 0 && (s = `${s}
-${A2.join(`
-`)}`), i = i.substring(0, i.length - g.text.length) + m.text, n = n.slice(A2.length), n.length > 0 && this.rules.other.blockquoteStart.test(n[0])) continue;
+        r = r ? `${r}
+${u}` : u, s = s ? `${s}
+${d}` : d;
+        let h = this.lexer.state.top;
+        if (this.lexer.state.top = true, this.lexer.blockTokens(d, o, true), this.lexer.state.top = h, n.length === 0) break;
+        let p = o.at(-1);
+        if (p?.type === "code" || p?.type === "heading" || p?.type === "hr" || p?.type === "html" || p?.type === "table") break;
+        if (p?.type === "blockquote") {
+          let k = p, m = n.join(`
+`), b = k.raw + `
+` + m.replace(this.rules.other.blockquoteSetextReplace2, ""), f2 = this.blockquote(b);
+          o[o.length - 1] = f2;
+          let R3 = b.substring(f2.raw.length).replace(/^\n/, ""), E = R3 ? R3.split(`
+`).length : 0, T2 = E ? n.slice(0, -E) : n;
+          if (T2.length > 0 && (r = `${r}
+${T2.join(`
+`)}`), s = s.substring(0, s.length - k.text.length) + f2.text, n = n.slice(T2.length), n.length > 0 && this.rules.other.blockquoteStart.test(n[0])) continue;
           break;
-        } else if (k?.type === "list") {
-          let g = k, b = g.raw + `
+        } else if (p?.type === "list") {
+          let k = p, m = k.raw + `
 ` + n.join(`
-`), f2 = this.list(b);
-          r[r.length - 1] = f2;
-          let m = f2.raw.length > g.raw.length ? b.slice(g.raw.length + 1, f2.raw.length).split(`
+`), b = this.list(m);
+          o[o.length - 1] = b;
+          let f2 = b.raw.length > k.raw.length ? m.slice(k.raw.length + 1, b.raw.length).split(`
 `).length : 0;
-          if (m > 0) {
-            let S2 = n.slice(0, m).join(`
+          if (f2 > 0) {
+            let R3 = n.slice(0, f2).join(`
 `);
-            s = `${s}
-${S2}`, i = `${i}
-${S2}`;
+            r = `${r}
+${R3}`, s = `${s}
+${R3}`;
           }
-          n = n.slice(m);
+          if (n = n.slice(f2), n.length > 0 && !this.rules.other.blockquoteStart.test(n[0])) break;
           continue;
         }
       }
-      return { type: "blockquote", raw: s, tokens: r, text: i };
+      return { type: "blockquote", raw: r, tokens: o, text: s };
     }
   }
   list(e) {
     let t = this.rules.block.list.exec(e);
     if (t) {
       if (!this.options.pedantic && this.lexer.state.lastToken?.type === "text" && !this.rules.other.listInterruptsParagraph.test(e)) return;
-      let n = e, s = () => n.length - e.length, i = t[1].trim(), r = i.length > 1, o = { type: "list", raw: "", ordered: r, start: r ? +i.slice(0, -1) : "", loose: false, items: [] };
-      i = r ? `\\d{1,9}\\${i.slice(-1)}` : `\\${i}`, this.options.pedantic && (i = r ? i : "[*+-]");
-      let a = this.rules.other.listItemRegex(i), p = false;
+      let n = e, r = () => n.length - e.length, s = t[1].trim(), o = s.length > 1, i = { type: "list", raw: "", ordered: o, start: o ? +s.slice(0, -1) : "", loose: false, items: [] };
+      s = o ? `\\d{1,9}\\${s.slice(-1)}` : `\\${s}`, this.options.pedantic && (s = o ? s : "[*+-]");
+      let a = this.rules.other.listItemRegex(s), c = false;
       for (; e; ) {
-        let u = false, d = "";
+        let h = false, p = "";
         if (!(t = a.exec(e)) || this.rules.block.hr.test(e)) break;
-        let k = s();
+        let k = r();
         e = e.substring(t[0].length);
-        let g = t[2].split(`
-`, 1)[0], b = t[1].length, f2 = this.options.pedantic ? J(g, b) : g.replace(this.rules.other.leadingSpaceTab, (v) => J(v, b)), m = e.split(`
-`, 1)[0], S2 = !f2.trim(), R3 = 0;
-        if (this.options.pedantic ? (R3 = 2, d = f2.trimStart()) : S2 ? R3 = b + 1 : (R3 = f2.search(this.rules.other.nonSpaceChar), R3 = R3 > 4 ? 1 : R3, d = f2.slice(R3), R3 += b), S2 && this.rules.other.blankLine.test(m) && (e = e.substring(m.length + 1), u = true), !u) {
-          let v = this.rules.other.nextBulletRegex(R3), U2 = this.rules.other.hrRegex(R3), ee2 = this.rules.other.fencesBeginRegex(R3), te2 = this.options.pedantic ? this.rules.other.pedanticHeadingBeginRegex(R3) : this.rules.other.headingBeginRegex(R3), M2 = this.rules.other.htmlBeginRegex(R3), ne2 = this.rules.other.blockquoteBeginRegex(R3), Z2 = false;
+        let m = t[2].split(`
+`, 1)[0], b = t[1].length, f2 = this.options.pedantic ? te(m, b) : m.replace(this.rules.other.leadingSpaceTab, (H2) => te(H2, b)), R3 = e.split(`
+`, 1)[0], E = !f2.trim(), T2 = 0;
+        if (this.options.pedantic ? (T2 = 2, p = f2.trimStart()) : E ? T2 = b + 1 : (T2 = f2.search(this.rules.other.nonSpaceChar), T2 = T2 > 4 ? 1 : T2, p = f2.slice(T2), T2 += b), E && this.rules.other.blankLine.test(R3) && (e = e.substring(R3.length + 1), h = true), !h) {
+          let H2 = this.rules.other.nextBulletRegex(T2), K3 = this.rules.other.hrRegex(T2), re2 = this.rules.other.fencesBeginRegex(T2), B = this.options.pedantic ? this.rules.other.pedanticHeadingBeginRegex(T2) : this.rules.other.headingBeginRegex(T2), X2 = this.rules.other.htmlBeginRegex(T2), se2 = this.rules.other.blockquoteBeginRegex(T2), le2 = false;
           for (; e; ) {
-            let xe2 = e.split(`
-`, 1)[0], H2;
-            if (m = xe2, this.options.pedantic ? (m = m.replace(this.rules.other.listReplaceNesting, "  "), H2 = m) : H2 = m.replace(this.rules.other.leadingSpaceTab, (be2) => J(be2)), ee2.test(m) || te2.test(m) || M2.test(m) || ne2.test(m) || v.test(m) || U2.test(m)) break;
-            if (H2.search(this.rules.other.nonSpaceChar) >= R3 || !m.trim()) d += `
-` + H2.slice(R3), Z2 = false;
+            let we2 = e.split(`
+`, 1)[0], Z2;
+            if (R3 = we2, this.options.pedantic ? (R3 = R3.replace(this.rules.other.listReplaceNesting, "  "), Z2 = R3) : Z2 = R3.replace(this.rules.other.leadingSpaceTab, ($2) => te($2)), re2.test(R3) || B.test(R3) || X2.test(R3) || se2.test(R3) || H2.test(R3) || K3.test(R3)) break;
+            if (Z2.search(this.rules.other.nonSpaceChar) >= T2 || !R3.trim()) p += `
+` + Z2.slice(T2), le2 = false;
             else {
-              if (S2 || f2.replace(this.rules.other.tabCharGlobal, "    ").search(this.rules.other.nonSpaceChar) >= 4 || ee2.test(f2) || te2.test(f2) || M2.test(f2) || U2.test(f2)) break;
-              if (!this.options.pedantic && !Z2) {
-                let se2 = f2.replace(this.rules.other.nestedContainerMarkers, "");
-                if (this.rules.block.fences.test(se2) || this.rules.block.heading.test(se2) || this.rules.block.hr.test(se2)) break;
+              if (E) break;
+              let $2 = f2;
+              if (!this.options.pedantic && !p.includes(`
+`) && !f2.includes("	")) {
+                let j;
+                for (; !K3.test($2) && (j = this.rules.other.nestedBlockMarker.exec($2)); ) $2 = $2.slice(j[0].length);
+                if (!$2.trim()) break;
               }
-              let Ze2 = !this.options.pedantic && /^ {0,3}(?:=+|-+) *$/.test(m) && this.rules.block.lheading.test(`${f2}
-${m}`) ? `    ${H2.replace(/^ {0,3}/, "")}` : m;
-              d += `
-` + Ze2, Z2 = true;
+              if ($2.replace(this.rules.other.tabCharGlobal, "    ").search(this.rules.other.nonSpaceChar) >= 4 || re2.test($2) || B.test($2) || X2.test($2) || K3.test($2)) break;
+              if (!this.options.pedantic && !le2) {
+                let j = f2.replace(this.rules.other.nestedContainerMarkers, "");
+                if (this.rules.block.fences.test(j) || this.rules.block.heading.test(j) || this.rules.block.hr.test(j)) break;
+              }
+              let je2 = !this.options.pedantic && /^ {0,3}(?:=+|-+) *$/.test(R3) && this.rules.block.lheading.test(`${f2}
+${R3}`) ? `    ${Z2.replace(/^ {0,3}/, "")}` : R3;
+              p += `
+` + je2, le2 = true;
             }
-            S2 = !m.trim(), e = e.substring(xe2.length + 1), f2 = H2.slice(R3);
+            E = !R3.trim(), e = e.substring(we2.length + 1), f2 = Z2.slice(T2);
           }
         }
-        let A2 = n.slice(k, s());
-        o.loose || (p ? o.loose = true : this.rules.other.doubleBlankLine.test(A2) && (p = true)), o.items.push({ type: "list_item", raw: A2, task: !!this.options.gfm && this.rules.other.listIsTask.test(d), loose: false, text: d, tokens: [] });
+        let U2 = n.slice(k, r());
+        i.loose || (c ? i.loose = true : this.rules.other.doubleBlankLine.test(U2) && (c = true)), i.items.push({ type: "list_item", raw: U2, task: !!this.options.gfm && this.rules.other.listIsTask.test(p), loose: false, text: p, tokens: [] });
       }
-      let c = o.items.at(-1);
-      if (c) c.raw = c.raw.trimEnd(), c.text = c.text.trimEnd();
+      let u = i.items.at(-1);
+      if (u) u.raw = u.raw.trimEnd(), u.text = u.text.trimEnd();
       else return;
-      o.raw = n.slice(0, s()).trimEnd();
-      for (let u of o.items) if (this.lexer.state.top = false, u.tokens = this.lexer.blockTokens(u.text, []), !o.loose) {
-        let d = u.tokens.filter((g) => g.type === "space"), k = d.length > 0 && d.some((g) => this.rules.other.anyLine.test(g.raw));
-        o.loose = k;
+      i.raw = n.slice(0, r()).trimEnd();
+      let d = [];
+      for (let h of i.items) if (this.lexer.state.top = false, d.push(this.lexer.inlineQueue.length), h.tokens = this.lexer.blockTokens(h.text, []), !i.loose) {
+        let p = h.tokens.filter((m) => m.type === "space"), k = p.length > 0 && p.some((m) => this.rules.other.anyLine.test(m.raw));
+        i.loose = k;
       }
-      for (let u of o.items) {
-        let d = u.tokens[0];
-        if (u.task && (d?.type === "text" || d?.type === "paragraph")) {
-          u.text = u.text.replace(this.rules.other.listReplaceTask, ""), d.raw = d.raw.replace(this.rules.other.listReplaceTask, ""), d.text = d.text.replace(this.rules.other.listReplaceTask, "");
-          for (let g = this.lexer.inlineQueue.length - 1; g >= 0; g--) if (this.rules.other.listIsTask.test(this.lexer.inlineQueue[g].src)) {
-            this.lexer.inlineQueue[g].src = this.lexer.inlineQueue[g].src.replace(this.rules.other.listReplaceTask, "");
+      for (let h = 0; h < i.items.length; h++) {
+        let p = i.items[h], k = p.tokens[0];
+        if (p.task && (k?.type === "text" || k?.type === "paragraph")) {
+          p.text = p.text.replace(this.rules.other.listReplaceTask, ""), k.raw = k.raw.replace(this.rules.other.listReplaceTask, ""), k.text = k.text.replace(this.rules.other.listReplaceTask, "");
+          let m = this.lexer.inlineQueue;
+          for (let f2 = d[h]; f2 < m.length; f2++) if (m[f2].tokens === k.tokens) {
+            m[f2].src = m[f2].src.replace(this.rules.other.listReplaceTask, "");
             break;
           }
-          let k = this.rules.other.listTaskCheckbox.exec(u.raw);
-          if (k) {
-            let g = { type: "checkbox", raw: k[0] + " ", checked: k[0] !== "[ ]" };
-            u.checked = g.checked, o.loose ? u.tokens[0] && ["paragraph", "text"].includes(u.tokens[0].type) && "tokens" in u.tokens[0] && u.tokens[0].tokens ? (u.tokens[0].raw = g.raw + u.tokens[0].raw, u.tokens[0].text = g.raw + u.tokens[0].text, u.tokens[0].tokens.unshift(g)) : u.tokens.unshift({ type: "paragraph", raw: g.raw, text: g.raw, tokens: [g] }) : u.tokens.unshift(g);
+          let b = this.rules.other.listTaskCheckbox.exec(p.raw);
+          if (b) {
+            let f2 = { type: "checkbox", raw: b[0] + " ", checked: b[0] !== "[ ]" };
+            p.checked = f2.checked, i.loose ? p.tokens[0] && ["paragraph", "text"].includes(p.tokens[0].type) && "tokens" in p.tokens[0] && p.tokens[0].tokens ? (p.tokens[0].raw = f2.raw + p.tokens[0].raw, p.tokens[0].text = f2.raw + p.tokens[0].text, p.tokens[0].tokens.unshift(f2)) : p.tokens.unshift({ type: "paragraph", raw: f2.raw, text: f2.raw, tokens: [f2] }) : p.tokens.unshift(f2);
           }
-        } else u.task && (u.task = false);
+        } else p.task && (p.task = false);
       }
-      if (o.loose) for (let u of o.items) {
-        u.loose = true;
-        for (let d of u.tokens) d.type === "text" && (d.type = "paragraph");
+      if (i.loose) for (let h of i.items) {
+        h.loose = true;
+        for (let p of h.tokens) p.type === "text" && (p.type = "paragraph");
       }
-      return o;
+      return i;
     }
   }
   html(e) {
     let t = this.rules.block.html.exec(e);
     if (t) {
-      let n = ke(t[0]);
+      if (this.lexer.state.lastToken?.type === "paragraph" && !this.rules.other.htmlBeginRegex(4).test(e)) return;
+      let n = Re(t[0]);
       return { type: "html", block: true, raw: n, pre: t[1] === "pre" || t[1] === "script" || t[1] === "style", text: n };
     }
   }
   def(e) {
     let t = this.rules.block.def.exec(e);
     if (t) {
-      if (!this.rules.other.startAngleBracket.test(t[2]) && fe(t[2], "()") !== -1) return;
-      let n = Q(t[1]), s = t[2] ? t[2].replace(this.rules.other.hrefBrackets, "$1").replace(this.rules.inline.anyPunctuation, "$1") : "", i = t[3] ? t[3].substring(1, t[3].length - 1).replace(this.rules.inline.anyPunctuation, "$1") : t[3];
-      return { type: "def", tag: n, raw: L(t[0], `
-`), href: s, title: i };
+      if (!this.rules.other.startAngleBracket.test(t[2]) && Te(t[2], "()") !== -1) return;
+      let n = W(t[1]), r = t[2] ? t[2].replace(this.rules.other.hrefBrackets, "$1").replace(this.rules.inline.anyPunctuation, "$1") : "", s = t[3] ? t[3].substring(1, t[3].length - 1).replace(this.rules.inline.anyPunctuation, "$1") : t[3];
+      return { type: "def", tag: n, raw: C(t[0], `
+`), href: r, title: s };
     }
   }
   table(e) {
     let t = this.rules.block.table.exec(e);
     if (!t || !this.rules.other.tableDelimiter.test(t[2])) return;
-    let n = ge(t[1]), s = t[2].replace(this.rules.other.tableAlignChars, "").split("|"), i = t[3]?.trim() ? t[3].replace(this.rules.other.tableRowBlankLine, "").split(`
-`) : [], r = { type: "table", raw: L(t[0], `
+    let n = be(t[1]), r = t[2].replace(this.rules.other.tableAlignChars, "").split("|"), s = t[3]?.trim() ? t[3].replace(this.rules.other.tableRowBlankLine, "").split(`
+`) : [], o = { type: "table", raw: C(t[0], `
 `), header: [], align: [], rows: [] };
-    if (n.length === s.length) {
-      for (let o of s) this.rules.other.tableAlignRight.test(o) ? r.align.push("right") : this.rules.other.tableAlignCenter.test(o) ? r.align.push("center") : this.rules.other.tableAlignLeft.test(o) ? r.align.push("left") : r.align.push(null);
-      for (let o = 0; o < n.length; o++) r.header.push({ text: n[o], tokens: this.lexer.inline(n[o]), header: true, align: r.align[o] });
-      for (let o of i) r.rows.push(ge(o, r.header.length).map((a, p) => ({ text: a, tokens: this.lexer.inline(a), header: false, align: r.align[p] })));
-      return r;
+    if (n.length === r.length) {
+      for (let i of r) this.rules.other.tableAlignRight.test(i) ? o.align.push("right") : this.rules.other.tableAlignCenter.test(i) ? o.align.push("center") : this.rules.other.tableAlignLeft.test(i) ? o.align.push("left") : o.align.push(null);
+      for (let i = 0; i < n.length; i++) o.header.push({ text: n[i], tokens: this.lexer.inline(n[i]), header: true, align: o.align[i] });
+      for (let i of s) o.rows.push(be(i, o.header.length).map((a, c) => ({ text: a, tokens: this.lexer.inline(a), header: false, align: o.align[c] })));
+      return o;
     }
   }
   lheading(e) {
     let t = this.rules.block.lheading.exec(e);
     if (t) {
       let n = t[1].trim();
-      return { type: "heading", raw: L(t[0], `
+      return { type: "heading", raw: C(t[0], `
 `), depth: t[2].charAt(0) === "=" ? 1 : 2, text: n, tokens: this.lexer.inline(n) };
     }
   }
@@ -3321,171 +3459,180 @@ ${m}`) ? `    ${H2.replace(/^ {0,3}/, "")}` : m;
     if (t) return { type: "text", raw: t[0], text: t[0], tokens: this.lexer.inline(t[0]) };
   }
   escape(e) {
+    if (e.charCodeAt(0) !== 92) return;
     let t = this.rules.inline.escape.exec(e);
     if (t) return { type: "escape", raw: t[0], text: t[1] };
   }
   tag(e) {
+    if (e.charCodeAt(0) !== 60) return;
     let t = this.rules.inline.tag.exec(e);
     if (t) return !this.lexer.state.inLink && this.rules.other.startATag.test(t[0]) ? this.lexer.state.inLink = true : this.lexer.state.inLink && this.rules.other.endATag.test(t[0]) && (this.lexer.state.inLink = false), !this.lexer.state.inRawBlock && this.rules.other.startPreScriptTag.test(t[0]) ? this.lexer.state.inRawBlock = true : this.lexer.state.inRawBlock && this.rules.other.endPreScriptTag.test(t[0]) && (this.lexer.state.inRawBlock = false), { type: "html", raw: t[0], inLink: this.lexer.state.inLink, inRawBlock: this.lexer.state.inRawBlock, block: false, text: t[0] };
   }
   link(e) {
     if (this.lexer.state.linkParenPossible === false) return;
-    let t = this.rules.inline.link.exec(e);
-    if (t) {
-      let n = t[0].charAt(0) === "!" ? 2 : 1;
-      if (!this.options.pedantic && ve(e, t[1], n, this.rules)) return;
-      let s = t[2].trim();
+    let t = e.charCodeAt(0);
+    if (t !== 91 && t !== 33) return;
+    let n = this.rules.inline.link.exec(e);
+    if (n) {
+      let r = n[0].charAt(0) === "!" ? 2 : 1;
+      if (!this.options.pedantic && Ze(e, n[1], r, this.rules)) return;
+      let s = n[2].trim();
       if (!this.options.pedantic && this.rules.other.startAngleBracket.test(s)) {
         if (!this.rules.other.endAngleBracket.test(s)) return;
-        let a = L(s.slice(0, -1), "\\");
-        if ((s.length - a.length) % 2 === 0) return;
+        let c = C(s.slice(0, -1), "\\");
+        if ((s.length - c.length) % 2 === 0) return;
       } else {
-        let a = fe(t[2], "()");
-        if (a === -2) return;
-        if (a > -1) {
-          let c = (t[0].indexOf("!") === 0 ? 5 : 4) + t[1].length + a;
-          t[2] = t[2].substring(0, a), t[0] = t[0].substring(0, c).trim(), t[3] = "";
+        let c = Te(n[2], "()");
+        if (c === -2) return;
+        if (c > -1) {
+          let d = (n[0].indexOf("!") === 0 ? 5 : 4) + n[1].length + c;
+          n[2] = n[2].substring(0, c), n[0] = n[0].substring(0, d).trim(), n[3] = "";
         }
       }
-      let i = L(t[0].slice(0, -1), "\\");
-      if ((t[0].length - i.length) % 2 === 0) return;
-      let r = t[2], o = "";
+      let o = C(n[0].slice(0, -1), "\\");
+      if ((n[0].length - o.length) % 2 === 0) return;
+      let i = n[2], a = "";
       if (this.options.pedantic) {
-        let a = this.rules.other.pedanticHrefTitle.exec(r);
-        a && (r = a[1], o = a[3]);
-      } else o = t[3] ? t[3].slice(1, -1) : "";
-      return r = r.trim(), this.rules.other.startAngleBracket.test(r) && (this.options.pedantic && !this.rules.other.endAngleBracket.test(s) ? r = r.slice(1) : r = r.slice(1, -1)), qe(t, { href: r && r.replace(this.rules.inline.anyPunctuation, "$1"), title: o && o.replace(this.rules.inline.anyPunctuation, "$1") }, t[0], this.lexer, this.rules);
+        let c = this.rules.other.pedanticHrefTitle.exec(i);
+        c && (i = c[1], a = c[3]);
+      } else a = n[3] ? n[3].slice(1, -1) : "";
+      return i = i.trim(), this.rules.other.startAngleBracket.test(i) && (this.options.pedantic && !this.rules.other.endAngleBracket.test(s) ? i = i.slice(1) : i = i.slice(1, -1)), He(n, { href: i && i.replace(this.rules.inline.anyPunctuation, "$1"), title: a && a.replace(this.rules.inline.anyPunctuation, "$1") }, n[0], this.lexer, this.rules);
     }
   }
   reflink(e, t) {
-    let n;
-    if ((n = this.rules.inline.reflink.exec(e)) || (n = this.rules.inline.nolink.exec(e))) {
-      let s = n[0].charAt(0) === "!" ? 2 : 1;
-      if (!this.options.pedantic && ve(e, n[1], s, this.rules)) return;
-      let i = t[Q(n[2] || n[1])];
-      if (!i) {
-        let r = n[0].charAt(0);
-        return { type: "text", raw: r, text: r };
+    let n = e.charCodeAt(0);
+    if (n !== 91 && n !== 33) return;
+    let r;
+    if ((r = this.rules.inline.reflink.exec(e)) || (r = this.rules.inline.nolink.exec(e))) {
+      let s = r[0].charAt(0) === "!" ? 2 : 1;
+      if (!this.options.pedantic && Ze(e, r[1], s, this.rules)) return;
+      let o = t[W(r[2] || r[1])];
+      if (!o) {
+        let i = r[0].charAt(0);
+        return { type: "text", raw: i, text: i };
       }
-      return qe(n, i, n[0], this.lexer, this.rules);
+      return He(r, o, r[0], this.lexer, this.rules);
     }
   }
   emStrong(e, t, n = "") {
-    let s = this.rules.inline.emStrongLDelim.exec(e);
-    if (!s || !s[1] && !s[2] && !s[3] && !s[4]) return;
-    let i = s[0][0], r = n === i, o = t.length - e.length, a = o;
-    for (; !this.options.pedantic && a > 0 && t[a - 1] === i; ) a--;
-    let p = [...t.slice(Math.max(0, a - 2), a)].at(-1) ?? "", c = p === "*" || p === "_" || !!this.rules.inline.punctuation.exec(p);
-    a < o && (n = p);
-    let u = a < o ? c : n === "*" || n === "_" || !!this.rules.inline.punctuation.exec(n);
-    if (s[4] && n.match(this.rules.other.unicodeAlphaNumeric)) return;
-    let d = s[1] || s[3] || "";
-    if (!d || !n || u) {
-      let k = [...s[0]].length - 1, g, b, f2 = k, m = 0, S2 = o - a + k, R3 = !this.options.pedantic && !!p.trim() && (!!d || i === "*" && !c);
-      if (i !== "*" && i !== "_") return;
-      let A2 = i === "*" ? this.rules.inline.emStrongRDelimAst : this.rules.inline.emStrongRDelimUnd, v = Be(this, t, i), U2 = t.length - e.length + k;
-      if (v < U2) return;
-      t = t.slice(-1 * e.length + k);
-      let ee2 = v - U2;
-      for (A2.lastIndex = 0; (s = A2.exec(t)) !== null && !(s.index > ee2); ) {
-        if (g = s[1] || s[2] || s[3] || s[4] || s[5] || s[6], !g) continue;
-        if (b = [...g].length, s[3] || s[4]) {
-          f2 += b;
+    let r = this.rules.inline.emStrongLDelim.exec(e);
+    if (!r || !r[1] && !r[2] && !r[3] && !r[4]) return;
+    let s = r[0][0], o = n === s, i = t.length - e.length, a = i;
+    for (; !this.options.pedantic && a > 0 && t[a - 1] === s; ) a--;
+    let c = [...t.slice(Math.max(0, a - 2), a)].at(-1) ?? "", u = c === "*" || c === "_" || !!this.rules.inline.punctuation.exec(c);
+    a < i && (n = c);
+    let d = a < i ? u : n === "*" || n === "_" || !!this.rules.inline.punctuation.exec(n);
+    if (r[4] && n.match(this.rules.other.unicodeAlphaNumeric)) return;
+    let h = r[1] || r[3] || "";
+    if (!h || !n || d) {
+      let p = [...r[0]].length - 1, k, m, b = p, f2 = 0, R3 = i - a + p, E = !this.options.pedantic && !!c.trim() && (!!h || s === "*" && !u);
+      if (s !== "*" && s !== "_") return;
+      let T2 = s === "*" ? this.rules.inline.emStrongRDelimAst : this.rules.inline.emStrongRDelimUnd, U2 = oe(this, t, s), H2 = t.length - e.length + p;
+      if (U2 < H2) return;
+      t = t.slice(-1 * e.length + p);
+      let K3 = U2 - H2;
+      for (T2.lastIndex = 0; (r = T2.exec(t)) !== null && !(r.index > K3); ) {
+        if (k = r[1] || r[2] || r[3] || r[4] || r[5] || r[6], !k) continue;
+        if (m = [...k].length, r[3] || r[4]) {
+          b += m;
           continue;
-        } else if (s[5] || s[6] || R3) {
-          if (r && (s[5] || s[6])) break;
-          if (S2 % 3 && !((S2 + b) % 3)) {
-            m += b;
-            continue;
-          }
+        } else if ((r[5] || r[6] || E) && R3 % 3 && !((R3 + m) % 3)) {
+          if (o && (r[5] || r[6])) break;
+          f2 += m;
+          continue;
         }
-        if (f2 -= b, f2 > 0) continue;
-        b = Math.min(b, b + f2 + m);
-        let te2 = [...s[0]][0].length, M2 = e.slice(0, k + s.index + te2 + b);
-        if (Math.min(k, b) % 2) {
-          let Z2 = M2.slice(1, -1);
-          return { type: "em", raw: M2, text: Z2, tokens: this.lexer.inlineTokens(Z2) };
+        if (b -= m, b > 0) continue;
+        m = Math.min(m, m + b + f2);
+        let re2 = [...r[0]][0].length, B = e.slice(0, p + r.index + re2 + m);
+        if (Math.min(p, m) % 2) {
+          let se2 = B.slice(1, -1);
+          return { type: "em", raw: B, text: se2, tokens: this.lexer.inlineTokens(se2) };
         }
-        let ne2 = M2.slice(2, -2);
-        return { type: "strong", raw: M2, text: ne2, tokens: this.lexer.inlineTokens(ne2) };
+        let X2 = B.slice(2, -2);
+        return { type: "strong", raw: B, text: X2, tokens: this.lexer.inlineTokens(X2) };
       }
     }
   }
   codespan(e) {
+    if (e.charCodeAt(0) !== 96) return;
     let t = this.rules.inline.code.exec(e);
     if (t) {
-      let n = t[2].replace(this.rules.other.newLineCharGlobal, " "), s = this.rules.other.nonSpaceChar.test(n), i = this.rules.other.startingSpaceChar.test(n) && this.rules.other.endingSpaceChar.test(n);
-      return s && i && (n = n.substring(1, n.length - 1)), { type: "codespan", raw: t[0], text: n };
+      let n = t[2].replace(this.rules.other.newLineCharGlobal, " "), r = this.rules.other.nonSpaceChar.test(n), s = this.rules.other.startingSpaceChar.test(n) && this.rules.other.endingSpaceChar.test(n);
+      return r && s && (n = n.substring(1, n.length - 1)), { type: "codespan", raw: t[0], text: n };
     }
   }
   br(e) {
-    let t = this.rules.inline.br.exec(e);
-    if (t) return { type: "br", raw: t[0] };
+    let t = e.charCodeAt(0);
+    if (t !== 32 && t !== 92 && t !== 10) return;
+    let n = this.rules.inline.br.exec(e);
+    if (n) return { type: "br", raw: n[0] };
   }
   del(e, t, n = "") {
-    let s = this.rules.inline.delLDelim.exec(e);
-    if (!s) return;
-    if (!(s[1] || "") || !n || this.rules.inline.punctuation.exec(n)) {
-      let r = [...s[0]].length - 1, o, a, p = r, c = this.rules.inline.delRDelim, u = De(this, t), d = t.length - e.length + r;
-      if (u < d) return;
-      t = t.slice(-1 * e.length + r);
-      let k = u - d;
-      for (c.lastIndex = 0; (s = c.exec(t)) !== null && !(s.index > k); ) {
-        if (o = s[1] || s[2] || s[3] || s[4] || s[5] || s[6], !o || (a = [...o].length, a !== r)) continue;
-        if (s[3] || s[4]) {
-          p += a;
+    if (e.charCodeAt(0) !== 126) return;
+    let r = this.rules.inline.delLDelim.exec(e);
+    if (!r) return;
+    if (!(r[1] || "") || !n || this.rules.inline.punctuation.exec(n)) {
+      let o = [...r[0]].length - 1, i, a, c = o, u = this.rules.inline.delRDelim, d = ae(this, t), h = t.length - e.length + o;
+      if (d < h) return;
+      t = t.slice(-1 * e.length + o);
+      let p = d - h;
+      for (u.lastIndex = 0; (r = u.exec(t)) !== null && !(r.index > p); ) {
+        if (i = r[1] || r[2] || r[3] || r[4] || r[5] || r[6], !i || (a = [...i].length, a !== o)) continue;
+        if (r[3] || r[4]) {
+          c += a;
           continue;
         }
-        if (p -= a, p > 0) continue;
-        a = Math.min(a, a + p);
-        let g = [...s[0]][0].length, b = e.slice(0, r + s.index + g + a), f2 = b.slice(r, -r);
-        return { type: "del", raw: b, text: f2, tokens: this.lexer.inlineTokens(f2) };
+        if (c -= a, c > 0) continue;
+        a = Math.min(a, a + c);
+        let k = [...r[0]][0].length, m = e.slice(0, o + r.index + k + a), b = m.slice(o, -o);
+        return { type: "del", raw: m, text: b, tokens: this.lexer.inlineTokens(b) };
       }
     }
   }
   autolink(e) {
+    if (e.charCodeAt(0) !== 60) return;
     let t = this.rules.inline.autolink.exec(e);
     if (t) {
-      let n, s;
-      return t[2] === "@" ? (n = t[1], s = "mailto:" + n) : (n = t[1], s = n), { type: "link", raw: t[0], text: n, href: s, autolink: true, tokens: [{ type: "text", raw: n, text: n }] };
+      let n, r;
+      return t[2] === "@" ? (n = t[1], r = "mailto:" + n) : (n = t[1], r = n), { type: "link", raw: t[0], text: n, href: r, autolink: true, tokens: [{ type: "text", raw: n, text: n }] };
     }
   }
   url(e) {
     let t;
     if (t = this.rules.inline.url.exec(e)) {
-      let n, s;
-      if (t[2] === "@") n = t[0], s = "mailto:" + n;
+      let n, r;
+      if (t[2] === "@") n = t[0], r = "mailto:" + n;
       else {
-        let i;
+        let s;
         do
-          i = t[0], t[0] = this.rules.inline._backpedal.exec(t[0])?.[0] ?? "";
-        while (i !== t[0]);
-        n = t[0], t[1] === "www." ? s = "http://" + t[0] : s = t[0];
+          s = t[0], t[0] = this.rules.inline._backpedal.exec(t[0])?.[0] ?? "";
+        while (s !== t[0]);
+        n = t[0], t[1] === "www." ? r = "http://" + t[0] : r = t[0];
       }
-      return { type: "link", raw: t[0], text: n, href: s, autolink: true, tokens: [{ type: "text", raw: n, text: n }] };
+      return { type: "link", raw: t[0], text: n, href: r, autolink: true, tokens: [{ type: "text", raw: n, text: n }] };
     }
   }
   inlineText(e) {
     let t = this.rules.inline.text.exec(e);
     if (t) {
       let n = this.lexer.state.inRawBlock;
-      return { type: "text", raw: t[0], text: n ? t[0] : Ee(t[0]), escaped: n };
+      return { type: "text", raw: t[0], text: n ? t[0] : De(t[0]), escaped: n };
     }
   }
 };
-var O = class l {
+var w = class l {
   tokens;
   options;
   state;
   inlineQueue;
   tokenizer;
   constructor(e) {
-    this.tokens = [], this.tokens.links = /* @__PURE__ */ Object.create(null), this.options = e || y, this.options.tokenizer = this.options.tokenizer || new _(), this.tokenizer = this.options.tokenizer, this.tokenizer.options = this.options, this.tokenizer.lexer = this, this.inlineQueue = [], this.state = { inLink: false, inRawBlock: false, linkEmitted: false, linkParenPossible: true, top: true };
-    let t = { other: T, block: V.normal, inline: N.normal };
-    this.options.pedantic ? (t.block = V.pedantic, t.inline = N.pedantic) : this.options.gfm && (t.block = V.gfm, this.options.breaks ? t.inline = N.breaks : t.inline = N.gfm), this.tokenizer.rules = t;
+    this.tokens = [], this.tokens.links = /* @__PURE__ */ Object.create(null), this.options = e || S, this.options.tokenizer = this.options.tokenizer || new _(), this.tokenizer = this.options.tokenizer, this.tokenizer.options = this.options, this.tokenizer.lexer = this, this.inlineQueue = [], this.state = { inLink: false, inRawBlock: false, linkEmitted: false, linkParenPossible: true, top: true };
+    let t = { other: O, block: ee.normal, inline: F.normal };
+    this.options.pedantic ? (t.block = ee.pedantic, t.inline = F.pedantic) : this.options.gfm && (t.block = ee.gfm, this.options.breaks ? t.inline = F.breaks : t.inline = F.gfm), this.tokenizer.rules = t;
   }
   static get rules() {
-    return { block: V, inline: N };
+    return { block: ee, inline: F };
   }
   static lex(e, t) {
     return new l(t).lex(e);
@@ -3494,7 +3641,7 @@ var O = class l {
     return new l(t).inlineTokens(e);
   }
   lex(e) {
-    e = e.replace(T.carriageReturn, `
+    e = e.replace(O.carriageReturn, `
 `), this.blockTokens(e, this.tokens);
     for (let t = 0; t < this.inlineQueue.length; t++) {
       let n = this.inlineQueue[t];
@@ -3504,97 +3651,97 @@ var O = class l {
   }
   blockTokens(e, t = [], n = false) {
     this.tokenizer.lexer = this;
-    let s = this.state.lastToken;
-    this.options.pedantic && (e = e.replace(T.tabCharGlobal, "    ").replace(T.spaceLine, ""));
-    let i = 1 / 0;
+    let r = this.state.lastToken;
+    this.options.pedantic && (e = e.replace(O.tabCharGlobal, "    ").replace(O.spaceLine, ""));
+    let s = 1 / 0, o, i = this.options.gfm && !this.options.pedantic && this.tokenizer.paragraph === _.prototype.paragraph;
     for (; e; ) {
-      if (e.length < i) i = e.length;
+      if (e.length < s) s = e.length;
       else {
         this.infiniteLoopError(e.charCodeAt(0));
         break;
       }
       this.state.lastToken = t.at(-1);
-      let r;
-      if (this.options.extensions?.block?.some((a) => (r = a.call({ lexer: this }, e, t)) ? (e = e.substring(r.raw.length), t.push(r), true) : false)) continue;
-      if (r = this.tokenizer.space(e)) {
-        e = e.substring(r.raw.length);
-        let a = t.at(-1);
-        r.raw.length === 1 && a !== void 0 ? a.raw += `
-` : t.push(r);
+      let a;
+      if (this.options.extensions?.block?.some((u) => (a = u.call({ lexer: this }, e, t)) ? (e = e.substring(a.raw.length), t.push(a), true) : false)) continue;
+      if (a = this.tokenizer.space(e)) {
+        e = e.substring(a.raw.length);
+        let u = t.at(-1);
+        a.raw.length === 1 && u !== void 0 ? u.raw += `
+` : t.push(a);
         continue;
       }
-      if (r = this.tokenizer.code(e)) {
-        e = e.substring(r.raw.length);
-        let a = t.at(-1);
-        a?.type === "paragraph" || a?.type === "text" ? (a.raw += (a.raw.endsWith(`
+      if (a = this.tokenizer.code(e)) {
+        e = e.substring(a.raw.length);
+        let u = t.at(-1);
+        u?.type === "paragraph" || u?.type === "text" ? (u.raw += (u.raw.endsWith(`
 `) ? "" : `
-`) + r.raw, a.text += `
-` + r.text, this.inlineQueue.at(-1).src = a.text) : t.push(r);
+`) + a.raw, u.text += `
+` + a.text, this.inlineQueue.at(-1).src = u.text) : t.push(a);
         continue;
       }
-      if (r = this.tokenizer.fences(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.fences(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.heading(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.heading(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.hr(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.hr(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.blockquote(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.blockquote(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.list(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.list(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.html(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.html(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.def(e)) {
-        e = e.substring(r.raw.length);
-        let a = t.at(-1);
-        a?.type === "paragraph" || a?.type === "text" ? (a.raw += (a.raw.endsWith(`
+      if (a = this.tokenizer.def(e)) {
+        e = e.substring(a.raw.length);
+        let u = t.at(-1);
+        u?.type === "paragraph" || u?.type === "text" ? (u.raw += (u.raw.endsWith(`
 `) ? "" : `
-`) + r.raw, a.text += `
-` + r.raw, this.inlineQueue.at(-1).src = a.text) : (this.tokens.links[r.tag] || (this.tokens.links[r.tag] = { href: r.href, title: r.title }), t.push(r));
+`) + a.raw, u.text += `
+` + a.raw, this.inlineQueue.at(-1).src = u.text) : (this.tokens.links[a.tag] || (this.tokens.links[a.tag] = { href: a.href, title: a.title }), t.push(a));
         continue;
       }
-      if (r = this.tokenizer.table(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.table(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      if (r = this.tokenizer.lheading(e)) {
-        e = e.substring(r.raw.length), t.push(r);
+      if (a = this.tokenizer.lheading(e)) {
+        e = e.substring(a.raw.length), t.push(a);
         continue;
       }
-      let o = e;
+      let c = e;
       if (this.options.extensions?.startBlock) {
-        let a = 1 / 0, p = e.slice(1), c;
-        this.options.extensions.startBlock.forEach((u) => {
-          c = u.call({ lexer: this }, p), typeof c == "number" && c >= 0 && (a = Math.min(a, c));
-        }), a < 1 / 0 && a >= 0 && (o = e.substring(0, a + 1));
+        let u = 1 / 0, d = e.slice(1), h;
+        this.options.extensions.startBlock.forEach((p) => {
+          h = p.call({ lexer: this }, d), typeof h == "number" && h >= 0 && (u = Math.min(u, h));
+        }), u < 1 / 0 && u >= 0 && (c = e.substring(0, u + 1));
       }
-      if (this.state.top && (r = this.tokenizer.paragraph(o))) {
-        let a = t.at(-1);
-        n && a?.type === "paragraph" ? (a.raw += (a.raw.endsWith(`
+      if (this.state.top && (a = this.tokenizer.paragraph(c))) {
+        let u = t.at(-1);
+        (n || u === o && i) && u?.type === "paragraph" ? (u.raw += (u.raw.endsWith(`
 `) ? "" : `
-`) + r.raw, a.text += `
-` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = a.text) : t.push(r), n = o.length !== e.length, e = e.substring(r.raw.length);
+`) + a.raw, u.text += `
+` + a.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = u.text, o = u) : (t.push(a), o = a), n = c.length !== e.length, e = e.substring(a.raw.length);
         continue;
       }
-      if (r = this.tokenizer.text(e)) {
-        e = e.substring(r.raw.length);
-        let a = t.at(-1);
-        a?.type === "text" ? (a.raw += (a.raw.endsWith(`
+      if (a = this.tokenizer.text(e)) {
+        e = e.substring(a.raw.length);
+        let u = t.at(-1);
+        u?.type === "text" ? (u.raw += (u.raw.endsWith(`
 `) ? "" : `
-`) + r.raw, a.text += `
-` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = a.text) : t.push(r);
+`) + a.raw, u.text += `
+` + a.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = u.text) : t.push(a);
         continue;
       }
       if (e) {
@@ -3602,7 +3749,7 @@ var O = class l {
         break;
       }
     }
-    return this.state.top = true, this.state.lastToken = s, t;
+    return this.state.top = true, this.state.lastToken = r, t;
   }
   inline(e, t = []) {
     return this.inlineQueue.push({ src: e, tokens: t }), t;
@@ -3612,94 +3759,115 @@ var O = class l {
     let t = this.tokenizer.rules.inline.link;
     for (let n of e.matchAll(this.tokenizer.rules.inline.blockSkip)) if (t.test(n[0]) && e.charAt(n.index - 1) !== "!") return true;
     for (let n of e.matchAll(this.tokenizer.rules.inline.reflinkSearch)) {
-      let s = n[0], i = s.lastIndexOf("[");
-      if (!(s.charAt(0) === "!" || !Object.hasOwn(this.tokens.links, Q(s.slice(i + 1, -1)))) && !(i > 1 && this.linkInText(s.slice(1, i - 1)))) return true;
+      let r = n[0], s = r.lastIndexOf("[");
+      if (!(r.charAt(0) === "!" || !Object.hasOwn(this.tokens.links, W(r.slice(s + 1, -1)))) && !(s > 1 && this.linkInText(r.slice(1, s - 1)))) return true;
     }
     return false;
   }
   inlineTokens(e, t = []) {
     this.tokenizer.lexer = this;
     let n = this.state.linkParenPossible;
-    this.state.linkParenPossible = n && e.includes(")");
+    this.state.linkParenPossible = e.includes(")");
     try {
-      return this.#e(e, t);
+      return this.#t(e, t);
     } finally {
       this.state.linkParenPossible = n;
     }
   }
-  #e(e, t) {
-    let n = e.includes("*") || e.includes("_") || e.includes("~") || this.options.hooks?.emStrongMask || this.tokenizer.emStrong !== _.prototype.emStrong || this.tokenizer.del !== _.prototype.del ? this.#r(e) : e;
-    ze(this.tokenizer, n);
+  #t(e, t) {
+    let n = e.includes("*") || e.includes("_") || e.includes("~"), r = n || this.options.hooks?.emStrongMask || this.tokenizer.emStrong !== _.prototype.emStrong || this.tokenizer.del !== _.prototype.del ? this.#r(e) : e;
+    if (!n) return this.#e(e, r, t);
+    qe(this.tokenizer, r);
     try {
-      return this.#t(e, n, t);
+      return this.#e(e, r, t);
     } finally {
-      Me(this.tokenizer);
+      ve(this.tokenizer);
     }
   }
-  #t(e, t, n) {
-    let s = false, i = "", r = 1 / 0;
+  #e(e, t, n) {
+    let r = false, s = "", o = 1 / 0;
     for (; e; ) {
-      if (e.length < r) r = e.length;
+      if (e.length < o) o = e.length;
       else {
         this.infiniteLoopError(e.charCodeAt(0));
         break;
       }
-      s || (i = ""), s = false;
-      let o;
-      if (this.options.extensions?.inline?.some((p) => (o = p.call({ lexer: this }, e, n)) ? (e = e.substring(o.raw.length), n.push(o), true) : false)) continue;
-      if (o = this.tokenizer.escape(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      r || (s = ""), r = false;
+      let i;
+      if (this.options.extensions?.inline?.some((u) => (i = u.call({ lexer: this }, e, n)) ? (e = e.substring(i.raw.length), n.push(i), true) : false)) continue;
+      if (i = this.tokenizer.escape(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.tag(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.tag(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.link(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.link(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.reflink(e, this.tokens.links)) {
-        e = e.substring(o.raw.length);
-        let p = n.at(-1);
-        o.type === "text" && p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : n.push(o);
+      if (i = this.tokenizer.reflink(e, this.tokens.links)) {
+        e = e.substring(i.raw.length);
+        let u = n.at(-1);
+        i.type === "text" && u?.type === "text" ? (u.raw += i.raw, u.text += i.text) : n.push(i);
         continue;
       }
-      if (o = this.tokenizer.emStrong(e, t, i)) {
-        e = e.substring(o.raw.length), n.push(o);
+      let a = e[0];
+      if (a === "*" || a === "_") {
+        let u = t.length - e.length;
+        if (oe(this.tokenizer, t, a) <= u) {
+          let h = 1;
+          for (; h < e.length && e.charCodeAt(h) === a.charCodeAt(0); ) h++;
+          let p = e.substring(0, h), k = n.at(-1);
+          k?.type === "text" && !k.escaped ? (k.raw += p, k.text += p) : n.push({ type: "text", raw: p, text: p, escaped: false }), e = e.substring(h), s = a, r = true;
+          continue;
+        }
+      } else if (a === "~") {
+        let u = t.length - e.length;
+        if (ae(this.tokenizer, t) <= u) {
+          let h = 1;
+          for (; h < e.length && e.charCodeAt(h) === 126; ) h++;
+          let p = e.substring(0, h), k = n.at(-1);
+          k?.type === "text" && !k.escaped ? (k.raw += p, k.text += p) : n.push({ type: "text", raw: p, text: p, escaped: false }), e = e.substring(h), s = a, r = true;
+          continue;
+        }
+      }
+      if (i = this.tokenizer.emStrong(e, t, s)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.codespan(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.codespan(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.br(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.br(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.del(e, t, i)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.del(e, t, s)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (o = this.tokenizer.autolink(e)) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (i = this.tokenizer.autolink(e)) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      if (!this.state.inLink && (o = this.tokenizer.url(e))) {
-        e = e.substring(o.raw.length), n.push(o);
+      if (!this.state.inLink && (i = this.tokenizer.url(e))) {
+        e = e.substring(i.raw.length), n.push(i);
         continue;
       }
-      let a = e;
+      let c = e;
       if (this.options.extensions?.startInline) {
-        let p = 1 / 0, c = e.slice(1), u;
-        this.options.extensions.startInline.forEach((d) => {
-          u = d.call({ lexer: this }, c), typeof u == "number" && u >= 0 && (p = Math.min(p, u));
-        }), p < 1 / 0 && p >= 0 && (a = e.substring(0, p + 1));
+        let u = 1 / 0, d = e.slice(1), h;
+        this.options.extensions.startInline.forEach((p) => {
+          h = p.call({ lexer: this }, d), typeof h == "number" && h >= 0 && (u = Math.min(u, h));
+        }), u < 1 / 0 && u >= 0 && (c = e.substring(0, u + 1));
       }
-      if (o = this.tokenizer.inlineText(a)) {
-        e = e.substring(o.raw.length), o.raw.slice(-1) !== "_" && (i = o.raw.slice(-1)), s = true;
-        let p = n.at(-1);
-        p?.type === "text" ? (p.raw += o.raw, p.text += o.text) : n.push(o);
+      if (i = this.tokenizer.inlineText(c)) {
+        e = e.substring(i.raw.length), i.raw.slice(-1) !== "_" && (s = i.raw.slice(-1)), r = true;
+        let u = n.at(-1);
+        u?.type === "text" ? (u.raw += i.raw, u.text += i.text) : n.push(i);
         continue;
       }
       if (e) {
@@ -3710,36 +3878,36 @@ var O = class l {
     return n;
   }
   #n(e) {
-    let { blockSkip: t, tag: n, autolink: s } = this.tokenizer.rules.inline, i = "", r = 0, o;
-    for (t.lastIndex = 0; o = t.exec(e); ) {
-      let a = o.index + (o[2] ? o[2].length : 0), p = o.index + o[0].length;
+    let { blockSkip: t, tag: n, autolink: r } = this.tokenizer.rules.inline, s = "", o = 0, i;
+    for (t.lastIndex = 0; i = t.exec(e); ) {
+      let a = i.index + (i[2] ? i[2].length : 0), c = i.index + i[0].length;
       if (e.charAt(a) === "<") {
-        let c = e.slice(a), u = n.exec(c) || s.exec(c);
-        if (!u) {
+        let u = e.slice(a), d = n.exec(u) || r.exec(u);
+        if (!d) {
           t.lastIndex = a + 1;
           continue;
         }
-        p = a + u[0].length, t.lastIndex = p;
+        c = a + d[0].length, t.lastIndex = c;
       }
-      i += e.slice(r, a) + "[" + "a".repeat(p - a - 2) + "]", r = p;
+      s += e.slice(o, a) + "[" + "a".repeat(c - a - 2) + "]", o = c;
     }
-    return i + e.slice(r);
+    return s + e.slice(o);
   }
   #r(e) {
     let t = e;
     if (this.tokens.links && e.includes("[")) {
-      let n = this.tokenizer.rules.inline.reflinkSearch, s = (i) => {
-        let r = i.lastIndexOf("[");
-        if (!Object.hasOwn(this.tokens.links, Q(i.slice(r + 1, -1)))) return i;
-        if (r > 1 && i.charAt(0) !== "!") {
-          let o = i.slice(1, r - 1);
-          if (this.linkInText(o)) return "[" + o.replace(n, s) + "][" + "a".repeat(i.length - r - 2) + "]";
+      let n = this.tokenizer.rules.inline.reflinkSearch, r = (s) => {
+        let o = s.lastIndexOf("[");
+        if (!Object.hasOwn(this.tokens.links, W(s.slice(o + 1, -1)))) return s;
+        if (o > 1 && s.charAt(0) !== "!") {
+          let i = s.slice(1, o - 1);
+          if (this.linkInText(i)) return "[" + i.replace(n, r) + "][" + "a".repeat(s.length - o - 2) + "]";
         }
-        return "[" + "a".repeat(i.length - 2) + "]";
+        return "[" + "a".repeat(s.length - 2) + "]";
       };
-      t = t.replace(n, s);
+      t = t.replace(n, r);
     }
-    return t = t.replace(this.tokenizer.rules.inline.anyPunctuationOutsideCode, (n, s, i) => i ? "+".repeat(n.length) : s ? s + n.slice(s.length, -s.length).replace(/`/g, "+") + s : n), t = this.#n(t), t = this.options.hooks?.emStrongMask?.call({ lexer: this }, t) ?? t, t;
+    return t = t.replace(this.tokenizer.rules.inline.anyPunctuationOutsideCode, (n, r, s) => s ? "+".repeat(n.length) : r ? r + n.slice(r.length, -r.length).replace(/`/g, "+") + r : n), t = this.#n(t), t = this.options.hooks?.emStrongMask?.call({ lexer: this }, t) ?? t, t;
   }
   infiniteLoopError(e) {
     let t = "Infinite loop on byte: " + e;
@@ -3747,20 +3915,20 @@ var O = class l {
     else throw new Error(t);
   }
 };
-var C = class {
+var I = class {
   options;
   parser;
   constructor(e) {
-    this.options = e || y;
+    this.options = e || S;
   }
   space(e) {
     return "";
   }
   code({ text: e, lang: t, escaped: n }) {
-    let s = (t || "").match(T.notSpaceStart)?.[0], i = e ? e.replace(T.endingNewline, "") + `
+    let r = (t || "").match(O.notSpaceStart)?.[0], s = e ? e.replace(O.endingNewline, "") + `
 ` : "";
-    return s ? '<pre><code class="language-' + P(s) + '">' + (n ? i : P(i, true)) + `</code></pre>
-` : "<pre><code>" + (n ? i : P(i, true)) + `</code></pre>
+    return r ? '<pre><code class="language-' + y(r) + '">' + (n ? s : y(s, true)) + `</code></pre>
+` : "<pre><code>" + (n ? s : y(s, true)) + `</code></pre>
 `;
   }
   blockquote({ tokens: e }) {
@@ -3783,14 +3951,14 @@ ${this.parser.parse(e)}</blockquote>
 `;
   }
   list(e) {
-    let t = e.ordered, n = e.start, s = "";
-    for (let o = 0; o < e.items.length; o++) {
-      let a = e.items[o];
-      s += this.listitem(a);
+    let t = e.ordered, n = e.start, r = "";
+    for (let i = 0; i < e.items.length; i++) {
+      let a = e.items[i];
+      r += this.listitem(a);
     }
-    let i = t ? "ol" : "ul", r = t && n !== 1 ? ' start="' + n + '"' : "";
-    return "<" + i + r + `>
-` + s + "</" + i + `>
+    let s = t ? "ol" : "ul", o = t && n !== 1 ? ' start="' + n + '"' : "";
+    return "<" + s + o + `>
+` + r + "</" + s + `>
 `;
   }
   listitem(e) {
@@ -3806,19 +3974,19 @@ ${this.parser.parse(e)}</blockquote>
   }
   table(e) {
     let t = "", n = "";
-    for (let i = 0; i < e.header.length; i++) n += this.tablecell(e.header[i]);
+    for (let s = 0; s < e.header.length; s++) n += this.tablecell(e.header[s]);
     t += this.tablerow({ text: n });
-    let s = "";
-    for (let i = 0; i < e.rows.length; i++) {
-      let r = e.rows[i];
+    let r = "";
+    for (let s = 0; s < e.rows.length; s++) {
+      let o = e.rows[s];
       n = "";
-      for (let o = 0; o < r.length; o++) n += this.tablecell(r[o]);
-      s += this.tablerow({ text: n });
+      for (let i = 0; i < o.length; i++) n += this.tablecell(o[i]);
+      r += this.tablerow({ text: n });
     }
-    return s && (s = `<tbody>${s}</tbody>`), `<table>
+    return r && (r = `<tbody>${r}</tbody>`), `<table>
 <thead>
 ` + t + `</thead>
-` + s + `</table>
+` + r + `</table>
 `;
   }
   tablerow({ text: e }) {
@@ -3838,7 +4006,7 @@ ${e}</tr>
     return `<em>${this.parser.parseInline(e)}</em>`;
   }
   codespan({ text: e }) {
-    return `<code>${P(e, true)}</code>`;
+    return `<code>${y(e, true)}</code>`;
   }
   br(e) {
     return "<br>";
@@ -3846,26 +4014,26 @@ ${e}</tr>
   del({ tokens: e }) {
     return `<del>${this.parser.parseInline(e)}</del>`;
   }
-  link({ href: e, title: t, text: n, tokens: s, autolink: i }) {
-    let r = i ? P(n, true) : this.parser.parseInline(s), o = de(e);
-    if (o === null) return r;
-    e = P(o, i);
+  link({ href: e, title: t, text: n, tokens: r, autolink: s }) {
+    let o = s ? y(n, true) : this.parser.parseInline(r), i = xe(e);
+    if (i === null) return o;
+    e = y(i, s);
     let a = '<a href="' + e + '"';
-    return t && (a += ' title="' + P(t) + '"'), a += ">" + r + "</a>", a;
+    return t && (a += ' title="' + y(t) + '"'), a += ">" + o + "</a>", a;
   }
-  image({ href: e, title: t, text: n, tokens: s }) {
-    s && (n = this.parser.parseInline(s, this.parser.textRenderer));
-    let i = de(e);
-    if (i === null) return P(n);
-    e = i;
-    let r = `<img src="${P(e)}" alt="${P(n)}"`;
-    return t && (r += ` title="${P(t)}"`), r += ">", r;
+  image({ href: e, title: t, text: n, tokens: r }) {
+    r && (n = this.parser.parseInline(r, this.parser.textRenderer));
+    let s = xe(e);
+    if (s === null) return y(n);
+    e = s;
+    let o = `<img src="${y(e)}" alt="${y(n)}"`;
+    return t && (o += ` title="${y(t)}"`), o += ">", o;
   }
   text(e) {
-    return "tokens" in e && e.tokens ? this.parser.parseInline(e.tokens) : "escaped" in e && e.escaped ? e.text : P(e.text);
+    return "tokens" in e && e.tokens ? this.parser.parseInline(e.tokens) : "escaped" in e && e.escaped ? e.text : y(e.text);
   }
 };
-var E = class {
+var z = class {
   parser;
   strong({ text: e, tokens: t }) {
     return t ? this.parser.parseInline(t, this) : e;
@@ -3899,12 +4067,12 @@ var E = class {
     return e;
   }
 };
-var w = class l2 {
+var P = class l2 {
   options;
   renderer;
   textRenderer;
   constructor(e) {
-    this.options = e || y, this.options.renderer = this.options.renderer || new C(), this.renderer = this.options.renderer, this.renderer.options = this.options, this.renderer.parser = this, this.textRenderer = new E(), this.textRenderer.parser = this;
+    this.options = e || S, this.options.renderer = this.options.renderer || new I(), this.renderer = this.options.renderer, this.renderer.options = this.options, this.renderer.parser = this, this.textRenderer = new z(), this.textRenderer.parser = this;
   }
   static parse(e, t) {
     return new l2(t).parse(e);
@@ -3916,68 +4084,68 @@ var w = class l2 {
     this.renderer.parser = this;
     let t = "";
     for (let n = 0; n < e.length; n++) {
-      let s = e[n];
-      if (this.options.extensions?.renderers?.[s.type]) {
-        let r = s, o = this.options.extensions.renderers[r.type].call({ parser: this }, r);
-        if (o !== false || !["space", "hr", "heading", "code", "table", "blockquote", "list", "checkbox", "html", "def", "paragraph", "text"].includes(r.type)) {
-          t += o === false ? "" : o ?? "";
+      let r = e[n];
+      if (this.options.extensions?.renderers?.[r.type]) {
+        let o = r, i = this.options.extensions.renderers[o.type].call({ parser: this }, o);
+        if (i !== false || !["space", "hr", "heading", "code", "table", "blockquote", "list", "checkbox", "html", "def", "paragraph", "text"].includes(o.type)) {
+          t += i === false ? "" : i ?? "";
           continue;
         }
       }
-      let i = s;
-      switch (i.type) {
+      let s = r;
+      switch (s.type) {
         case "space": {
-          t += this.renderer.space(i);
+          t += this.renderer.space(s);
           break;
         }
         case "hr": {
-          t += this.renderer.hr(i);
+          t += this.renderer.hr(s);
           break;
         }
         case "heading": {
-          t += this.renderer.heading(i);
+          t += this.renderer.heading(s);
           break;
         }
         case "code": {
-          t += this.renderer.code(i);
+          t += this.renderer.code(s);
           break;
         }
         case "table": {
-          t += this.renderer.table(i);
+          t += this.renderer.table(s);
           break;
         }
         case "blockquote": {
-          t += this.renderer.blockquote(i);
+          t += this.renderer.blockquote(s);
           break;
         }
         case "list": {
-          t += this.renderer.list(i);
+          t += this.renderer.list(s);
           break;
         }
         case "checkbox": {
-          t += this.renderer.checkbox(i);
+          t += this.renderer.checkbox(s);
           break;
         }
         case "html": {
-          t += this.renderer.html(i);
+          t += this.renderer.html(s);
           break;
         }
         case "def": {
-          t += this.renderer.def(i);
+          t += this.renderer.def(s);
           break;
         }
         case "paragraph": {
-          t += this.renderer.paragraph(i);
+          t += this.renderer.paragraph(s);
           break;
         }
         case "text": {
-          t += this.renderer.text(i);
+          t += this.renderer.text(s);
           break;
         }
         default: {
-          let r = 'Token with "' + i.type + '" type was not found.';
-          if (this.options.silent) return console.error(r), "";
-          throw new Error(r);
+          let o = 'Token with "' + s.type + '" type was not found.';
+          if (this.options.silent) return console.error(o), "";
+          throw new Error(o);
         }
       }
     }
@@ -3986,76 +4154,76 @@ var w = class l2 {
   parseInline(e, t = this.renderer) {
     this.renderer.parser = this;
     let n = "";
-    for (let s = 0; s < e.length; s++) {
-      let i = e[s];
-      if (this.options.extensions?.renderers?.[i.type]) {
-        let o = this.options.extensions.renderers[i.type].call({ parser: this }, i);
-        if (o !== false || !["escape", "html", "link", "image", "checkbox", "strong", "em", "codespan", "br", "del", "text"].includes(i.type)) {
-          n += o === false ? "" : o ?? "";
+    for (let r = 0; r < e.length; r++) {
+      let s = e[r];
+      if (this.options.extensions?.renderers?.[s.type]) {
+        let i = this.options.extensions.renderers[s.type].call({ parser: this }, s);
+        if (i !== false || !["escape", "html", "link", "image", "checkbox", "strong", "em", "codespan", "br", "del", "text"].includes(s.type)) {
+          n += i === false ? "" : i ?? "";
           continue;
         }
       }
-      let r = i;
-      switch (r.type) {
+      let o = s;
+      switch (o.type) {
         case "escape": {
-          n += t.text(r);
+          n += t.text(o);
           break;
         }
         case "html": {
-          n += t.html(r);
+          n += t.html(o);
           break;
         }
         case "link": {
-          n += t.link(r);
+          n += t.link(o);
           break;
         }
         case "image": {
-          n += t.image(r);
+          n += t.image(o);
           break;
         }
         case "checkbox": {
-          n += t.checkbox(r);
+          n += t.checkbox(o);
           break;
         }
         case "strong": {
-          n += t.strong(r);
+          n += t.strong(o);
           break;
         }
         case "em": {
-          n += t.em(r);
+          n += t.em(o);
           break;
         }
         case "codespan": {
-          n += t.codespan(r);
+          n += t.codespan(o);
           break;
         }
         case "br": {
-          n += t.br(r);
+          n += t.br(o);
           break;
         }
         case "del": {
-          n += t.del(r);
+          n += t.del(o);
           break;
         }
         case "text": {
-          n += t.text(r);
+          n += t.text(o);
           break;
         }
         default: {
-          let o = 'Token with "' + r.type + '" type was not found.';
-          if (this.options.silent) return console.error(o), "";
-          throw new Error(o);
+          let i = 'Token with "' + o.type + '" type was not found.';
+          if (this.options.silent) return console.error(i), "";
+          throw new Error(i);
         }
       }
     }
     return n;
   }
 };
-var I = class {
+var A = class {
   options;
   block;
   constructor(e) {
-    this.options = e || y;
+    this.options = e || S;
   }
   static passThroughHooks = /* @__PURE__ */ new Set(["preprocess", "postprocess", "processAllTokens", "emStrongMask"]);
   static passThroughHooksRespectAsync = /* @__PURE__ */ new Set(["preprocess", "postprocess", "processAllTokens"]);
@@ -4072,50 +4240,50 @@ var I = class {
     return e;
   }
   provideLexer(e = this.block) {
-    return e ? O.lex : O.lexInline;
+    return e ? w.lex : w.lexInline;
   }
   provideParser(e = this.block) {
-    return e ? w.parse : w.parseInline;
+    return e ? P.parse : P.parseInline;
   }
 };
-function z(l3, e) {
+function M(l3, e) {
   if (Array.isArray(e)) for (let t = 0; t < e.length; t++) l3.push(e[t]);
   else l3.push(e);
 }
-var Y = class {
-  defaults = j();
+var ne = class {
+  defaults = G();
   options = this.setOptions;
   parse = this.parseMarkdown(true);
   parseInline = this.parseMarkdown(false);
-  Parser = w;
-  Renderer = C;
-  TextRenderer = E;
-  Lexer = O;
+  Parser = P;
+  Renderer = I;
+  TextRenderer = z;
+  Lexer = w;
   Tokenizer = _;
-  Hooks = I;
+  Hooks = A;
   constructor(...e) {
     this.use(...e);
   }
   walkTokens(e, t) {
     let n = [];
-    for (let s of e) switch (z(n, t.call(this, s)), s.type) {
+    for (let r of e) switch (M(n, t.call(this, r)), r.type) {
       case "table": {
-        let i = s;
-        for (let r of i.header) z(n, this.walkTokens(r.tokens, t));
-        for (let r of i.rows) for (let o of r) z(n, this.walkTokens(o.tokens, t));
+        let s = r;
+        for (let o of s.header) M(n, this.walkTokens(o.tokens, t));
+        for (let o of s.rows) for (let i of o) M(n, this.walkTokens(i.tokens, t));
         break;
       }
       case "list": {
-        let i = s;
-        z(n, this.walkTokens(i.items, t));
+        let s = r;
+        M(n, this.walkTokens(s.items, t));
         break;
       }
       default: {
-        let i = s;
-        this.defaults.extensions?.childTokens?.[i.type] ? this.defaults.extensions.childTokens[i.type].forEach((r) => {
-          let o = i[r].flat(1 / 0);
-          z(n, this.walkTokens(o, t));
-        }) : i.tokens && z(n, this.walkTokens(i.tokens, t));
+        let s = r;
+        this.defaults.extensions?.childTokens?.[s.type] ? this.defaults.extensions.childTokens[s.type].forEach((o) => {
+          let i = s[o].flat(1 / 0);
+          M(n, this.walkTokens(i, t));
+        }) : s.tokens && M(n, this.walkTokens(s.tokens, t));
       }
     }
     return n;
@@ -4123,111 +4291,111 @@ var Y = class {
   use(...e) {
     let t = this.defaults.extensions || { renderers: /* @__PURE__ */ Object.create(null), childTokens: /* @__PURE__ */ Object.create(null) };
     return e.forEach((n) => {
-      let s = { ...n };
-      if (s.async = this.defaults.async || s.async || false, n.extensions && (n.extensions.forEach((i) => {
-        if (!i.name) throw new Error("extension name required");
-        if ("renderer" in i) {
-          let r = t.renderers[i.name];
-          r ? t.renderers[i.name] = function(...o) {
-            let a = i.renderer.apply(this, o);
-            return a === false && (a = r.apply(this, o)), a;
-          } : t.renderers[i.name] = i.renderer;
+      let r = { ...n };
+      if (r.async = this.defaults.async || r.async || false, n.extensions && (n.extensions.forEach((s) => {
+        if (!s.name) throw new Error("extension name required");
+        if ("renderer" in s) {
+          let o = t.renderers[s.name];
+          o ? t.renderers[s.name] = function(...i) {
+            let a = s.renderer.apply(this, i);
+            return a === false && (a = o.apply(this, i)), a;
+          } : t.renderers[s.name] = s.renderer;
         }
-        if ("tokenizer" in i) {
-          if (!i.level || i.level !== "block" && i.level !== "inline") throw new Error("extension level must be 'block' or 'inline'");
-          let r = t[i.level];
-          r ? r.unshift(i.tokenizer) : t[i.level] = [i.tokenizer], i.start && (i.level === "block" ? t.startBlock ? t.startBlock.push(i.start) : t.startBlock = [i.start] : i.level === "inline" && (t.startInline ? t.startInline.push(i.start) : t.startInline = [i.start]));
+        if ("tokenizer" in s) {
+          if (!s.level || s.level !== "block" && s.level !== "inline") throw new Error("extension level must be 'block' or 'inline'");
+          let o = t[s.level];
+          o ? o.unshift(s.tokenizer) : t[s.level] = [s.tokenizer], s.start && (s.level === "block" ? t.startBlock ? t.startBlock.push(s.start) : t.startBlock = [s.start] : s.level === "inline" && (t.startInline ? t.startInline.push(s.start) : t.startInline = [s.start]));
         }
-        "childTokens" in i && i.childTokens && (t.childTokens[i.name] = i.childTokens);
-      }), s.extensions = t), n.renderer) {
-        let i = this.defaults.renderer || new C(this.defaults);
-        for (let r in n.renderer) {
-          if (!(r in i)) throw new Error(`renderer '${r}' does not exist`);
-          if (["options", "parser"].includes(r)) continue;
-          let o = r, a = n.renderer[o], p = i[o];
-          i[o] = (...c) => {
-            let u = a.apply(i, c);
-            return u === false && (u = p.apply(i, c)), u === false ? "" : u ?? "";
+        "childTokens" in s && s.childTokens && (t.childTokens[s.name] = s.childTokens);
+      }), r.extensions = t), n.renderer) {
+        let s = this.defaults.renderer || new I(this.defaults);
+        for (let o in n.renderer) {
+          if (!(o in s)) throw new Error(`renderer '${o}' does not exist`);
+          if (["options", "parser"].includes(o)) continue;
+          let i = o, a = n.renderer[i], c = s[i];
+          s[i] = (...u) => {
+            let d = a.apply(s, u);
+            return d === false && (d = c.apply(s, u)), d === false ? "" : d ?? "";
           };
         }
-        s.renderer = i;
+        r.renderer = s;
       }
       if (n.tokenizer) {
-        let i = this.defaults.tokenizer || new _(this.defaults);
-        for (let r in n.tokenizer) {
-          if (!(r in i)) throw new Error(`tokenizer '${r}' does not exist`);
-          if (["options", "rules", "lexer"].includes(r)) continue;
-          let o = r, a = n.tokenizer[o], p = i[o];
-          i[o] = (...c) => {
-            let u = a.apply(i, c);
-            return u === false && (u = p.apply(i, c)), u;
+        let s = this.defaults.tokenizer || new _(this.defaults);
+        for (let o in n.tokenizer) {
+          if (!(o in s)) throw new Error(`tokenizer '${o}' does not exist`);
+          if (["options", "rules", "lexer"].includes(o)) continue;
+          let i = o, a = n.tokenizer[i], c = s[i];
+          s[i] = (...u) => {
+            let d = a.apply(s, u);
+            return d === false && (d = c.apply(s, u)), d;
           };
         }
-        s.tokenizer = i;
+        r.tokenizer = s;
       }
       if (n.hooks) {
-        let i = this.defaults.hooks || new I();
-        for (let r in n.hooks) {
-          if (!(r in i)) throw new Error(`hook '${r}' does not exist`);
-          if (["options", "block"].includes(r)) continue;
-          let o = r, a = n.hooks[o], p = i[o];
-          I.passThroughHooks.has(r) ? i[o] = (c) => {
-            if (i.options.async && I.passThroughHooksRespectAsync.has(r)) return (async () => {
-              let d = await a.call(i, c);
-              return p.call(i, d);
+        let s = this.defaults.hooks || new A();
+        for (let o in n.hooks) {
+          if (!(o in s)) throw new Error(`hook '${o}' does not exist`);
+          if (["options", "block"].includes(o)) continue;
+          let i = o, a = n.hooks[i], c = s[i];
+          A.passThroughHooks.has(o) ? s[i] = (u) => {
+            if (s.options.async && A.passThroughHooksRespectAsync.has(o)) return (async () => {
+              let h = await a.call(s, u);
+              return c.call(s, h);
             })();
-            let u = a.call(i, c);
-            return p.call(i, u);
-          } : i[o] = (...c) => {
-            if (i.options.async) return (async () => {
-              let d = await a.apply(i, c);
-              return d === false && (d = await p.apply(i, c)), d;
+            let d = a.call(s, u);
+            return c.call(s, d);
+          } : s[i] = (...u) => {
+            if (s.options.async) return (async () => {
+              let h = await a.apply(s, u);
+              return h === false && (h = await c.apply(s, u)), h;
             })();
-            let u = a.apply(i, c);
-            return u === false && (u = p.apply(i, c)), u;
+            let d = a.apply(s, u);
+            return d === false && (d = c.apply(s, u)), d;
           };
         }
-        s.hooks = i;
+        r.hooks = s;
       }
       if (n.walkTokens) {
-        let i = this.defaults.walkTokens, r = n.walkTokens;
-        s.walkTokens = function(o) {
+        let s = this.defaults.walkTokens, o = n.walkTokens;
+        r.walkTokens = function(i) {
           let a = [];
-          return z(a, r.call(this, o)), i && z(a, i.call(this, o)), a;
+          return M(a, o.call(this, i)), s && M(a, s.call(this, i)), a;
         };
       }
-      this.defaults = { ...this.defaults, ...s };
+      this.defaults = { ...this.defaults, ...r };
     }), this;
   }
   setOptions(e) {
     return this.defaults = { ...this.defaults, ...e }, this;
   }
   lexer(e, t) {
-    return O.lex(e, t ?? this.defaults);
+    return w.lex(e, t ?? this.defaults);
   }
   parser(e, t) {
-    return w.parse(e, t ?? this.defaults);
+    return P.parse(e, t ?? this.defaults);
   }
   parseMarkdown(e) {
-    return (n, s) => {
-      let i = { ...s }, r = { ...this.defaults, ...i }, o = this.onError(!!r.silent, !!r.async);
-      if (this.defaults.async === true && i.async === false) return o(new Error("marked(): The async option was set to true by an extension. Remove async: false from the parse options object to return a Promise."));
-      if (typeof n > "u" || n === null) return o(new Error("marked(): input parameter is undefined or null"));
-      if (typeof n != "string") return o(new Error("marked(): input parameter is of type " + Object.prototype.toString.call(n) + ", string expected"));
-      if (r.hooks && (r.hooks.options = r, r.hooks.block = e), r.async) return (async () => {
-        let a = r.hooks ? await r.hooks.preprocess(n) : n, c = await (r.hooks ? await r.hooks.provideLexer(e) : e ? O.lex : O.lexInline)(a, r), u = r.hooks ? await r.hooks.processAllTokens(c) : c;
-        r.walkTokens && await Promise.all(this.walkTokens(u, r.walkTokens));
-        let k = await (r.hooks ? await r.hooks.provideParser(e) : e ? w.parse : w.parseInline)(u, r);
-        return r.hooks ? await r.hooks.postprocess(k) : k;
-      })().catch(o);
+    return (n, r) => {
+      let s = { ...r }, o = { ...this.defaults, ...s }, i = this.onError(!!o.silent, !!o.async);
+      if (this.defaults.async === true && s.async === false) return i(new Error("marked(): The async option was set to true by an extension. Remove async: false from the parse options object to return a Promise."));
+      if (typeof n > "u" || n === null) return i(new Error("marked(): input parameter is undefined or null"));
+      if (typeof n != "string") return i(new Error("marked(): input parameter is of type " + Object.prototype.toString.call(n) + ", string expected"));
+      if (o.hooks && (o.hooks.options = o, o.hooks.block = e), o.async) return (async () => {
+        let a = o.hooks ? await o.hooks.preprocess(n) : n, u = await (o.hooks ? await o.hooks.provideLexer(e) : e ? w.lex : w.lexInline)(a, o), d = o.hooks ? await o.hooks.processAllTokens(u) : u;
+        o.walkTokens && await Promise.all(this.walkTokens(d, o.walkTokens));
+        let p = await (o.hooks ? await o.hooks.provideParser(e) : e ? P.parse : P.parseInline)(d, o);
+        return o.hooks ? await o.hooks.postprocess(p) : p;
+      })().catch(i);
       try {
-        r.hooks && (n = r.hooks.preprocess(n));
-        let p = (r.hooks ? r.hooks.provideLexer(e) : e ? O.lex : O.lexInline)(n, r);
-        r.hooks && (p = r.hooks.processAllTokens(p)), r.walkTokens && this.walkTokens(p, r.walkTokens);
-        let u = (r.hooks ? r.hooks.provideParser(e) : e ? w.parse : w.parseInline)(p, r);
-        return r.hooks && (u = r.hooks.postprocess(u)), u;
+        o.hooks && (n = o.hooks.preprocess(n));
+        let c = (o.hooks ? o.hooks.provideLexer(e) : e ? w.lex : w.lexInline)(n, o);
+        o.hooks && (c = o.hooks.processAllTokens(c)), o.walkTokens && this.walkTokens(c, o.walkTokens);
+        let d = (o.hooks ? o.hooks.provideParser(e) : e ? P.parse : P.parseInline)(c, o);
+        return o.hooks && (d = o.hooks.postprocess(d)), d;
       } catch (a) {
-        return o(a);
+        return i(a);
       }
     };
   }
@@ -4235,46 +4403,46 @@ var Y = class {
     return (n) => {
       if (n.message += `
 Please report this to https://github.com/markedjs/marked.`, e) {
-        let s = "<p>An error occurred:</p><pre>" + P(n.message + "", true) + "</pre>";
-        return t ? Promise.resolve(s) : s;
+        let r = "<p>An error occurred:</p><pre>" + y(n.message + "", true) + "</pre>";
+        return t ? Promise.resolve(r) : r;
       }
       if (t) return Promise.reject(n);
       throw n;
     };
   }
 };
-var q = new Y();
+var v = new ne();
 function x(l3, e) {
-  return q.parse(l3, e);
+  return v.parse(l3, e);
 }
 x.options = x.setOptions = function(l3) {
-  return q.setOptions(l3), x.defaults = q.defaults, ie(x.defaults), x;
+  return v.setOptions(l3), x.defaults = v.defaults, ue(x.defaults), x;
 };
-x.getDefaults = j;
-x.defaults = y;
-function vt(...l3) {
-  return q.use(...l3), x.defaults = q.defaults, ie(x.defaults), x;
+x.getDefaults = G;
+x.defaults = S;
+function jt(...l3) {
+  return v.use(...l3), x.defaults = v.defaults, ue(x.defaults), x;
 }
-x.use = vt;
+x.use = jt;
 x.walkTokens = function(l3, e) {
-  return q.walkTokens(l3, e);
+  return v.walkTokens(l3, e);
 };
-x.parseInline = q.parseInline;
-x.Parser = w;
-x.parser = w.parse;
-x.Renderer = C;
-x.TextRenderer = E;
-x.Lexer = O;
-x.lexer = O.lex;
+x.parseInline = v.parseInline;
+x.Parser = P;
+x.parser = P.parse;
+x.Renderer = I;
+x.TextRenderer = z;
+x.Lexer = w;
+x.lexer = w.lex;
 x.Tokenizer = _;
-x.Hooks = I;
+x.Hooks = A;
 x.parse = x;
-var Ln = x.options;
-var Cn = x.setOptions;
-var In = x.walkTokens;
-var An = x.parseInline;
-var zn = w.parse;
-var Mn = O.lex;
+var En = x.options;
+var zn = x.setOptions;
+var Mn = x.walkTokens;
+var Bn = x.parseInline;
+var qn = P.parse;
+var vn = w.lex;
 
 // src/themes/type-scale.js
 var SCALE = Object.freeze({ min: 0.8, max: 1.5, step: 0.05 });
@@ -4379,9 +4547,9 @@ function segmenter(locale, granularity) {
   if (!SEGMENTERS.has(key)) SEGMENTERS.set(key, new Intl.Segmenter(locale, { granularity }));
   return SEGMENTERS.get(key);
 }
-var graphemes = (text2, locale) => [...segmenter(locale, "grapheme").segment(text2)].map((g) => g.segment);
+var graphemes = (text2, locale) => [...segmenter(locale, "grapheme").segment(text2)].map((g2) => g2.segment);
 function countWords(text2) {
-  const unspaced = UNSPACED.find(([, re3]) => re3.test(text2));
+  const unspaced = UNSPACED.find(([, re2]) => re2.test(text2));
   return unspaced ? [...segmenter(unspaced[0], "word").segment(text2)].filter((s) => s.isWordLike).length : text2.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu)?.length ?? 0;
 }
 function words(text2, locale) {
@@ -4393,7 +4561,7 @@ function words(text2, locale) {
   return out;
 }
 function runUnits(run2, maxWidth, size, opts) {
-  const unspaced = UNSPACED.find(([, re3]) => re3.test(run2));
+  const unspaced = UNSPACED.find(([, re2]) => re2.test(run2));
   if (unspaced) {
     const [locale] = unspaced;
     return words(run2, locale).flatMap((w2) => measure(w2, size, opts) > maxWidth ? graphemes(w2, locale) : [w2]);
@@ -4410,15 +4578,15 @@ function tokenize(str, maxWidth, size, opts) {
       out.push(ch);
       i++;
     } else if (/\s/u.test(ch)) {
-      let j2 = i;
-      while (j2 < chars.length && /\s/u.test(chars[j2])) j2++;
-      out.push(chars.slice(i, j2).join(""));
-      i = j2;
+      let j = i;
+      while (j < chars.length && /\s/u.test(chars[j])) j++;
+      out.push(chars.slice(i, j).join(""));
+      i = j;
     } else {
-      let j2 = i;
-      while (j2 < chars.length && !/\s/u.test(chars[j2]) && !HAN_KANA.test(chars[j2])) j2++;
-      out.push(...runUnits(chars.slice(i, j2).join(""), maxWidth, size, opts));
-      i = j2;
+      let j = i;
+      while (j < chars.length && !/\s/u.test(chars[j]) && !HAN_KANA.test(chars[j])) j++;
+      out.push(...runUnits(chars.slice(i, j).join(""), maxWidth, size, opts));
+      i = j;
     }
   }
   return out;
@@ -4770,8 +4938,8 @@ function parseAttrs(text2) {
   }
   return attrs;
 }
-function unquote(v) {
-  const s = v.trim();
+function unquote(v2) {
+  const s = v2.trim();
   return /^(["']).*\1$/.test(s) ? s.slice(1, -1) : s;
 }
 function coerce(key, value) {
@@ -4796,8 +4964,8 @@ function collectHtmlNotes(render, { math: math2 = true } = {}) {
     mathOn = outerMath;
   }
 }
-var marked = new Y({ gfm: true });
-var inline = new Y({ gfm: true });
+var marked = new ne({ gfm: true });
+var inline = new ne({ gfm: true });
 var TABLE_ATTR = /^\{table\s+([^{}]*)\}$/;
 var tableUi;
 var tableInteractive = true;
@@ -4918,7 +5086,7 @@ function codeSpans(text2, { inline: inlineField = false } = {}) {
   const outer = sink;
   sink = null;
   try {
-    walk2(inlineField ? inlinePass(O.lexInline(source, inline.defaults)) : blockPass(marked.lexer(source)), 0, source.length);
+    walk2(inlineField ? inlinePass(w.lexInline(source, inline.defaults)) : blockPass(marked.lexer(source)), 0, source.length);
   } finally {
     sink = outer;
   }
@@ -5069,14 +5237,14 @@ Sentence text, [annotated span]{note}, [wrong span]{!red note}.
   }
 };
 function pushGroup(groups, { title = "", meta = "" }) {
-  const g = { title, meta, lines: [], captions: [] };
-  groups.push(g);
-  return g;
+  const g2 = { title, meta, lines: [], captions: [] };
+  groups.push(g2);
+  return g2;
 }
-function groupHtml(g) {
-  const head = g.title || g.meta ? `<div class="am-annot-head"><span>${esc(g.title)}</span>${g.meta ? `<span class="am-annot-meta">${esc(g.meta)}</span>` : ""}</div>` : "";
-  const lines = g.lines.map((l3) => `<div class="am-annot-scroll">${l3}</div>`).join("");
-  const caps = g.captions.map((c) => `<div class="am-annot-caption">${esc(c)}</div>`).join("");
+function groupHtml(g2) {
+  const head = g2.title || g2.meta ? `<div class="am-annot-head"><span>${esc(g2.title)}</span>${g2.meta ? `<span class="am-annot-meta">${esc(g2.meta)}</span>` : ""}</div>` : "";
+  const lines = g2.lines.map((l3) => `<div class="am-annot-scroll">${l3}</div>`).join("");
+  const caps = g2.captions.map((c) => `<div class="am-annot-caption">${esc(c)}</div>`).join("");
   return `<div class="am-annot">${head}${lines}${caps}</div>`;
 }
 function sentenceHtml(sentence, line, rtl) {
@@ -5149,7 +5317,7 @@ function withDelta(html, states, { ui, video = false } = {}) {
   const t = labelsOf(ui);
   const word = (s, n) => n === 1 ? t[s] : t.counts?.[s] ?? t[s];
   const counts = used.map(([s, n]) => `<span class="am-delta-count am-delta-count--${s}">${SIGN[s]}${n} ${esc(word(s, n))}</span>`).join(" ");
-  const views = ["before", "changes", "after"].map((v) => `<button type="button" data-view="${v}" aria-pressed="${v === "changes"}">${esc(t[v])}</button>`).join("");
+  const views = ["before", "changes", "after"].map((v2) => `<button type="button" data-view="${v2}" aria-pressed="${v2 === "changes"}">${esc(t[v2])}</button>`).join("");
   const switcher = video ? "" : `<span class="am-delta-switch" role="group" aria-label="${esc(t.view)}" hidden>${views}</span>`;
   const open = html.indexOf(">");
   const close = html.lastIndexOf("</");
@@ -5267,7 +5435,7 @@ function smoothPath(points) {
 }
 function arrowDefs(uid, variants = []) {
   const marker = (name2, cls) => `<marker id="${uid}-arrow${name2}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow${cls}" d="M0,0 L10,5 L0,10 z"/></marker>`;
-  return `<defs>${[marker("", ""), ...variants.map((v) => marker(`-${v}`, ` am-arrow--${v}`))].join("")}</defs>`;
+  return `<defs>${[marker("", ""), ...variants.map((v2) => marker(`-${v2}`, ` am-arrow--${v2}`))].join("")}</defs>`;
 }
 function textLines(lines, cx, cy, lineHeight, attrs = "", dir = "ltr") {
   const top2 = cy - (lines.length - 1) * lineHeight / 2;
@@ -5280,29 +5448,29 @@ function diagramLabel(ui, kind2, names2) {
 }
 function svgOpen(width, height, label, dir = "ltr") {
   const w2 = Math.ceil(width);
-  const h2 = Math.ceil(height);
+  const h = Math.ceil(height);
   const direction = dir === "rtl" ? ' direction="rtl"' : "";
-  return `<svg viewBox="0 0 ${w2} ${h2}" width="${w2}" height="${h2}" role="img" aria-label="${esc(label)}"${direction} xmlns="http://www.w3.org/2000/svg">`;
+  return `<svg viewBox="0 0 ${w2} ${h}" width="${w2}" height="${h}" role="img" aria-label="${esc(label)}"${direction} xmlns="http://www.w3.org/2000/svg">`;
 }
 var SVG_OPEN_BOX = /<svg viewBox="0 0 (\d+) (\d+)" width="\1" height="\2"/g;
 function scaleSvgBoxes(html, scale = 1) {
   if (scale === 1) return html;
-  return String(html).replace(SVG_OPEN_BOX, (tag, w2, h2) => `<svg viewBox="0 0 ${w2} ${h2}" width="${Math.ceil(w2 * scale)}" height="${Math.ceil(h2 * scale)}"`);
+  return String(html).replace(SVG_OPEN_BOX, (tag, w2, h) => `<svg viewBox="0 0 ${w2} ${h}" width="${Math.ceil(w2 * scale)}" height="${Math.ceil(h * scale)}"`);
 }
 var mirror = (width, rtl) => rtl ? (x2) => width - x2 : (x2) => x2;
 var SEARCH_LIMIT = 4e4;
-function orderRanks(g, order) {
-  order(g);
+function orderRanks(g2, order) {
+  order(g2);
   const ranks = {};
-  for (const v of g.nodes()) {
-    const { rank, order: at3 } = g.node(v);
-    if (rank !== void 0) (ranks[rank] ??= [])[at3] = v;
+  for (const v2 of g2.nodes()) {
+    const { rank, order: at3 } = g2.node(v2);
+    if (rank !== void 0) (ranks[rank] ??= [])[at3] = v2;
   }
   const rows = Object.values(ranks);
-  const pairs = (as, bs) => as.reduce((n, a) => n + bs.filter((b) => g.node(b).order < g.node(a).order).length, 0);
-  const crossings2 = (left, right) => pairs(g.predecessors(left), g.predecessors(right)) + pairs(g.successors(left), g.successors(right));
-  const border = (v) => g.node(v).dummy === "border";
-  const fixed2 = (a, b) => g.parent(a) !== g.parent(b) || border(a) || border(b);
+  const pairs = (as, bs) => as.reduce((n, a) => n + bs.filter((b) => g2.node(b).order < g2.node(a).order).length, 0);
+  const crossings2 = (left, right) => pairs(g2.predecessors(left), g2.predecessors(right)) + pairs(g2.successors(left), g2.successors(right));
+  const border = (v2) => g2.node(v2).dummy === "border";
+  const fixed2 = (a, b) => g2.parent(a) !== g2.parent(b) || border(a) || border(b);
   let compared = 0;
   const gain = (a, b) => {
     compared++;
@@ -5310,8 +5478,8 @@ function orderRanks(g, order) {
   };
   const swap = (row, i) => {
     [row[i - 1], row[i]] = [row[i], row[i - 1]];
-    g.node(row[i - 1]).order = i - 1;
-    g.node(row[i]).order = i;
+    g2.node(row[i - 1]).order = i - 1;
+    g2.node(row[i]).order = i;
   };
   const settle3 = () => {
     let removed = 0;
@@ -5343,22 +5511,22 @@ function orderRanks(g, order) {
           better = true;
           continue;
         }
-        rows.forEach((r, k) => before[k].forEach((v, at3) => {
-          r[at3] = v;
-          g.node(v).order = at3;
+        rows.forEach((r, k) => before[k].forEach((v2, at3) => {
+          r[at3] = v2;
+          g2.node(v2).order = at3;
         }));
       }
     }
   }
 }
-function mirrorLayout(g) {
-  const flip = mirror(g.graph().width, true);
-  for (const v of g.nodes()) {
-    const node = g.node(v);
+function mirrorLayout(g2) {
+  const flip = mirror(g2.graph().width, true);
+  for (const v2 of g2.nodes()) {
+    const node = g2.node(v2);
     node.x = flip(node.x);
   }
-  for (const e of g.edges()) {
-    const edge = g.edge(e);
+  for (const e of g2.edges()) {
+    const edge = g2.edge(e);
     edge.points = edge.points.map((p) => ({ ...p, x: flip(p.x) }));
     if (edge.x !== void 0) edge.x = flip(edge.x);
   }
@@ -5366,9 +5534,13 @@ function mirrorLayout(g) {
 
 // src/steps.js
 var FORM = "<item> <line or range>: <note>";
+var EXPLAIN_FORM = "<item>: <explanation>";
 var IMAGE = /!\[[^\]]*\]\(|<img\b/i;
-function parseStep(text2, line) {
+var noImage = (text2, line) => {
   if (IMAGE.test(text2.replace(/`[^`]*`/g, ""))) throw new ComponentError("steps: a step holds text, not an image; show the picture in its own block", line);
+};
+function parseStep(text2, line) {
+  noImage(text2, line);
   const colon = text2.indexOf(":");
   if (colon < 0) throw new ComponentError(`steps: write each step as ${FORM}, for example "Start 10-12: Begin here."`, line);
   const head = text2.slice(0, colon).trim();
@@ -5383,9 +5555,18 @@ function parseStep(text2, line) {
   if (to < from) throw new ComponentError(`steps: the range ${from}-${to} ends before it starts; the first line must not be after the last`, line);
   return { item, head, from, to, note: text2.slice(colon + 1).trim(), line };
 }
-function parseSteps(text2) {
-  const steps2 = contentLines(text2).map((l3) => parseStep(l3.text, l3.line));
-  if (!steps2.length) throw new ComponentError(`steps: write at least one step, as ${FORM}`, 1);
+function parseExplained(text2, line) {
+  noImage(text2, line);
+  const colon = text2.indexOf(":");
+  if (colon < 0) throw new ComponentError(`steps: write each step as ${EXPLAIN_FORM}, for example "Start: Begin here."`, line);
+  const item = text2.slice(0, colon).trim();
+  if (!item) throw new ComponentError(`steps: write the item before its explanation; ${EXPLAIN_FORM}`, line);
+  return { item, head: item, note: text2.slice(colon + 1).trim(), line };
+}
+function parseSteps(text2, mode = "code") {
+  const parse = mode === "explain" ? parseExplained : parseStep;
+  const steps2 = contentLines(text2).map((l3) => parse(l3.text, l3.line));
+  if (!steps2.length) throw new ComponentError(`steps: write at least one step, as ${mode === "explain" ? EXPLAIN_FORM : FORM}`, 1);
   return steps2;
 }
 var normalize = (text2) => String(text2).replace(/`/g, "").replace(/\s+/g, " ").trim();
@@ -5430,10 +5611,18 @@ function stepsList(steps2, ui) {
   const items = steps2.map((s, i) => `<li data-link="${i}"><span class="am-steps-item">${mdInline(s.item)}</span> <span class="am-steps-lines">${esc(linesText(s, t))}</span>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ""}</li>`);
   return `<ol class="am-steps-list" aria-label="${esc(t.list)}">${items.join("")}</ol>`;
 }
-function stepsBlock(pair, steps2, ui) {
+function explainList(steps2, ui) {
+  const t = labels(ui);
+  const items = steps2.map((s, i) => `<li><div class="am-steps-entry" data-link="${i}"><strong class="am-steps-lead">${i + 1}. <span class="am-steps-item">${mdInline(s.item)}</span></strong>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ""}</div></li>`);
+  return `<ol class="am-steps-list am-steps-list--explain" aria-label="${esc(t.list)}">${items.join("")}</ol>`;
+}
+function stepsBlock(pair, steps2, ui, mode = "code") {
   const t = labels(ui);
   const m = steps2.length;
-  return `<div class="am-steps" data-steps="${m}" data-count="${esc(t.count)}" data-idle="${esc(fill(t.idle, { m }))}" data-prev="${esc(t.prev)}" data-next="${esc(t.next)}" data-hint="${esc(t.hint)}" data-bar="${esc(t.bar)}"><div class="am-steps-pair">${pair}</div>${stepsList(steps2, ui)}</div>`;
+  const explain = mode === "explain";
+  const hint = explain ? t.hintExplain ?? en_default.ui.steps.hintExplain : t.hint;
+  const after = explain ? "" : stepsList(steps2, ui);
+  return `<div class="am-steps"${explain ? ' data-mode="explain"' : ""} data-steps="${m}" data-count="${esc(t.count)}" data-idle="${esc(fill(t.idle, { m }))}" data-prev="${esc(t.prev)}" data-next="${esc(t.next)}" data-hint="${esc(hint)}" data-bar="${esc(t.bar)}"><div class="am-steps-pair">${pair}</div>${after}</div>`;
 }
 var linesName = (s) => s.from === s.to ? `line ${s.from}` : `lines ${s.from}-${s.to}`;
 
@@ -5561,19 +5750,19 @@ function liHtml(n, ui, link, siblings, i) {
 // src/components/limits.js
 var NICE_MAX = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 var NICE_STEP = [1, 2, 2.5, 5, 10];
-function niceScale(peak) {
+function niceScale(peak, headroom = 1.4) {
   if (!Number.isFinite(peak) || peak <= 0) return { max: 1, step: 1 };
-  const target = peak * 1.4;
+  const target = peak * headroom;
   const pow = 10 ** Math.floor(Math.log10(target));
   const integral = Number.isInteger(peak);
-  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target - 1e-9) ?? 10 * pow;
+  const nice = NICE_MAX.map((m) => m * pow).find((m) => m >= target * (1 - 1e-9) && round(m) >= peak) ?? 10 * pow;
   const max = integral ? Math.ceil(nice) : nice;
   const stepPow = 10 ** Math.floor(Math.log10(max));
   const step = [...NICE_STEP.map((s) => s * stepPow / 10), ...NICE_STEP.map((s) => s * stepPow)].find((s) => max / s <= 7 && Number.isInteger(round(max / s)) && (integral ? s >= 1 : true)) ?? max;
   return { max: round(max), step: round(step) };
 }
-var round = (n) => Math.round(n * 1e3) / 1e3;
-var pct = (v, max) => `${Math.round(v / max * 1e4) / 100}%`;
+var round = (n) => Number(n.toPrecision(12));
+var pct = (v2, max) => `${Math.round(v2 / max * 1e4) / 100}%`;
 var NUM = /^(?:max\s+)?(-?\d+(?:\.\d+)?)$/i;
 var limits_default = {
   name: "limits",
@@ -5588,7 +5777,8 @@ label | limit | unit         \u2190 limit only: the bar fills to the limit
     const rows = contentLines(text2).map(({ text: t, line }) => parseRow(t, line));
     if (!rows.length) throw new ComponentError("limits needs at least one line", 1);
     const words3 = { ...EN_WORDS, ...ui?.limits };
-    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3)).join("")}</div>`;
+    const headroom = rows.some(isOver) ? 1.4 : 1;
+    return `<div class="am-limits">${rows.map((row) => rowHtml(row, dir === "rtl" ? "right" : "left", words3, headroom)).join("")}</div>`;
   }
 };
 function parseRow(t, line) {
@@ -5603,14 +5793,19 @@ function parseRow(t, line) {
 }
 var EN_WORDS = { value: "{value} / max {limit}", limit: "max {limit}" };
 var fill2 = (template, value, limit) => template.replace("{value}", value).replace("{limit}", limit);
-function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS) {
-  const { max, step } = niceScale(Math.max(limit, value ?? 0));
+var isOver = ({ value, limit }) => value !== null && value > limit;
+function rowHtml({ label, value, limit, unit, note: note2 }, side = "left", words3 = EN_WORDS, headroom = 1.4) {
+  const { max, step } = niceScale(Math.max(limit, value ?? 0), headroom);
   const shown2 = value ?? limit;
-  const over2 = value !== null && value > limit;
+  const over2 = isOver({ value, limit });
   const valText = `${value !== null ? fill2(words3.value, value, limit) : fill2(words3.limit, value, limit)}${unit ? ` ${unit}` : ""}`;
   const ticks = [];
   if (step > 0 && max > 0) {
-    for (let v = 0; v <= max + 1e-9; v += step) ticks.push(`<span style="${side}: ${pct(round(v), max)}">${round(v)}</span>`);
+    const count2 = Math.min(Math.round(max / step), 10);
+    for (let i = 0; i <= count2; i++) {
+      const v2 = round(i * step);
+      ticks.push(`<span style="${side}: ${pct(v2, max)}">${v2}</span>`);
+    }
   }
   return `<div class="am-lim${over2 ? " is-over" : ""}">
 <div class="am-lim-head"><span>${esc(label)}${note2 ? `<span class="am-lim-note">${esc(note2)}</span>` : ""}</span><span class="am-lim-val">${esc(valText)}</span></div>
@@ -5713,10 +5908,10 @@ function layout({ participants: ps, steps: steps2 }, { num, id, ui, dir = "ltr" 
     return { ...s, lines, w: w2 };
   });
   const xs = [MARGIN + extraLeft + actorW[0] / 2];
-  gaps.forEach((g) => xs.push(xs.at(-1) + g));
+  gaps.forEach((g2) => xs.push(xs.at(-1) + g2));
   const width = xs.at(-1) + actorW.at(-1) / 2 + MARGIN + extraRight;
   const rtl = dir === "rtl";
-  const X3 = mirror(width, rtl);
+  const X2 = mirror(width, rtl);
   const dx = rtl ? -1 : 1;
   const body = [];
   let y2 = TOP + ACTOR_H + 22;
@@ -5727,31 +5922,31 @@ function layout({ participants: ps, steps: steps2 }, { num, id, ui, dir = "ltr" 
       n++;
       const cls = `am-edge${s.dashed ? " am-edge--dashed" : ""}`;
       const marker = ` marker-end="url(#${id}-arrow)"`;
-      const step = num ? `<text class="am-step" x="${f(X3(xs[s.a]) + dx * (s.b >= s.a ? 6 : -6))}" y="${f(y2 + s.lines.length * LH - 6)}" text-anchor="${s.b >= s.a ? "start" : "end"}">${n}</text>` : "";
+      const step = num ? `<text class="am-step" x="${f(X2(xs[s.a]) + dx * (s.b >= s.a ? 6 : -6))}" y="${f(y2 + s.lines.length * LH - 6)}" text-anchor="${s.b >= s.a ? "start" : "end"}">${n}</text>` : "";
       if (s.a === s.b) {
-        const x2 = X3(xs[s.a]);
+        const x2 = X2(xs[s.a]);
         const labelX = x2 + dx * 40;
         body.push(s.lines.map((l3, k2) => `<text x="${f(labelX)}" y="${f(y2 + k2 * LH + 4)}" dominant-baseline="central">${esc(svgLine(l3, dir))}</text>`).join(""));
         body.push(`<path class="${cls}" d="M${f(x2)},${f(y2)} H${f(x2 + dx * 30)} V${f(y2 + 20)} H${f(x2 + dx * 2)}"${marker}/>`, step);
         y2 += Math.max(s.lines.length * LH, 20) + 28;
       } else {
         y2 += s.lines.length * LH;
-        const [x1, x2] = [X3(xs[s.a]), X3(xs[s.b])];
+        const [x1, x2] = [X2(xs[s.a]), X2(xs[s.b])];
         const mx = (x1 + x2) / 2;
         body.push(s.lines.map((l3, k2) => `<text x="${f(mx)}" y="${f(y2 - 10 - (s.lines.length - 1 - k2) * LH)}" text-anchor="middle">${esc(svgLine(l3, dir))}</text>`).join(""));
         body.push(`<path class="${cls}" d="M${f(x1)},${f(y2)} L${f(x2 + (x2 > x1 ? -2 : 2))},${f(y2)}"${marker}/>`, step);
         y2 += 24;
       }
     } else if (s.kind === "note") {
-      const xsOver = s.over.map((p) => X3(xs[idx.get(p)]));
+      const xsOver = s.over.map((p) => X2(xs[idx.get(p)]));
       const lo = Math.min(...xsOver);
       const hi = Math.max(...xsOver);
       const w2 = Math.max(s.w, hi - lo + 40);
-      const h2 = s.lines.length * LH + 12;
+      const h = s.lines.length * LH + 12;
       const cx = (lo + hi) / 2;
-      body.push(`<rect class="am-note" x="${f(cx - w2 / 2)}" y="${f(y2)}" width="${f(w2)}" height="${f(h2)}" rx="2"/>`);
-      body.push(textLines(s.lines, cx, y2 + h2 / 2, LH, ` style="font-size:${NOTE_FS}px"`, dir));
-      y2 += h2 + 16;
+      body.push(`<rect class="am-note" x="${f(cx - w2 / 2)}" y="${f(y2)}" width="${f(w2)}" height="${f(h)}" rx="2"/>`);
+      body.push(textLines(s.lines, cx, y2 + h / 2, LH, ` style="font-size:${NOTE_FS}px"`, dir));
+      y2 += h + 16;
     } else {
       const w2 = Math.max(...s.lines.map((l3) => measure(l3, NOTE_FS))) + 20;
       body.push(`<line class="am-lifeline" x1="${MARGIN}" y1="${f(y2 + 10)}" x2="${f(width - MARGIN)}" y2="${f(y2 + 10)}"/>`);
@@ -5763,7 +5958,7 @@ function layout({ participants: ps, steps: steps2 }, { num, id, ui, dir = "ltr" 
   }
   const height = y2 + 6;
   const actors = ps.map((p, i) => {
-    const x2 = X3(xs[i]);
+    const x2 = X2(xs[i]);
     return `<line class="am-lifeline" x1="${f(x2)}" y1="${TOP + ACTOR_H}" x2="${f(x2)}" y2="${f(height - 4)}"/><g data-key="${esc(p)}"><rect class="am-actor" x="${f(x2 - actorW[i] / 2)}" y="${TOP}" width="${f(actorW[i])}" height="${ACTOR_H}" rx="2"/>${textLines([p], x2, TOP + ACTOR_H / 2, LH, ' class="am-actor-text" font-weight="600"', dir)}</g>`;
   });
   return `${svgOpen(width, height, diagramLabel(ui, "sequence", ps), dir)}${arrowDefs(id)}${actors.join("")}${body.join("")}</svg>`;
@@ -5775,9 +5970,9 @@ var Sn = (e, n, t) => n in e ? Te2(e, n, { enumerable: true, configurable: true,
 var Mn2 = (e, n) => {
   for (var t in n) Te2(e, t, { get: n[t], enumerable: true });
 };
-var je2 = (e, n, t) => Sn(e, typeof n != "symbol" ? n + "" : n, t);
+var je = (e, n, t) => Sn(e, typeof n != "symbol" ? n + "" : n, t);
 var ie2 = {};
-Mn2(ie2, { Graph: () => T2, alg: () => H });
+Mn2(ie2, { Graph: () => T, alg: () => H });
 var Pn = Object.defineProperty;
 var Se2 = (e, n) => {
   for (var t in n) Pn(e, t, { get: n[t], enumerable: true });
@@ -5987,8 +6182,8 @@ function oe2(e, n) {
   return z2(e, n.v, n.w, n.name);
 }
 var Dn = {};
-Se2(Dn, { read: () => Bn, write: () => An2 });
-function An2(e) {
+Se2(Dn, { read: () => Bn2, write: () => An });
+function An(e) {
   let n = { options: { directed: e.isDirected(), multigraph: e.isMultigraph(), compound: e.isCompound() }, nodes: Vn(e), edges: Yn(e) }, t = e.graph();
   return t !== void 0 && (n.value = structuredClone(t)), n;
 }
@@ -6004,7 +6199,7 @@ function Yn(e) {
     return n.name !== void 0 && (r.name = n.name), t !== void 0 && (r.value = t), r;
   });
 }
-function Bn(e) {
+function Bn2(e) {
   let n = new Q2(e.options);
   return e.value !== void 0 && n.setGraph(e.value), e.nodes.forEach((t) => {
     n.setNode(t.v, t.value), t.parent && n.setParent(t.v, t.parent);
@@ -6013,7 +6208,7 @@ function Bn(e) {
   }), n;
 }
 var H = {};
-Se2(H, { CycleException: () => K2, bellmanFord: () => Me2, components: () => zn2, dijkstra: () => J2, dijkstraAll: () => $n, findCycles: () => Un, floydWarshall: () => Kn, isAcyclic: () => Zn, postorder: () => nt2, preorder: () => tt2, prim: () => rt2, shortestPaths: () => ot2, tarjan: () => Fe2, topsort: () => De2 });
+Se2(H, { CycleException: () => K, bellmanFord: () => Me2, components: () => zn2, dijkstra: () => J2, dijkstraAll: () => $n, findCycles: () => Un, floydWarshall: () => Kn, isAcyclic: () => Zn, postorder: () => nt2, preorder: () => tt2, prim: () => rt2, shortestPaths: () => ot2, tarjan: () => Fe2, topsort: () => De2 });
 var Wn = () => 1;
 function Me2(e, n, t, r) {
   return Xn(e, String(n), t || Wn, r || function(o) {
@@ -6023,15 +6218,15 @@ function Me2(e, n, t, r) {
 }
 function Xn(e, n, t, r) {
   let o = {}, i, s = 0, a = e.nodes(), l3 = function(c) {
-    let f2 = o[c.v], h2 = o[c.w];
-    if (!f2 || !h2) return;
-    let g = t(c);
-    f2.distance + g < h2.distance && (o[c.w] = { distance: f2.distance + g, predecessor: c.v }, i = true);
+    let f2 = o[c.v], h = o[c.w];
+    if (!f2 || !h) return;
+    let g2 = t(c);
+    f2.distance + g2 < h.distance && (o[c.w] = { distance: f2.distance + g2, predecessor: c.v }, i = true);
   }, u = function() {
     a.forEach(function(c) {
       r(c).forEach(function(f2) {
-        let h2 = f2.v === c ? f2.v : f2.w, g = h2 === f2.v ? f2.w : f2.v;
-        l3({ v: h2, w: g });
+        let h = f2.v === c ? f2.v : f2.w, g2 = h === f2.v ? f2.w : f2.v;
+        l3({ v: h, w: g2 });
       });
     });
   };
@@ -6115,15 +6310,15 @@ function J2(e, n, t, r) {
     var s;
     return (s = e.outEdges(i)) != null ? s : [];
   };
-  return qn(e, String(n), t || Hn, r || o);
+  return qn2(e, String(n), t || Hn, r || o);
 }
-function qn(e, n, t, r) {
+function qn2(e, n, t, r) {
   let o = {}, i = new Pe2(), s, a, l3 = function(u) {
     let d = u.v !== s ? u.v : u.w, c = o[d];
     if (!c) return;
-    let f2 = t(u), h2 = a.distance + f2;
+    let f2 = t(u), h = a.distance + f2;
     if (f2 < 0) throw new Error("dijkstra does not allow negative edge weights. Bad edge: " + u + " Weight: " + f2);
-    h2 < c.distance && (c.distance = h2, c.predecessor = s, i.decrease(d, h2));
+    h < c.distance && (c.distance = h, c.predecessor = s, i.decrease(d, h));
   };
   for (e.nodes().forEach(function(u) {
     let d = u === n ? 0 : Number.POSITIVE_INFINITY;
@@ -6200,14 +6395,14 @@ function Qn(e, n, t) {
       l3 && o.forEach(function(u) {
         let d = l3[i], c = s[u], f2 = l3[u];
         if (d && c && f2) {
-          let h2 = d.distance + c.distance;
-          h2 < f2.distance && (f2.distance = h2, f2.predecessor = c.predecessor);
+          let h = d.distance + c.distance;
+          h < f2.distance && (f2.distance = h, f2.predecessor = c.predecessor);
         }
       });
     });
   }), r;
 }
-var K2 = class extends Error {
+var K = class extends Error {
   constructor(e) {
     super(e), this.name = "CycleException";
   }
@@ -6216,17 +6411,17 @@ function De2(e) {
   let n = {}, t = {}, r = [];
   function o(i) {
     var s;
-    if (i in t) throw new K2();
+    if (i in t) throw new K();
     i in n || (t[i] = true, n[i] = true, (s = e.predecessors(i)) == null || s.forEach(o), delete t[i], r.push(i));
   }
-  if (e.sinks().forEach(o), Object.keys(n).length !== e.nodeCount()) throw new K2();
+  if (e.sinks().forEach(o), Object.keys(n).length !== e.nodeCount()) throw new K();
   return r;
 }
 function Zn(e) {
   try {
     De2(e);
   } catch (n) {
-    if (n instanceof K2) return false;
+    if (n instanceof K) return false;
     throw n;
   }
   return true;
@@ -6264,8 +6459,8 @@ function rt2(e, n) {
   function a(d) {
     let c = d.v === s ? d.w : d.v, f2 = i.priority(c);
     if (f2 !== void 0) {
-      let h2 = n(d);
-      h2 < f2 && (o[c] = s, i.decrease(c, h2));
+      let h = n(d);
+      h < f2 && (o[c] = s, i.decrease(c, h));
     }
   }
   if (e.nodeCount() === 0) return r;
@@ -6308,21 +6503,21 @@ function it2(e, n, t, r) {
   }
   return J2(e, n, t, r);
 }
-var T2 = Q2;
-function M(e, n, t, r) {
+var T = Q2;
+function M2(e, n, t, r) {
   let o = r;
-  for (; e.hasNode(o); ) o = $2(r);
+  for (; e.hasNode(o); ) o = $(r);
   return t.dummy = n, e.setNode(o, t), o;
 }
 function Ye2(e) {
-  let n = new T2().setGraph(e.graph());
+  let n = new T().setGraph(e.graph());
   return e.nodes().forEach((t) => n.setNode(t, e.node(t))), e.edges().forEach((t) => {
     let r = n.edge(t.v, t.w) || { weight: 0, minlen: 1 }, o = e.edge(t);
     n.setEdge(t.v, t.w, { weight: r.weight + o.weight, minlen: Math.max(r.minlen, o.minlen) });
   }), n;
 }
 function Z(e) {
-  let n = new T2({ multigraph: e.isMultigraph() }).setGraph(e.graph());
+  let n = new T({ multigraph: e.isMultigraph() }).setGraph(e.graph());
   return e.nodes().forEach((t) => {
     e.children(t).length || n.setNode(t, e.node(t));
   }), e.edges().forEach((t) => {
@@ -6346,14 +6541,14 @@ function Be2(e) {
   let n = e.nodes().map((r) => {
     let o = e.node(r).rank;
     return o === void 0 ? Number.MAX_VALUE : o;
-  }), t = S(Math.min, n);
+  }), t = S2(Math.min, n);
   e.nodes().forEach((r) => {
     let o = e.node(r);
     Object.hasOwn(o, "rank") && (o.rank -= t);
   });
 }
 function We2(e) {
-  let n = e.nodes().map((s) => e.node(s).rank).filter((s) => s !== void 0), t = S(Math.min, n), r = [];
+  let n = e.nodes().map((s) => e.node(s).rank).filter((s) => s !== void 0), t = S2(Math.min, n), r = [];
   e.nodes().forEach((s) => {
     let a = e.node(s).rank - t;
     r[a] || (r[a] = []), r[a].push(s);
@@ -6365,7 +6560,7 @@ function We2(e) {
 }
 function ae2(e, n, t, r) {
   let o = { width: 0, height: 0 };
-  return arguments.length >= 4 && (o.rank = t, o.order = r), M(e, "border", o, n);
+  return arguments.length >= 4 && (o.rank = t, o.order = r), M2(e, "border", o, n);
 }
 function st2(e, n = Xe2) {
   let t = [];
@@ -6376,7 +6571,7 @@ function st2(e, n = Xe2) {
   return t;
 }
 var Xe2 = 65535;
-function S(e, n) {
+function S2(e, n) {
   if (n.length > Xe2) {
     let t = st2(n);
     return e(...t.map((r) => e(...r)));
@@ -6387,7 +6582,7 @@ function de2(e) {
     let o = e.node(r).rank;
     return o === void 0 ? Number.MIN_VALUE : o;
   });
-  return S(Math.max, t);
+  return S2(Math.max, t);
 }
 function ze2(e, n) {
   let t = { lhs: [], rhs: [] };
@@ -6395,7 +6590,7 @@ function ze2(e, n) {
     n(r) ? t.lhs.push(r) : t.rhs.push(r);
   }), t;
 }
-function le2(e, n) {
+function le(e, n) {
   let t = Date.now();
   try {
     return n();
@@ -6407,7 +6602,7 @@ function q2(e, n) {
   return n();
 }
 var at2 = 0;
-function $2(e) {
+function $(e) {
   let n = ++at2;
   return e + ("" + n);
 }
@@ -6424,7 +6619,7 @@ function W2(e, n) {
   for (let r of n) e[r] !== void 0 && (t[r] = e[r]);
   return t;
 }
-function X2(e, n) {
+function X(e, n) {
   let t;
   return typeof n == "string" ? t = (r) => r[n] : t = n, Object.entries(e).reduce((r, [o, i]) => (r[o] = t(i, o), r), {});
 }
@@ -6432,8 +6627,8 @@ function He2(e, n) {
   return e.reduce((t, r, o) => (t[r] = n[o], t), {});
 }
 var V2 = "\0";
-function ee(e, n, t) {
-  var u, d, c, f2, h2, g;
+function ee2(e, n, t) {
+  var u, d, c, f2, h, g2;
   if (!(e && n && t && n.dummy === "edge" && t.dummy === "edge" && n.edgeObj && t.edgeObj && e[n.edgeObj.v] && e[t.edgeObj.v] && e[n.edgeObj.w] && e[t.edgeObj.w])) return 0;
   let r = true;
   n.edgeObj.w === t.edgeObj.w && (r = false);
@@ -6445,13 +6640,13 @@ function ee(e, n, t) {
     return ((L2 = m[1].edgeObj) == null ? void 0 : L2.v) === t.edgeObj.v && ((y2 = m[1].edgeObj) == null ? void 0 : y2.w) === t.edgeObj.w && m[1].rank === o;
   });
   if (!i || !s) return 0;
-  let a = (h2 = i[1].order) != null ? h2 : NaN, l3 = (g = s[1].order) != null ? g : NaN;
+  let a = (h = i[1].order) != null ? h : NaN, l3 = (g2 = s[1].order) != null ? g2 : NaN;
   return isNaN(a - l3) ? 0 : a - l3;
 }
 var ue2 = "3.1.3";
 var ce2 = class {
   constructor() {
-    je2(this, "_sentinel");
+    je(this, "_sentinel");
     let n = {};
     n._next = n._prev = n, this._sentinel = n;
   }
@@ -6477,7 +6672,7 @@ function dt2(e, n) {
 }
 var $e2 = ce2;
 var lt2 = () => 1;
-function be(e, n) {
+function be2(e, n) {
   if (e.nodeCount() <= 1) return [];
   let t = ct2(e, n || lt2);
   return ut2(t.graph, t.buckets, t.zeroIdx).flatMap((o) => e.outEdges(o.v, o.w) || []);
@@ -6508,7 +6703,7 @@ function fe2(e, n, t, r, o) {
   }), e.removeNode(r.v), s;
 }
 function ct2(e, n) {
-  let t = new T2(), r = 0, o = 0;
+  let t = new T(), r = 0, o = 0;
   e.nodes().forEach((a) => {
     t.setNode(a, { v: a, in: 0, out: 0 });
   }), e.edges().forEach((a) => {
@@ -6532,9 +6727,9 @@ function ft2(e) {
   return n;
 }
 function Ue2(e, n) {
-  (e.graph().acyclicer === "greedy" ? be(e, r(e)) : ht2(e, n != null ? n : null)).forEach((o) => {
+  (e.graph().acyclicer === "greedy" ? be2(e, r(e)) : ht2(e, n != null ? n : null)).forEach((o) => {
     let i = e.edge(o);
-    e.removeEdge(o), i.forwardName = o.name, i.reversed = true, e.setEdge(o.w, o.v, i, $2("rev"));
+    e.removeEdge(o), i.forwardName = o.name, i.reversed = true, e.setEdge(o.w, o.v, i, $("rev"));
   });
   function r(o) {
     return (i) => o.edge(i).weight;
@@ -6586,7 +6781,7 @@ function pt2(e, n) {
   if (i === r + 1) return;
   e.removeEdge(n);
   let u, d, c;
-  for (c = 0, ++r; r < i; ++c, ++r) a.points = [], d = { width: 0, height: 0, edgeLabel: a, edgeObj: n, rank: r }, u = M(e, "edge", d, "_d"), r === l3 && (d.width = a.width, d.height = a.height, d.dummy = "edge-label", d.labelpos = a.labelpos), e.setEdge(t, u, { weight: a.weight }, s), c === 0 && e.graph().dummyChains.push(u), t = u;
+  for (c = 0, ++r; r < i; ++c, ++r) a.points = [], d = { width: 0, height: 0, edgeLabel: a, edgeObj: n, rank: r }, u = M2(e, "edge", d, "_d"), r === l3 && (d.width = a.width, d.height = a.height, d.dummy = "edge-label", d.labelpos = a.labelpos), e.setEdge(t, u, { weight: a.weight }, s), c === 0 && e.graph().dummyChains.push(u), t = u;
   e.setEdge(t, o, { weight: a.weight }, s);
 }
 function Qe2(e) {
@@ -6601,22 +6796,22 @@ function U(e) {
     let o = e.node(r);
     if (Object.hasOwn(n, r)) return o.rank;
     n[r] = true;
-    let i = e.outEdges(r), s = i ? i.map((l3) => l3 == null ? Number.POSITIVE_INFINITY : t(l3.w) - e.edge(l3).minlen) : [], a = S(Math.min, s);
+    let i = e.outEdges(r), s = i ? i.map((l3) => l3 == null ? Number.POSITIVE_INFINITY : t(l3.w) - e.edge(l3).minlen) : [], a = S2(Math.min, s);
     return a === Number.POSITIVE_INFINITY && (a = 0), o.rank = a;
   }
   e.sources().forEach(t);
 }
-function A(e, n) {
+function A2(e, n) {
   return e.node(n.w).rank - e.node(n.v).rank - e.edge(n).minlen;
 }
-var ne = Et2;
+var ne2 = Et2;
 function Et2(e) {
-  let n = new T2({ directed: false }), t = e.nodes();
+  let n = new T({ directed: false }), t = e.nodes();
   if (t.length === 0) throw new Error("Graph must have at least one node");
   let r = t[0], o = e.nodeCount();
   n.setNode(r, {});
   let i, s;
-  for (; Lt2(n, e) < o && (i = yt2(n, e), !!i); ) s = n.hasNode(i.v) ? A(e, i) : -A(e, i), wt2(n, e, s);
+  for (; Lt2(n, e) < o && (i = yt2(n, e), !!i); ) s = n.hasNode(i.v) ? A2(e, i) : -A2(e, i), wt2(n, e, s);
   return n;
 }
 function Lt2(e, n) {
@@ -6624,7 +6819,7 @@ function Lt2(e, n) {
     let o = n.nodeEdges(r);
     o && o.forEach((i) => {
       let s = i.v, a = r === s ? i.w : s;
-      !e.hasNode(a) && !A(n, i) && (e.setNode(a, {}), e.setEdge(r, a, {}), t(a));
+      !e.hasNode(a) && !A2(n, i) && (e.setNode(a, {}), e.setEdge(r, a, {}), t(a));
     });
   }
   return e.nodes().forEach(t), e.nodeCount();
@@ -6632,7 +6827,7 @@ function Lt2(e, n) {
 function yt2(e, n) {
   return n.edges().reduce((r, o) => {
     let i = Number.POSITIVE_INFINITY;
-    return e.hasNode(o.v) !== e.hasNode(o.w) && (i = A(n, o)), i < r[0] ? [i, o] : r;
+    return e.hasNode(o.v) !== e.hasNode(o.w) && (i = A2(n, o)), i < r[0] ? [i, o] : r;
   }, [Number.POSITIVE_INFINITY, null])[1];
 }
 function wt2(e, n, t) {
@@ -6648,7 +6843,7 @@ Y2.enterEdge = on;
 Y2.exchangeEdges = sn;
 function Y2(e) {
   e = Ye2(e), U(e);
-  let n = ne(e);
+  let n = ne2(e);
   pe2(n), ge2(n, e);
   let t, r;
   for (; t = rn(n); ) r = on(n, e, t), sn(n, e, t, r);
@@ -6668,8 +6863,8 @@ function nn(e, n, t) {
   return l3 && l3.forEach((u) => {
     let d = u.v === t, c = d ? u.w : u.v;
     if (c !== o) {
-      let f2 = d === i, h2 = n.edge(u).weight;
-      if (a += f2 ? h2 : -h2, xt2(e, t, c)) {
+      let f2 = d === i, h = n.edge(u).weight;
+      if (a += f2 ? h : -h, xt2(e, t, c)) {
         let m = e.edge(t, c).cutvalue;
         a += f2 ? -m : m;
       }
@@ -6694,7 +6889,7 @@ function on(e, n, t) {
   let r = t.v, o = t.w;
   n.hasEdge(r, o) || (r = t.w, o = t.v);
   let i = e.node(r), s = e.node(o), a = i, l3 = false;
-  return i.lim > s.lim && (a = s, l3 = true), n.edges().filter((d) => l3 === Ze(e, e.node(d.v), a) && l3 !== Ze(e, e.node(d.w), a)).reduce((d, c) => A(n, c) < A(n, d) ? c : d);
+  return i.lim > s.lim && (a = s, l3 = true), n.edges().filter((d) => l3 === Ze2(e, e.node(d.v), a) && l3 !== Ze2(e, e.node(d.w), a)).reduce((d, c) => A2(n, c) < A2(n, d) ? c : d);
 }
 function sn(e, n, t, r) {
   let o = t.v, i = t.w;
@@ -6712,7 +6907,7 @@ function kt2(e, n) {
 function xt2(e, n, t) {
   return e.hasEdge(n, t);
 }
-function Ze(e, n, t) {
+function Ze2(e, n, t) {
   return t.low <= n.lim && n.lim <= t.lim;
 }
 var dn = _t2;
@@ -6737,7 +6932,7 @@ function _t2(e) {
 }
 var Ot2 = U;
 function Ct2(e) {
-  U(e), ne(e);
+  U(e), ne2(e);
 }
 function an(e) {
   en(e);
@@ -6747,7 +6942,7 @@ function Tt2(e) {
   let n = Rt2(e), t = e.graph();
   if (!Array.isArray(t.dummyChains)) return;
   t.dummyChains.forEach((o) => {
-    let i = e.node(o), s = i.edgeObj, a = jt(e, n, s.v, s.w), l3 = a.path, u = a.lca, d = 0, c = l3[d], f2 = true;
+    let i = e.node(o), s = i.edgeObj, a = jt2(e, n, s.v, s.w), l3 = a.path, u = a.lca, d = 0, c = l3[d], f2 = true;
     for (; o !== s.w; ) {
       if (i = e.node(o), f2) {
         for (; (c = l3[d]) !== u && e.node(c).maxRank < i.rank; ) d++;
@@ -6761,7 +6956,7 @@ function Tt2(e) {
     }
   });
 }
-function jt(e, n, t, r) {
+function jt2(e, n, t, r) {
   let o = [], i = [], s = Math.min(n[t].low, n[r].low), a = Math.max(n[t].lim, n[r].lim), l3;
   l3 = t;
   do
@@ -6780,7 +6975,7 @@ function Rt2(e) {
   return e.children(V2).forEach(r), n;
 }
 function un(e) {
-  let n = M(e, "root", {}, "_root"), t = It2(e), r = Object.values(t), o = S(Math.max, r) - 1, i = 2 * o + 1;
+  let n = M2(e, "root", {}, "_root"), t = It2(e), r = Object.values(t), o = S2(Math.max, r) - 1, i = 2 * o + 1;
   e.graph().nestingRoot = n, e.edges().forEach((a) => e.edge(a).minlen *= i);
   let s = St2(e) + 1;
   e.children(V2).forEach((a) => {
@@ -6798,8 +6993,8 @@ function cn(e, n, t, r, o, i, s) {
   e.setParent(l3, s), d.borderTop = l3, e.setParent(u, s), d.borderBottom = u, a.forEach((f2) => {
     var b;
     cn(e, n, t, r, o, i, f2);
-    let h2 = e.node(f2), g = h2.borderTop ? h2.borderTop : f2, m = h2.borderBottom ? h2.borderBottom : f2, L2 = h2.borderTop ? r : 2 * r, y2 = g !== m ? 1 : o - ((b = i[s]) != null ? b : 0) + 1;
-    e.setEdge(l3, g, { weight: L2, minlen: y2, nestingEdge: true }), e.setEdge(m, u, { weight: L2, minlen: y2, nestingEdge: true });
+    let h = e.node(f2), g2 = h.borderTop ? h.borderTop : f2, m = h.borderBottom ? h.borderBottom : f2, L2 = h.borderTop ? r : 2 * r, y2 = g2 !== m ? 1 : o - ((b = i[s]) != null ? b : 0) + 1;
+    e.setEdge(l3, g2, { weight: L2, minlen: y2, nestingEdge: true }), e.setEdge(m, u, { weight: L2, minlen: y2, nestingEdge: true });
   }), e.parent(s) || e.setEdge(n, l3, { weight: 0, minlen: o + ((c = i[s]) != null ? c : 0) });
 }
 function It2(e) {
@@ -6831,20 +7026,20 @@ function Pt2(e) {
   e.children(V2).forEach(n);
 }
 function hn(e, n, t, r, o, i) {
-  let s = { width: 0, height: 0, rank: i, borderType: n }, a = o[n][i - 1], l3 = M(e, "border", s, t);
+  let s = { width: 0, height: 0, rank: i, borderType: n }, a = o[n][i - 1], l3 = M2(e, "border", s, t);
   o[n][i] = l3, e.setParent(l3, r), a && e.setEdge(a, l3, { weight: 1 });
 }
 function pn(e) {
   var t;
   let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
-  (n === "lr" || n === "rl") && En(e);
+  (n === "lr" || n === "rl") && En2(e);
 }
 function mn(e) {
   var t;
   let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
-  (n === "bt" || n === "rl") && Ft(e), (n === "lr" || n === "rl") && (Dt2(e), En(e));
+  (n === "bt" || n === "rl") && Ft(e), (n === "lr" || n === "rl") && (Dt2(e), En2(e));
 }
-function En(e) {
+function En2(e) {
   e.nodes().forEach((n) => gn(e.node(n))), e.edges().forEach((n) => gn(e.edge(n)));
 }
 function gn(e) {
@@ -6873,19 +7068,19 @@ function Ee2(e) {
   e.x = e.y, e.y = n;
 }
 function Le2(e, n = null) {
-  let t = {}, r = e.nodes().filter((d) => !e.children(d).length), o = r.map((d) => e.node(d).rank), i = S(Math.max, o), s = D2(i + 1).map(() => []);
+  let t = {}, r = e.nodes().filter((d) => !e.children(d).length), o = r.map((d) => e.node(d).rank), i = S2(Math.max, o), s = D2(i + 1).map(() => []);
   function a(d) {
     if (t[d]) return;
     t[d] = true;
     let c = e.node(d);
     s[c.rank].push(d);
     let f2 = e.successors(d);
-    f2 && [...f2].sort((g, m) => u(g, m)).forEach(a);
+    f2 && [...f2].sort((g2, m) => u(g2, m)).forEach(a);
   }
   r.sort((d, c) => e.node(d).rank - e.node(c).rank).forEach(a);
   function u(d, c) {
-    let f2 = e.node(d), h2 = e.node(c);
-    return ee(n, f2, h2);
+    let f2 = e.node(d), h = e.node(c);
+    return ee2(n, f2, h);
   }
   return s;
 }
@@ -6911,7 +7106,7 @@ function Vt(e, n, t) {
     l3 += u.weight * c;
   }), l3;
 }
-function we2(e, n = []) {
+function we(e, n = []) {
   return n.map((t) => {
     let r = e.inEdges(t);
     if (!r || !r.length) return { v: t };
@@ -6961,19 +7156,19 @@ function Bt2(e, n) {
 function Ge2(e, n, t, r, o) {
   let i = {}, s = null, a = null, l3 = o;
   typeof n == "boolean" ? (l3 = n, i = {}) : n && (i = n, s = t != null ? t : null, a = r != null ? r : null);
-  let u = ze2(e, (y2) => Object.hasOwn(y2, "barycenter")), d = u.lhs, c = u.rhs.sort((y2, b) => b.i - y2.i), f2 = [], h2 = 0, g = 0, m = 0;
+  let u = ze2(e, (y2) => Object.hasOwn(y2, "barycenter")), d = u.lhs, c = u.rhs.sort((y2, b) => b.i - y2.i), f2 = [], h = 0, g2 = 0, m = 0;
   d.sort(Wt(a, s, !!l3));
   for (let [y2, b] of Object.entries(i)) {
-    let p = d.findIndex((E2) => E2.vs[0] === y2);
+    let p = d.findIndex((E) => E.vs[0] === y2);
     d.splice(p + 1, 0, b);
   }
-  m = Ln2(f2, c, m), d.forEach((y2) => {
-    m += y2.vs.length, f2.push(y2.vs), h2 += y2.barycenter * y2.weight, g += y2.weight, m = Ln2(f2, c, m);
+  m = Ln(f2, c, m), d.forEach((y2) => {
+    m += y2.vs.length, f2.push(y2.vs), h += y2.barycenter * y2.weight, g2 += y2.weight, m = Ln(f2, c, m);
   });
   let L2 = { vs: f2.flat(1) };
-  return g && (L2.barycenter = h2 / g, L2.weight = g), L2;
+  return g2 && (L2.barycenter = h / g2, L2.weight = g2), L2;
 }
-function Ln2(e, n, t) {
+function Ln(e, n, t) {
   let r;
   for (; n.length && (r = n[n.length - 1]).i <= t; ) n.pop(), e.push(r.vs), t++;
   return t;
@@ -6983,42 +7178,42 @@ function Wt(e, n, t) {
     if (r.barycenter < o.barycenter) return -1;
     if (r.barycenter > o.barycenter) return 1;
     if (e && (typeof r.vs[0] == "string" || typeof o.vs[0] == "string")) {
-      let i = e.node(r.vs[0]), s = e.node(o.vs[0]), a = ee(n, i, s);
+      let i = e.node(r.vs[0]), s = e.node(o.vs[0]), a = ee2(n, i, s);
       if (a !== 0) return a;
     }
     return t ? o.i - r.i : r.i - o.i;
   };
 }
-function te(e, n, t, r, o) {
-  var y2, b, p, E2, w2, k, _2, O2, j2, R3, I2;
+function te2(e, n, t, r, o) {
+  var y2, b, p, E, w2, k, _2, O2, j, R3, I2;
   let i = null, s = o;
   typeof r == "boolean" ? (s = r, i = null) : r !== void 0 && (i = r);
   let a = e.children(n), l3 = e.node(n), u = l3 ? l3.borderLeft : void 0, d = l3 ? l3.borderRight : void 0, c = {};
-  u && (a = a.filter((v) => v !== u && v !== d));
-  let f2 = we2(e, a);
-  f2.forEach((v) => {
-    if (e.children(v.v).length) {
-      let { result: x2 } = te(e, v.v, t, i, s);
-      c[v.v] = x2, Object.hasOwn(x2, "barycenter") && zt2(v, x2);
+  u && (a = a.filter((v2) => v2 !== u && v2 !== d));
+  let f2 = we(e, a);
+  f2.forEach((v2) => {
+    if (e.children(v2.v).length) {
+      let { result: x2 } = te2(e, v2.v, t, i, s);
+      c[v2.v] = x2, Object.hasOwn(x2, "barycenter") && zt2(v2, x2);
     }
   });
-  let h2 = Ne2(f2, t);
-  Xt(h2, c);
-  let g = {}, m = false;
-  for (let v = 0; v < h2.length; v++) for (let x2 = v + 1; x2 < h2.length; x2++) if (!(!h2[v] || !h2[x2] || !((y2 = h2[v]) != null && y2.barycenter) || !((b = h2[x2]) != null && b.barycenter)) && ((p = h2[v]) == null ? void 0 : p.barycenter) === h2[x2].barycenter) {
-    let G2 = (w2 = (E2 = h2[v]) == null ? void 0 : E2.vs[0]) != null ? w2 : "", N2 = (_2 = (k = h2[x2]) == null ? void 0 : k.vs[0]) != null ? _2 : "", C2 = e.node(G2), B2 = e.node(N2);
-    if (C2.dummy === "edge" && B2.dummy === "edge" && ((O2 = C2.edgeObj) == null ? void 0 : O2.v) === ((j2 = B2.edgeObj) == null ? void 0 : j2.v) && ((R3 = C2.edgeObj) == null ? void 0 : R3.w) === ((I2 = B2.edgeObj) == null ? void 0 : I2.w)) if (C2.edgeLabel.reversed) {
-      g[N2] = h2[v], h2.splice(v, 1), v--;
+  let h = Ne2(f2, t);
+  Xt(h, c);
+  let g2 = {}, m = false;
+  for (let v2 = 0; v2 < h.length; v2++) for (let x2 = v2 + 1; x2 < h.length; x2++) if (!(!h[v2] || !h[x2] || !((y2 = h[v2]) != null && y2.barycenter) || !((b = h[x2]) != null && b.barycenter)) && ((p = h[v2]) == null ? void 0 : p.barycenter) === h[x2].barycenter) {
+    let G2 = (w2 = (E = h[v2]) == null ? void 0 : E.vs[0]) != null ? w2 : "", N2 = (_2 = (k = h[x2]) == null ? void 0 : k.vs[0]) != null ? _2 : "", C2 = e.node(G2), B = e.node(N2);
+    if (C2.dummy === "edge" && B.dummy === "edge" && ((O2 = C2.edgeObj) == null ? void 0 : O2.v) === ((j = B.edgeObj) == null ? void 0 : j.v) && ((R3 = C2.edgeObj) == null ? void 0 : R3.w) === ((I2 = B.edgeObj) == null ? void 0 : I2.w)) if (C2.edgeLabel.reversed) {
+      g2[N2] = h[v2], h.splice(v2, 1), v2--;
       break;
-    } else g[G2] || (g[G2] = h2[x2], h2.splice(x2, 1), x2--);
+    } else g2[G2] || (g2[G2] = h[x2], h.splice(x2, 1), x2--);
     else m = true;
   }
-  let L2 = Ge2(h2, g, i, e, s);
+  let L2 = Ge2(h, g2, i, e, s);
   if (u && d) {
     L2.vs = [u, L2.vs, d].flat(1);
-    let v = e.predecessors(u);
-    if (v && v.length) {
-      let x2 = e.node(v[0]), G2 = e.predecessors(d), N2 = e.node(G2[0]);
+    let v2 = e.predecessors(u);
+    if (v2 && v2.length) {
+      let x2 = e.node(v2[0]), G2 = e.predecessors(d), N2 = e.node(G2[0]);
       Object.hasOwn(L2, "barycenter") || (L2.barycenter = 0, L2.weight = 0), L2.barycenter = (L2.barycenter * L2.weight + x2.order + N2.order) / (L2.weight + 2), L2.weight += 2;
     }
   }
@@ -7034,22 +7229,22 @@ function zt2(e, n) {
 }
 function ve2(e, n, t, r) {
   r || (r = e.nodes());
-  let o = Ht(e), i = new T2({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
+  let o = Ht2(e), i = new T({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
   return r.forEach((s) => {
     let a = e.node(s), l3 = e.parent(s);
     if (a.rank === n || a.minRank <= n && n <= a.maxRank) {
       i.setNode(s), i.setParent(s, l3 || o);
       let u = e[t](s);
       u && u.forEach((d) => {
-        let c = d.v === s ? d.w : d.v, f2 = i.edge(c, s), h2 = f2 !== void 0 ? f2.weight : 0;
-        i.setEdge(c, s, { weight: e.edge(d).weight + h2 });
+        let c = d.v === s ? d.w : d.v, f2 = i.edge(c, s), h = f2 !== void 0 ? f2.weight : 0;
+        i.setEdge(c, s, { weight: e.edge(d).weight + h });
       }), Object.hasOwn(a, "minRank") && i.setNode(s, { borderLeft: a.borderLeft[n], borderRight: a.borderRight[n] });
     }
   }), i;
 }
-function Ht(e) {
+function Ht2(e) {
   let n;
-  for (; e.hasNode(n = $2("_root")); ) ;
+  for (; e.hasNode(n = $("_root")); ) ;
   return n;
 }
 function ke2(e, n, t) {
@@ -7065,9 +7260,9 @@ function ke2(e, n, t) {
     }
   });
 }
-function re2(e, n = {}, t = null) {
+function re(e, n = {}, t = null) {
   if (typeof n.customOrder == "function") {
-    n.customOrder(e, re2);
+    n.customOrder(e, re);
     return;
   }
   let r = de2(e), o = yn(e, D2(1, r + 1), "inEdges"), i = yn(e, D2(r - 1, -1, -1), "outEdges"), s = Le2(e, t);
@@ -7093,10 +7288,10 @@ function yn(e, n, t) {
   });
 }
 function qt2(e, n, t, r) {
-  let o = true, i = new T2();
+  let o = true, i = new T();
   e.forEach(function(s) {
     t.forEach((d) => i.setEdge(d.left, d.right));
-    let a = s.graph().root, { result: l3, usedBias: u } = te(s, a, i, r, o);
+    let a = s.graph().root, { result: l3, usedBias: u } = te2(s, a, i, r, o);
     n && u && (o = !o), l3.vs.forEach((d, c) => s.node(d).order = c), ke2(s, i, l3.vs);
   });
 }
@@ -7108,14 +7303,14 @@ function $t2(e, n) {
   function r(o, i) {
     let s = 0, a = 0, l3 = o.length, u = i[i.length - 1];
     return i.forEach((d, c) => {
-      let f2 = Jt(e, d), h2 = f2 ? e.node(f2).order : l3;
-      (f2 || d === u) && (i.slice(a, c + 1).forEach((g) => {
-        let m = e.predecessors(g);
+      let f2 = Jt(e, d), h = f2 ? e.node(f2).order : l3;
+      (f2 || d === u) && (i.slice(a, c + 1).forEach((g2) => {
+        let m = e.predecessors(g2);
         m && m.forEach((L2) => {
           let y2 = e.node(L2), b = y2.order;
-          (b < s || h2 < b) && !(y2.dummy && e.node(g).dummy) && Gn(t, L2, g);
+          (b < s || h < b) && !(y2.dummy && e.node(g2).dummy) && Gn(t, L2, g2);
         });
-      }), a = c + 1, s = h2);
+      }), a = c + 1, s = h);
     }), i;
   }
   return n.length && n.reduce(r), t;
@@ -7129,26 +7324,26 @@ function Ut(e, n) {
   if (!e.nodes().some(r)) return t;
   function i(a, l3, u, d, c) {
     D2(l3, u).forEach((f2) => {
-      let h2 = a[f2];
-      if (h2 !== void 0 && e.node(h2).dummy) {
-        let g = e.predecessors(h2);
-        g && g.forEach((m) => {
+      let h = a[f2];
+      if (h !== void 0 && e.node(h).dummy) {
+        let g2 = e.predecessors(h);
+        g2 && g2.forEach((m) => {
           if (m === void 0) return;
           let L2 = e.node(m);
-          L2.dummy && (L2.order < d || L2.order > c) && Gn(t, m, h2);
+          L2.dummy && (L2.order < d || L2.order > c) && Gn(t, m, h);
         });
       }
     });
   }
   function s(a, l3) {
     let u = -1, d = -1, c = 0;
-    return l3.forEach((f2, h2) => {
+    return l3.forEach((f2, h) => {
       if (r(f2)) {
-        let g = e.predecessors(f2);
-        if (g && g.length) {
-          let m = g[0];
+        let g2 = e.predecessors(f2);
+        if (g2 && g2.length) {
+          let m = g2[0];
           if (m === void 0) return;
-          d = e.node(m).order, i(l3, c, h2, u, d), c = h2, u = d;
+          d = e.node(m).order, i(l3, c, h, u, d), c = h, u = d;
         }
       }
       i(l3, c, l3.length, d, a.length);
@@ -7185,73 +7380,73 @@ function Qt(e, n, t, r, o) {
       i[u] = u, s[u] = u, a[u] = d;
     });
   }), n.forEach((l3) => {
-    let u = -1, d = -1, c = false, f2 = l3, h2 = l3.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
-    h2 > 0 && (f2 = [l3[h2], ...l3.slice(0, h2), ...l3.slice(h2 + 1)], c = true), f2.forEach((g) => {
+    let u = -1, d = -1, c = false, f2 = l3, h = l3.findIndex((g2) => (o == null ? void 0 : o.includes(g2)) || Nn(g2, e, o));
+    h > 0 && (f2 = [l3[h], ...l3.slice(0, h), ...l3.slice(h + 1)], c = true), f2.forEach((g2) => {
       var L2;
-      let m = r(g);
+      let m = r(g2);
       if (m && m.length) {
-        o != null && o.includes(g) && (m = m.filter((p) => Nn(p, e, o)));
-        let y2 = m.sort((p, E2) => {
-          let w2 = a[p], k = a[E2];
+        o != null && o.includes(g2) && (m = m.filter((p) => Nn(p, e, o)));
+        let y2 = m.sort((p, E) => {
+          let w2 = a[p], k = a[E];
           return (w2 !== void 0 ? w2 : 0) - (k !== void 0 ? k : 0);
         }), b = (y2.length - 1) / 2;
-        for (let p = Math.floor(b), E2 = Math.ceil(b); p <= E2; ++p) {
+        for (let p = Math.floor(b), E = Math.ceil(b); p <= E; ++p) {
           let w2 = y2[p];
           if (w2 === void 0) continue;
           let k = a[w2];
-          if (k !== void 0 && s[g] === g && u < k && a[w2] !== d && !Kt(t, g, w2)) {
+          if (k !== void 0 && s[g2] === g2 && u < k && a[w2] !== d && !Kt(t, g2, w2)) {
             let _2 = i[w2];
-            _2 !== void 0 && (s[w2] = g, s[g] = i[g] = _2, u = k, c && (u = -1, d = (L2 = a[w2]) != null ? L2 : -1, c = false));
+            _2 !== void 0 && (s[w2] = g2, s[g2] = i[g2] = _2, u = k, c && (u = -1, d = (L2 = a[w2]) != null ? L2 : -1, c = false));
           }
         }
       }
     });
   }), { root: i, align: s };
 }
-function Zt(e, n, t, r, o = false) {
+function Zt2(e, n, t, r, o = false) {
   let i = {}, s = er(e, n, t, o), a = o ? "borderLeft" : "borderRight";
-  function l3(h2, g) {
+  function l3(h, g2) {
     let m = s.nodes().slice(), L2 = {}, y2 = m.pop();
     for (; y2; ) {
-      if (L2[y2]) h2(y2);
+      if (L2[y2]) h(y2);
       else {
         L2[y2] = true, m.push(y2);
-        for (let b of g(y2)) m.push(b);
+        for (let b of g2(y2)) m.push(b);
       }
       y2 = m.pop();
     }
   }
-  function u(h2) {
-    let g = s.inEdges(h2);
-    g ? i[h2] = g.reduce((m, L2) => {
+  function u(h) {
+    let g2 = s.inEdges(h);
+    g2 ? i[h] = g2.reduce((m, L2) => {
       var p;
       let y2 = (p = i[L2.v]) != null ? p : 0, b = s.edge(L2);
       return Math.max(m, y2 + (b !== void 0 ? b : 0));
-    }, 0) : i[h2] = 0;
+    }, 0) : i[h] = 0;
   }
-  function d(h2) {
-    let g = s.outEdges(h2), m = Number.POSITIVE_INFINITY;
-    g && (m = g.reduce((y2, b) => {
-      let p = i[b.w], E2 = s.edge(b);
-      return Math.min(y2, (p !== void 0 ? p : 0) - (E2 !== void 0 ? E2 : 0));
+  function d(h) {
+    let g2 = s.outEdges(h), m = Number.POSITIVE_INFINITY;
+    g2 && (m = g2.reduce((y2, b) => {
+      let p = i[b.w], E = s.edge(b);
+      return Math.min(y2, (p !== void 0 ? p : 0) - (E !== void 0 ? E : 0));
     }, Number.POSITIVE_INFINITY));
-    let L2 = e.node(h2);
-    m !== Number.POSITIVE_INFINITY && L2.borderType !== a && (i[h2] = Math.max(i[h2] !== void 0 ? i[h2] : 0, m));
+    let L2 = e.node(h);
+    m !== Number.POSITIVE_INFINITY && L2.borderType !== a && (i[h] = Math.max(i[h] !== void 0 ? i[h] : 0, m));
   }
-  function c(h2) {
-    return s.predecessors(h2) || [];
+  function c(h) {
+    return s.predecessors(h) || [];
   }
-  function f2(h2) {
-    return s.successors(h2) || [];
+  function f2(h) {
+    return s.successors(h) || [];
   }
-  return l3(u, c), l3(d, f2), Object.keys(r).forEach((h2) => {
+  return l3(u, c), l3(d, f2), Object.keys(r).forEach((h) => {
     var m;
-    let g = t[h2];
-    g !== void 0 && (i[h2] = (m = i[g]) != null ? m : 0);
+    let g2 = t[h];
+    g2 !== void 0 && (i[h] = (m = i[g2]) != null ? m : 0);
   }), i;
 }
 function er(e, n, t, r) {
-  let o = new T2(), i = e.graph(), s = or(i.nodesep, i.edgesep, r);
+  let o = new T(), i = e.graph(), s = or(i.nodesep, i.edgesep, r);
   return n.forEach((a) => {
     let l3;
     a.forEach((u) => {
@@ -7281,19 +7476,19 @@ function nr(e, n) {
   }, [Number.POSITIVE_INFINITY, null])[1];
 }
 function tr(e, n) {
-  let t = Object.values(n), r = S(Math.min, t), o = S(Math.max, t);
+  let t = Object.values(n), r = S2(Math.min, t), o = S2(Math.max, t);
   ["u", "d"].forEach((i) => {
     ["l", "r"].forEach((s) => {
       let a = i + s, l3 = e[a];
       if (!l3 || l3 === n) return;
-      let u = Object.values(l3), d = r - S(Math.min, u);
-      s !== "l" && (d = o - S(Math.max, u)), d && (e[a] = X2(l3, (c) => c + d));
+      let u = Object.values(l3), d = r - S2(Math.min, u);
+      s !== "l" && (d = o - S2(Math.max, u)), d && (e[a] = X(l3, (c) => c + d));
     });
   });
 }
 function rr(e, n = void 0) {
   let t = e.ul;
-  return t ? X2(t, (r, o) => {
+  return t ? X(t, (r, o) => {
     var s, a;
     if (n) {
       let l3 = n.toLowerCase(), u = e[l3];
@@ -7306,13 +7501,13 @@ function rr(e, n = void 0) {
     return (((s = i[1]) != null ? s : 0) + ((a = i[2]) != null ? a : 0)) / 2;
   }) : {};
 }
-function vn(e, n) {
+function vn2(e, n) {
   let t = P2(e), r = Object.assign($t2(e, t), Ut(e, t)), o = {}, i;
   ["u", "d"].forEach((a) => {
     i = a === "u" ? t : Object.values(t).reverse(), ["l", "r"].forEach((l3) => {
       l3 === "r" && (i = i.map((f2) => Object.values(f2).reverse()));
-      let d = Qt(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = Zt(e, i, d.root, d.align, l3 === "r");
-      l3 === "r" && (c = X2(c, (f2) => -f2)), o[a + l3] = c;
+      let d = Qt(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = Zt2(e, i, d.root, d.align, l3 === "r");
+      l3 === "r" && (c = X(c, (f2) => -f2)), o[a + l3] = c;
     });
   });
   let s = nr(e, o);
@@ -7352,7 +7547,7 @@ function Nn(e, n, t) {
   return o !== -1 && i !== -1 && o === (i + 1) % t.length || o === (i - 1) % t.length;
 }
 function kn(e, n) {
-  e = Z(e), sr(e), Object.entries(vn(e, n)).forEach(([t, r]) => e.node(t).x = r);
+  e = Z(e), sr(e), Object.entries(vn2(e, n)).forEach(([t, r]) => e.node(t).x = r);
 }
 function sr(e) {
   let n = P2(e), t = e.graph(), r = t.ranksep, o = t.rankalign, i = 0;
@@ -7370,7 +7565,7 @@ function sr(e) {
 }
 var xn = /* @__PURE__ */ new WeakMap();
 function Oe2(e, n = {}) {
-  return In2(e, q2, n), e;
+  return In(e, q2, n), e;
 }
 function _n(e, n, t) {
   let r = n;
@@ -7380,93 +7575,93 @@ function _n(e, n, t) {
     r = o;
   }
 }
-function In2(e, n, t) {
+function In(e, n, t) {
   var y2;
   let r = e.nodes().filter((b) => e.children(b).length), o = {};
   r.forEach((b) => {
     let p = e.node(b);
     if (p && p.rankdir) {
-      let E2 = new T2({ multigraph: true, compound: true });
-      E2.setGraph({ rankdir: p.rankdir });
+      let E = new T({ multigraph: true, compound: true });
+      E.setGraph({ rankdir: p.rankdir });
       let w2 = e.children(b);
       w2.forEach((G2) => {
         let N2 = { ...e.node(G2) };
-        E2.setNode(G2, N2);
+        E.setNode(G2, N2);
         let C2 = e.parent(G2);
-        C2 && C2 !== b && w2.includes(C2) && E2.setParent(G2, C2);
+        C2 && C2 !== b && w2.includes(C2) && E.setParent(G2, C2);
       });
       let k = /* @__PURE__ */ new Set();
       e.edges().forEach((G2) => {
         let N2 = _n(e, G2.v, b), C2 = _n(e, G2.w, b);
-        if (N2 === G2.v && C2 === G2.w) E2.setEdge(G2, { ...e.edge(G2) });
+        if (N2 === G2.v && C2 === G2.w) E.setEdge(G2, { ...e.edge(G2) });
         else if (N2 && C2 && N2 !== C2) {
-          let B2 = `${N2}\0${C2}`;
-          k.has(B2) || (k.add(B2), E2.setEdge(N2, C2, { ...e.edge(G2) }));
+          let B = `${N2}\0${C2}`;
+          k.has(B) || (k.add(B), E.setEdge(N2, C2, { ...e.edge(G2) }));
         }
-      }), In2(E2, n, t);
-      let _2 = Rn(E2);
-      Cn2(_2, n, t, null), Tn(E2, _2);
-      let O2 = 1 / 0, j2 = 1 / 0, R3 = -1 / 0, I2 = -1 / 0;
-      E2.nodes().forEach((G2) => {
+      }), In(E, n, t);
+      let _2 = Rn(E);
+      Cn(_2, n, t, null), Tn(E, _2);
+      let O2 = 1 / 0, j = 1 / 0, R3 = -1 / 0, I2 = -1 / 0;
+      E.nodes().forEach((G2) => {
         if (G2 === b) return;
-        let N2 = E2.node(G2);
-        N2 && typeof N2.x == "number" && typeof N2.y == "number" && typeof N2.width == "number" && typeof N2.height == "number" && (O2 = Math.min(O2, N2.x - N2.width / 2), R3 = Math.max(R3, N2.x + N2.width / 2), j2 = Math.min(j2, N2.y - N2.height / 2), I2 = Math.max(I2, N2.y + N2.height / 2));
-      }), (!isFinite(O2) || !isFinite(j2) || !isFinite(R3) || !isFinite(I2)) && (O2 = j2 = 0, R3 = I2 = 0);
-      let v = R3 - O2, x2 = I2 - j2;
-      o[b] = { minX: O2, minY: j2, maxX: R3, maxY: I2, width: v, height: x2, offsetX: O2, offsetY: j2 }, p._dagreClusterSubgraph = E2;
+        let N2 = E.node(G2);
+        N2 && typeof N2.x == "number" && typeof N2.y == "number" && typeof N2.width == "number" && typeof N2.height == "number" && (O2 = Math.min(O2, N2.x - N2.width / 2), R3 = Math.max(R3, N2.x + N2.width / 2), j = Math.min(j, N2.y - N2.height / 2), I2 = Math.max(I2, N2.y + N2.height / 2));
+      }), (!isFinite(O2) || !isFinite(j) || !isFinite(R3) || !isFinite(I2)) && (O2 = j = 0, R3 = I2 = 0);
+      let v2 = R3 - O2, x2 = I2 - j;
+      o[b] = { minX: O2, minY: j, maxX: R3, maxY: I2, width: v2, height: x2, offsetX: O2, offsetY: j }, p._dagreClusterSubgraph = E;
     }
   });
   let i = [], s = (b) => {
-    let p = [], E2 = (e.children(b) || []).filter((w2) => w2 !== b);
-    for (; E2.length > 0; ) {
-      let w2 = E2.shift();
-      p.push(w2), (e.children(w2) || []).filter((k) => k !== w2).forEach((k) => E2.push(k));
+    let p = [], E = (e.children(b) || []).filter((w2) => w2 !== b);
+    for (; E.length > 0; ) {
+      let w2 = E.shift();
+      p.push(w2), (e.children(w2) || []).filter((k) => k !== w2).forEach((k) => E.push(k));
     }
     return p;
   }, a = /* @__PURE__ */ new Map();
   r.forEach((b) => {
     let p = e.node(b);
-    p && p.rankdir && o[b] && a.set(b, (e.children(b) || []).filter((E2) => E2 !== b));
+    p && p.rankdir && o[b] && a.set(b, (e.children(b) || []).filter((E) => E !== b));
   });
   let l3 = new Set([...a.values()].flat()), u = /* @__PURE__ */ new Map();
   a.forEach((b, p) => {
     l3.has(p) || u.set(p, s(p));
   });
   let d = new Set([...u.values()].flat()), c = (b) => {
-    for (let [p, E2] of u) if (E2.includes(b)) return p;
+    for (let [p, E] of u) if (E.includes(b)) return p;
     return b;
   }, f2 = [];
   e.edges().forEach((b) => {
     (d.has(b.v) || d.has(b.w)) && f2.push({ edge: b, label: e.edge(b) });
   });
-  let h2 = /* @__PURE__ */ new Map();
+  let h = /* @__PURE__ */ new Map();
   d.forEach((b) => {
     let p = e.parent(b);
-    h2.set(b, typeof p == "string" ? p : void 0);
+    h.set(b, typeof p == "string" ? p : void 0);
   }), u.forEach((b, p) => {
-    let E2 = e.node(p), w2 = [];
+    let E = e.node(p), w2 = [];
     b.forEach((O2) => {
-      let j2 = e.node(O2);
-      j2 && (w2.push({ id: O2, node: j2, parent: h2.get(O2) }), e.removeNode(O2));
+      let j = e.node(O2);
+      j && (w2.push({ id: O2, node: j, parent: h.get(O2) }), e.removeNode(O2));
     });
     let k = f2.filter(({ edge: O2 }) => b.includes(O2.v) || b.includes(O2.w)), _2 = o[p];
-    E2 && (i.push({ clusterId: p, subgraph: E2._dagreClusterSubgraph, bounds: _2, children: b, removedNodes: w2, removedEdges: k }), E2.width = _2.width, E2.height = _2.height);
+    E && (i.push({ clusterId: p, subgraph: E._dagreClusterSubgraph, bounds: _2, children: b, removedNodes: w2, removedEdges: k }), E.width = _2.width, E.height = _2.height);
   });
-  let g = /* @__PURE__ */ new Set();
+  let g2 = /* @__PURE__ */ new Set();
   f2.forEach(({ edge: b, label: p }) => {
-    let E2 = c(b.v), w2 = c(b.w);
-    if (E2 !== w2 && e.hasNode(E2) && e.hasNode(w2)) {
-      let k = `${E2}\0${w2}`;
-      g.has(k) || (g.add(k), e.setEdge(E2, w2, { ...p, width: 0, height: 0 }));
+    let E = c(b.v), w2 = c(b.w);
+    if (E !== w2 && e.hasNode(E) && e.hasNode(w2)) {
+      let k = `${E}\0${w2}`;
+      g2.has(k) || (g2.add(k), e.setEdge(E, w2, { ...p, width: 0, height: 0 }));
     }
   });
-  let m = Rn(e), L2 = Cn2(m, n, t, (y2 = xn.get(e)) != null ? y2 : null);
-  xn.set(e, L2), Tn(e, m), g.forEach((b) => {
-    let p = b.indexOf("\0"), E2 = b.slice(0, p), w2 = b.slice(p + 1);
-    e.hasEdge(E2, w2) && e.removeEdge(E2, w2);
-  }), i.forEach(({ clusterId: b, subgraph: p, bounds: E2, removedNodes: w2, removedEdges: k }) => {
-    var v, x2;
-    let _2 = e.node(b), O2 = (v = _2 == null ? void 0 : _2.x) != null ? v : 0, j2 = (x2 = _2 == null ? void 0 : _2.y) != null ? x2 : 0, R3 = (E2.minX + E2.maxX) / 2, I2 = (E2.minY + E2.maxY) / 2;
+  let m = Rn(e), L2 = Cn(m, n, t, (y2 = xn.get(e)) != null ? y2 : null);
+  xn.set(e, L2), Tn(e, m), g2.forEach((b) => {
+    let p = b.indexOf("\0"), E = b.slice(0, p), w2 = b.slice(p + 1);
+    e.hasEdge(E, w2) && e.removeEdge(E, w2);
+  }), i.forEach(({ clusterId: b, subgraph: p, bounds: E, removedNodes: w2, removedEdges: k }) => {
+    var v2, x2;
+    let _2 = e.node(b), O2 = (v2 = _2 == null ? void 0 : _2.x) != null ? v2 : 0, j = (x2 = _2 == null ? void 0 : _2.y) != null ? x2 : 0, R3 = (E.minX + E.maxX) / 2, I2 = (E.minY + E.maxY) / 2;
     w2.forEach(({ id: G2, node: N2, parent: C2 }) => {
       e.setNode(G2, N2), C2 !== void 0 && e.setParent(G2, C2);
     }), k.forEach(({ edge: G2, label: N2 }) => {
@@ -7474,21 +7669,21 @@ function In2(e, n, t) {
     }), p.nodes().forEach((G2) => {
       if (G2 === b) return;
       let N2 = p.node(G2), C2 = e.node(G2);
-      C2 && N2 && typeof N2.x == "number" && typeof N2.y == "number" && (C2.x = O2 + (N2.x - R3), C2.y = j2 + (N2.y - I2));
-    }), On(e, p, O2 - R3, j2 - I2), delete _2._dagreClusterSubgraph;
+      C2 && N2 && typeof N2.x == "number" && typeof N2.y == "number" && (C2.x = O2 + (N2.x - R3), C2.y = j + (N2.y - I2));
+    }), On(e, p, O2 - R3, j - I2), delete _2._dagreClusterSubgraph;
   }), r.forEach((b) => {
     var w2, k;
-    let p = e.node(b), E2 = o[b];
-    if (p && p.rankdir && p._dagreClusterSubgraph && E2) {
-      let _2 = p._dagreClusterSubgraph, O2 = (w2 = p.x) != null ? w2 : 0, j2 = (k = p.y) != null ? k : 0, R3 = (E2.minX + E2.maxX) / 2, I2 = (E2.minY + E2.maxY) / 2;
-      _2.nodes().forEach((v) => {
-        if (v === b) return;
-        let x2 = _2.node(v), G2 = e.node(v);
+    let p = e.node(b), E = o[b];
+    if (p && p.rankdir && p._dagreClusterSubgraph && E) {
+      let _2 = p._dagreClusterSubgraph, O2 = (w2 = p.x) != null ? w2 : 0, j = (k = p.y) != null ? k : 0, R3 = (E.minX + E.maxX) / 2, I2 = (E.minY + E.maxY) / 2;
+      _2.nodes().forEach((v2) => {
+        if (v2 === b) return;
+        let x2 = _2.node(v2), G2 = e.node(v2);
         if (G2 && x2 && typeof x2.x == "number" && typeof x2.y == "number") {
           let N2 = x2.x - R3, C2 = x2.y - I2;
-          G2.x = O2 + N2, G2.y = j2 + C2;
+          G2.x = O2 + N2, G2.y = j + C2;
         }
-      }), On(e, _2, O2 - R3, j2 - I2), delete p._dagreClusterSubgraph;
+      }), On(e, _2, O2 - R3, j - I2), delete p._dagreClusterSubgraph;
     }
   });
 }
@@ -7499,10 +7694,10 @@ function On(e, n, t, r) {
     s.points = i.points.map((a) => ({ x: a.x + t, y: a.y + r })), Object.hasOwn(i, "x") && (s.x = i.x + t, s.y = i.y + r);
   });
 }
-function Cn2(e, n, t, r = null) {
+function Cn(e, n, t, r = null) {
   var l3, u;
   let o = (t == null ? void 0 : t.useDynamic) !== false, i = o && (l3 = r == null ? void 0 : r.graph) != null ? l3 : null, s = o && (u = r == null ? void 0 : r.rawNodes) != null ? u : null;
-  n("    makeSpaceForEdgeLabels", () => br(e)), n("    removeSelfEdges", () => Gr(e)), n("    acyclic", () => Ue2(e, i)), n("    nestingGraph.run", () => un(e)), n("    rank", () => dn(Z(e))), n("    injectEdgeLabelProxies", () => gr(e)), n("    removeEmptyRanks", () => We2(e)), n("    nestingGraph.cleanup", () => fn(e)), n("    normalizeRanks", () => Be2(e)), n("    assignRankMinMax", () => pr(e)), n("    removeEdgeLabelProxies", () => mr(e)), n("    normalize.run", () => Ke2(e)), n("    parentDummyChains", () => ln(e)), n("    addBorderSegments", () => bn(e)), n("    order", () => re2(e, t, s)), n("    insertSelfEdges", () => vr(e)), n("    adjustCoordinateSystem", () => pn(e)), n("    position", () => kn(e, t.corePath)), n("    positionSelfEdges", () => kr(e));
+  n("    makeSpaceForEdgeLabels", () => br(e)), n("    removeSelfEdges", () => Gr(e)), n("    acyclic", () => Ue2(e, i)), n("    nestingGraph.run", () => un(e)), n("    rank", () => dn(Z(e))), n("    injectEdgeLabelProxies", () => gr(e)), n("    removeEmptyRanks", () => We2(e)), n("    nestingGraph.cleanup", () => fn(e)), n("    normalizeRanks", () => Be2(e)), n("    assignRankMinMax", () => pr(e)), n("    removeEdgeLabelProxies", () => mr(e)), n("    normalize.run", () => Ke2(e)), n("    parentDummyChains", () => ln(e)), n("    addBorderSegments", () => bn(e)), n("    order", () => re(e, t, s)), n("    insertSelfEdges", () => vr(e)), n("    adjustCoordinateSystem", () => pn(e)), n("    position", () => kn(e, t.corePath)), n("    positionSelfEdges", () => kr(e));
   let a = JSON.parse(JSON.stringify(e._nodes));
   return n("    removeBorderNodes", () => Nr(e)), n("    normalize.undo", () => Qe2(e)), n("    fixupEdgeLabelCoords", () => yr(e)), n("    undoCoordinateSystem", () => mn(e)), n("    translateGraph", () => Er(e)), n("    assignNodeIntersects", () => Lr(e)), n("    reversePoints", () => wr(e)), n("    acyclic.undo", () => Je2(e)), { graph: e, rawNodes: a };
 }
@@ -7524,9 +7719,9 @@ var cr = ["minlen", "weight", "width", "height", "labeloffset"];
 var fr = { minlen: 1, weight: 1, width: 0, height: 0, labeloffset: 10, labelpos: "r" };
 var hr = ["labelpos"];
 function Rn(e) {
-  let n = new T2({ multigraph: true, compound: true }), t = _e2(e.graph());
-  return n.setGraph(Object.assign({}, dr, xe(t, ar), W2(t, lr))), e.nodes().forEach((r) => {
-    let o = _e2(e.node(r)), i = xe(o, ur);
+  let n = new T({ multigraph: true, compound: true }), t = _e2(e.graph());
+  return n.setGraph(Object.assign({}, dr, xe2(t, ar), W2(t, lr))), e.nodes().forEach((r) => {
+    let o = _e2(e.node(r)), i = xe2(o, ur);
     Object.keys(jn).forEach((a) => {
       i[a] === void 0 && (i[a] = jn[a]);
     }), n.setNode(r, i);
@@ -7534,7 +7729,7 @@ function Rn(e) {
     s !== void 0 && n.setParent(r, s);
   }), e.edges().forEach((r) => {
     let o = _e2(e.edge(r));
-    n.setEdge(r, Object.assign({}, fr, xe(o, cr), W2(o, hr)));
+    n.setEdge(r, Object.assign({}, fr, xe2(o, cr), W2(o, hr)));
   }), n;
 }
 function br(e) {
@@ -7550,7 +7745,7 @@ function gr(e) {
     let t = e.edge(n);
     if (t.width && t.height) {
       let r = e.node(n.v), i = { rank: (e.node(n.w).rank - r.rank) / 2 + r.rank, e: n };
-      M(e, "edge-proxy", i, "_ep");
+      M2(e, "edge-proxy", i, "_ep");
     }
   });
 }
@@ -7573,8 +7768,8 @@ function mr(e) {
 function Er(e) {
   let n = Number.POSITIVE_INFINITY, t = 0, r = Number.POSITIVE_INFINITY, o = 0, i = e.graph(), s = i.marginx || 0, a = i.marginy || 0;
   function l3(u) {
-    let d = u.x, c = u.y, f2 = u.width, h2 = u.height;
-    n = Math.min(n, d - f2 / 2), t = Math.max(t, d + f2 / 2), r = Math.min(r, c - h2 / 2), o = Math.max(o, c + h2 / 2);
+    let d = u.x, c = u.y, f2 = u.width, h = u.height;
+    n = Math.min(n, d - f2 / 2), t = Math.max(t, d + f2 / 2), r = Math.min(r, c - h / 2), o = Math.max(o, c + h / 2);
   }
   e.nodes().forEach((u) => l3(e.node(u))), e.edges().forEach((u) => {
     let d = e.edge(u);
@@ -7639,7 +7834,7 @@ function vr(e) {
     t.forEach((o, i) => {
       let s = e.node(o);
       typeof s.rank != "number" && (s.rank = 0), s.order = i + r, (s.selfEdges || []).forEach((a) => {
-        M(e, "selfedge", { width: a.label.width, height: a.label.height, rank: s.rank, order: i + ++r, e: a.e, edgeLabel: a.label }, "_se"), (!Array.isArray(a.label.points) || a.label.points.length !== 7) && (a.label.points = [{ x: 0, y: -10 }, { x: 0, y: -10 }, { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }, { x: 0, y: 0 }]);
+        M2(e, "selfedge", { width: a.label.width, height: a.label.height, rank: s.rank, order: i + ++r, e: a.e, edgeLabel: a.label }, "_se"), (!Array.isArray(a.label.points) || a.label.points.length !== 7) && (a.label.points = [{ x: 0, y: -10 }, { x: 0, y: -10 }, { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }, { x: 0, y: 0 }]);
       }), delete s.selfEdges;
     });
   });
@@ -7648,8 +7843,8 @@ function kr(e) {
   e.nodes().forEach((n) => {
     let t = e.node(n), r = (o) => typeof o == "number" && isFinite(o);
     if (t.dummy === "selfedge") {
-      let o = t, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l3 = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t.x) ? t.x : s, c = r(t.y) ? t.y : a, f2 = l3 / 2, h2 = u / 2;
-      o.edgeLabel.points = [{ x: d + f2, y: c - h2 }, { x: d + f2, y: c - h2 }, { x: d, y: c }, { x: d - f2, y: c + h2 }, { x: d - f2, y: c + h2 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
+      let o = t, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l3 = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t.x) ? t.x : s, c = r(t.y) ? t.y : a, f2 = l3 / 2, h = u / 2;
+      o.edgeLabel.points = [{ x: d + f2, y: c - h }, { x: d + f2, y: c - h }, { x: d, y: c }, { x: d - f2, y: c + h }, { x: d - f2, y: c + h }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
     } else t && Array.isArray(t.selfEdges) && t.selfEdges.forEach((o) => {
       if (!Array.isArray(o.label.points) || o.label.points.length !== 7) {
         let i = r(t.x) ? t.x : 0, s = r(t.y) ? t.y : 0, a = r(t.width) ? t.width : 0, l3 = r(t.height) ? t.height : 0, u = a / 2, d = l3 / 2;
@@ -7658,8 +7853,8 @@ function kr(e) {
     });
   });
 }
-function xe(e, n) {
-  return X2(W2(e, n), Number);
+function xe2(e, n) {
+  return X(W2(e, n), Number);
 }
 function _e2(e) {
   let n = {};
@@ -7668,7 +7863,7 @@ function _e2(e) {
   }), n;
 }
 function Ce2(e) {
-  let n = P2(e), t = new T2({ compound: true, multigraph: true }).setGraph({});
+  let n = P2(e), t = new T({ compound: true, multigraph: true }).setGraph({});
   return e.nodes().forEach((r) => {
     t.setNode(r, { label: r }), t.setParent(r, "layer" + e.node(r).rank);
   }), e.edges().forEach((r) => t.setEdge(r.v, r.w, {}, r.name)), n.forEach((r, o) => {
@@ -7676,7 +7871,7 @@ function Ce2(e) {
     t.setNode(i, { rank: "same" }), r.reduce((s, a) => (t.setEdge(s, a, { style: "invis" }), a));
   }), t;
 }
-var xr = { graphlib: ie2, version: ue2, layout: Oe2, debug: Ce2, util: { time: le2, notime: q2 } };
+var xr = { graphlib: ie2, version: ue2, layout: Oe2, debug: Ce2, util: { time: le, notime: q2 } };
 var Uo = xr;
 
 // src/svg/geometry.js
@@ -7727,14 +7922,14 @@ var around = ({ x: x2, y: y2 }, { width, height }) => [x2 - width / 2, y2 - heig
 var inset = ([x0, y0, x1, y1], d) => [x0 + d, y0 + d, x1 - d, y1 - d];
 var runsThrough = (curve, box) => curve.slice(1).some((p, k) => segmentHits(curve[k], p, box));
 var name = (e) => `${e.from} -> ${e.to}`;
-function crossings({ g, key, sizes, labels: labels2 }, { nodes, edges }) {
-  const drawn = edges.map((e, i) => g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` }));
-  const nodeBoxes = [...nodes.keys()].map((id) => [id, inset(around(g.node(key.get(id)), sizes.get(id)), NODE_INSET)]);
+function crossings({ g: g2, key, sizes, labels: labels2 }, { nodes, edges }) {
+  const drawn = edges.map((e, i) => g2.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` }));
+  const nodeBoxes = [...nodes.keys()].map((id) => [id, inset(around(g2.node(key.get(id)), sizes.get(id)), NODE_INSET)]);
   const labelBoxes = edges.map((e, i) => labels2[i] ? inset(around(drawn[i], labels2[i]), LABEL_INSET) : null);
   return edges.flatMap((edge, i) => {
     const curve = curvePoints(drawn[i].points);
     const node = nodeBoxes.find(([id, box]) => id !== edge.from && id !== edge.to && runsThrough(curve, box));
-    const label = labelBoxes.findIndex((box, j2) => j2 !== i && box && runsThrough(curve, box));
+    const label = labelBoxes.findIndex((box, j) => j !== i && box && runsThrough(curve, box));
     return [
       ...node ? [{ edge, kind: "node", other: node[0] }] : [],
       ...label >= 0 ? [{ edge, kind: "label", other: edges[label] }] : []
@@ -7838,11 +8033,11 @@ function parseFlow(text2) {
   };
   for (const { text: raw, line } of contentLines(text2)) {
     const { mark, text: t } = splitMarker(raw);
-    const g = t.match(/^group\s+(.+?)\s*[:：]\s*(.+)$/i);
-    if (g) {
+    const g2 = t.match(/^group\s+(.+?)\s*[:：]\s*(.+)$/i);
+    if (g2) {
       if (mark === "~") throw new ComponentError("flow: ~ marks a node, not a group. Use + group or - group to add or remove a group box", line);
       const state = markState(mark);
-      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...state && { state } });
+      groups.push({ name: g2[1], members: g2[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...state && { state } });
       continue;
     }
     const { chain, label } = parseChain(t, line);
@@ -7918,7 +8113,7 @@ function checkLinks(edges) {
   }
 }
 function groupWarnings(groups, nodes) {
-  return groups.filter((g) => g.state !== "removed" && g.members.every((m) => nodes.get(m).state === "removed")).map((g) => ({ line: g.line, message: `group ${g.name} holds only removed nodes and would be an empty box after the change. Mark it with "- group ${g.name}: ${g.members.join(", ")}"` }));
+  return groups.filter((g2) => g2.state !== "removed" && g2.members.every((m) => nodes.get(m).state === "removed")).map((g2) => ({ line: g2.line, message: `group ${g2.name} holds only removed nodes and would be an empty box after the change. Mark it with "- group ${g2.name}: ${g2.members.join(", ")}"` }));
 }
 function parseChain(t, line) {
   const chain = [];
@@ -7984,12 +8179,12 @@ function nodeSize(node) {
   const tw = Math.max(...lines.map((l3) => measure(l3, FS2)));
   const th = lines.length * LH2;
   const w2 = Math.max(tw + 28, 64);
-  const h2 = th + 18;
+  const h = th + 18;
   const size = {
-    rect: [w2, h2],
-    round: [w2 + 12, h2],
-    diamond: [(tw + 28) * 1.5, h2 * 1.6],
-    db: [w2, h2 + 14]
+    rect: [w2, h],
+    round: [w2 + 12, h],
+    diamond: [(tw + 28) * 1.5, h * 1.6],
+    db: [w2, h + 14]
   }[node.shape];
   return { lines, width: size[0], height: size[1] };
 }
@@ -7997,31 +8192,31 @@ var nodeKey = (i) => `n${i}`;
 var gkey = (i) => `g${i}`;
 var reserveKey = (i) => `r${i}`;
 function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
-  const g = new Uo.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
-  g.setGraph({ rankdir, nodesep: 36, ranksep: 46, marginx: 14, marginy: groups.length ? 26 : 14 });
-  g.setDefaultEdgeLabel(() => ({}));
+  const g2 = new Uo.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
+  g2.setGraph({ rankdir, nodesep: 36, ranksep: 46, marginx: 14, marginy: groups.length ? 26 : 14 });
+  g2.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...nodes.keys()].map((name2, i) => [name2, nodeKey(i)]));
   const sizes = /* @__PURE__ */ new Map();
   for (const n of nodes.values()) {
     const s = nodeSize(n);
     sizes.set(n.id, s);
-    g.setNode(key.get(n.id), { width: s.width, height: s.height });
+    g2.setNode(key.get(n.id), { width: s.width, height: s.height });
   }
   const vertical = rankdir === "TB" || rankdir === "BT";
   groups.forEach((grp, i) => {
-    g.setNode(gkey(i), { label: grp.name });
-    grp.members.forEach((m) => g.setParent(key.get(m), gkey(i)));
+    g2.setNode(gkey(i), { label: grp.name });
+    grp.members.forEach((m) => g2.setParent(key.get(m), gkey(i)));
     if (!reserve.has(i) || !vertical) return;
-    g.setNode(reserveKey(i), { width: widths[i] + 4, height: CLUSTER_LABEL_H });
-    g.setParent(reserveKey(i), gkey(i));
+    g2.setNode(reserveKey(i), { width: widths[i] + 4, height: CLUSTER_LABEL_H });
+    g2.setParent(reserveKey(i), gkey(i));
     const down = edges.map((e) => rankdir === "TB" ? [e.from, e.to] : [e.to, e.from]);
-    const link = (a, b, name2) => rankdir === "TB" ? g.setEdge(a, b, {}, name2) : g.setEdge(b, a, {}, name2);
+    const link = (a, b, name2) => rankdir === "TB" ? g2.setEdge(a, b, {}, name2) : g2.setEdge(b, a, {}, name2);
     const inside2 = new Set(grp.members);
     const first = grp.members.filter((m) => !down.some(([a, b]) => b === m && a !== m && inside2.has(a)));
     (first.length ? first : grp.members.slice(0, 1)).forEach((m, k) => {
       link(reserveKey(i), key.get(m), `r${i}-${k}`);
-      down.forEach(([a, b], j2) => {
-        if (b === m && !inside2.has(a)) link(key.get(a), reserveKey(i), `r${i}-${k}-${j2}`);
+      down.forEach(([a, b], j) => {
+        if (b === m && !inside2.has(a)) link(key.get(a), reserveKey(i), `r${i}-${k}-${j}`);
       });
     });
   });
@@ -8029,76 +8224,76 @@ function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
   edges.forEach((e, i) => {
     const size = labels2[i];
     const label = size ? { label: e.label, width: size.width + 2, height: size.height, labelpos: "c" } : {};
-    g.setEdge(key.get(e.from), key.get(e.to), label, `e${i}`);
+    g2.setEdge(key.get(e.from), key.get(e.to), label, `e${i}`);
   });
-  Uo.layout(g, { customOrder: orderRanks });
-  if (rtl) mirrorLayout(g);
+  Uo.layout(g2, { customOrder: orderRanks });
+  if (rtl) mirrorLayout(g2);
   if (!vertical) {
     for (const [i, side] of reserve) {
-      const c = g.node(gkey(i));
-      insertStrip(g, side === "top" ? top(c) + 2 : top(c) + c.height - 2, CLUSTER_LABEL_H + 3);
+      const c = g2.node(gkey(i));
+      insertStrip(g2, side === "top" ? top(c) + 2 : top(c) + c.height - 2, CLUSTER_LABEL_H + 3);
     }
   }
-  fitEdges(g);
-  return { g, key, sizes, labels: labels2 };
+  fitEdges(g2);
+  return { g: g2, key, sizes, labels: labels2 };
 }
-function fitEdges(g) {
-  const graph = g.graph();
-  const points = g.edges().filter((e) => e.name.startsWith("e")).flatMap((e) => g.edge(e).points);
+function fitEdges(g2) {
+  const graph = g2.graph();
+  const points = g2.edges().filter((e) => e.name.startsWith("e")).flatMap((e) => g2.edge(e).points);
   if (!points.length) return;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const up = graph.marginy - Math.min(...ys);
-  if (up > 0) insertStrip(g, -Infinity, up);
+  if (up > 0) insertStrip(g2, -Infinity, up);
   const left = graph.marginx - Math.min(...xs);
-  if (left > 0) shiftRight(g, left);
+  if (left > 0) shiftRight(g2, left);
   graph.width = Math.max(graph.width, Math.max(...xs) + Math.max(left, 0) + graph.marginx);
   graph.height = Math.max(graph.height, Math.max(...ys) + Math.max(up, 0) + graph.marginy);
 }
-function shiftRight(g, d) {
-  for (const v of g.nodes()) g.node(v).x += d;
-  for (const e of g.edges()) {
-    const edge = g.edge(e);
+function shiftRight(g2, d) {
+  for (const v2 of g2.nodes()) g2.node(v2).x += d;
+  for (const e of g2.edges()) {
+    const edge = g2.edge(e);
     edge.points = edge.points.map((p) => ({ ...p, x: p.x + d }));
     if (edge.x !== void 0) edge.x += d;
   }
-  g.graph().width += d;
+  g2.graph().width += d;
 }
-function insertStrip(g, y2, d) {
-  for (const v of g.nodes()) {
-    const n = g.node(v);
-    if (v.startsWith("g") && top(n) < y2 && top(n) + n.height > y2) {
+function insertStrip(g2, y2, d) {
+  for (const v2 of g2.nodes()) {
+    const n = g2.node(v2);
+    if (v2.startsWith("g") && top(n) < y2 && top(n) + n.height > y2) {
       n.height += d;
       n.y += d / 2;
     } else if (n.y > y2) n.y += d;
   }
-  for (const e of g.edges()) {
-    const edge = g.edge(e);
+  for (const e of g2.edges()) {
+    const edge = g2.edge(e);
     edge.points = edge.points.map((p) => p.y > y2 ? { ...p, y: p.y + d } : p);
     if (edge.y !== void 0 && edge.y > y2) edge.y += d;
   }
-  g.graph().height += d;
+  g2.graph().height += d;
 }
 var top = (n) => n.y - n.height / 2;
-function placeLabels({ g, key, sizes }, { nodes, edges, groups }, widths, rtl, reserve) {
+function placeLabels({ g: g2, key, sizes }, { nodes, edges, groups }, widths, rtl, reserve) {
   const boxes = [];
   for (const n of nodes.values()) {
-    const { x: x2, y: y2 } = g.node(key.get(n.id));
-    const { width: w2, height: h2 } = sizes.get(n.id);
-    boxes.push([x2 - w2 / 2, y2 - h2 / 2, x2 + w2 / 2, y2 + h2 / 2]);
+    const { x: x2, y: y2 } = g2.node(key.get(n.id));
+    const { width: w2, height: h } = sizes.get(n.id);
+    boxes.push([x2 - w2 / 2, y2 - h / 2, x2 + w2 / 2, y2 + h / 2]);
   }
   const segments = [];
   edges.forEach((e, i) => {
-    const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
+    const data = g2.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
     const pts = data.points;
     for (let k = 1; k < pts.length; k++) segments.push([pts[k - 1], pts[k]]);
     if (e.label) {
-      const { width: w2, height: h2 } = edgeText(e.label);
-      boxes.push([data.x - w2 / 2, data.y - h2 / 2, data.x + w2 / 2, data.y + h2 / 2]);
+      const { width: w2, height: h } = edgeText(e.label);
+      boxes.push([data.x - w2 / 2, data.y - h / 2, data.x + w2 / 2, data.y + h / 2]);
     }
   });
   return groups.map((grp, i) => {
-    const c = g.node(gkey(i));
+    const c = g2.node(gkey(i));
     const left = c.x - c.width / 2;
     const right = left + c.width;
     const w2 = widths[i];
@@ -8108,7 +8303,7 @@ function placeLabels({ g, key, sizes }, { nodes, edges, groups }, widths, rtl, r
       const wide = [x02 - 10, y0 - 2, x02 + w2 + 10, y1 + 2];
       return ![...boxes, ...own].some((b) => overlaps(wide, b)) && !segments.some(([p, q3]) => segmentHits(p, q3, box));
     };
-    const room = g.hasNode(reserveKey(i)) ? g.node(reserveKey(i)) : null;
+    const room = g2.hasNode(reserveKey(i)) ? g2.node(reserveKey(i)) : null;
     const baselines = reserve.get(i) === "bottom" ? [top(c) + c.height - 6] : room ? [top(c) + 14, room.y + 4] : [top(c) + 14];
     for (const baseline2 of baselines) {
       const [y0, y1] = [baseline2 - 11, baseline2 + 4];
@@ -8146,10 +8341,10 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
   const rtl = pageDir === "rtl";
   const widths = groups.map((grp) => labelWidth(grp.name, pageDir));
   const { run: run2, spots, reserve } = reservedLayout(model, rankdir, rtl, widths);
-  const { g, key, sizes } = run2;
+  const { g: g2, key, sizes } = run2;
   if (warn) crossingWarnings(model, rankdir, run2, (alt) => reservedLayout(model, alt, rtl, widths).run).forEach(warn);
   const clusters = groups.map((grp, i) => {
-    const c = g.node(gkey(i));
+    const c = g2.node(gkey(i));
     const x2 = c.x - c.width / 2;
     const y2 = c.y - c.height / 2;
     const mark = deltaAttr(grp.state);
@@ -8159,25 +8354,25 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
   });
   const stepOf2 = new Map([.../* @__PURE__ */ new Set([...[...nodes.values()].map((n) => n.line), ...edges.map((e) => e.line)])].sort((a, b) => a - b).map((l3, k) => [l3, k]));
   const edgeSvg = edges.map((e, i) => {
-    const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
-    const pts = clipEnds(data.points, g.node(key.get(e.from)), nodes.get(e.from).shape, g.node(key.get(e.to)), nodes.get(e.to).shape);
+    const data = g2.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
+    const pts = clipEnds(data.points, g2.node(key.get(e.from)), nodes.get(e.from).shape, g2.node(key.get(e.to)), nodes.get(e.to).shape);
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge${e.dashed ? " am-edge--dashed" : ""}" d="${smoothPath(pts)}" marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : "";
     const open = `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
     if (!e.label) return `${open}${path}</g>`;
-    const { lines, width: w2, height: h2 } = edgeText(e.label);
-    return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w2 / 2)}" y="${f(data.y - h2 / 2)}" width="${f(w2)}" height="${f(h2)}" rx="3"/>${textLines(lines, data.x, data.y, LH2, "", pageDir)}</g></g>`;
+    const { lines, width: w2, height: h } = edgeText(e.label);
+    return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w2 / 2)}" y="${f(data.y - h / 2)}" width="${f(w2)}" height="${f(h)}" rx="3"/>${textLines(lines, data.x, data.y, LH2, "", pageDir)}</g></g>`;
   });
   const nodeSvg = [...nodes.values()].map((n) => {
-    const { x: x2, y: y2 } = g.node(key.get(n.id));
-    const { width: w2, height: h2, lines } = sizes.get(n.id);
-    const badge = badgeSvg(n.state, ...badgePoint(n.shape, x2, y2, w2, h2, rtl));
+    const { x: x2, y: y2 } = g2.node(key.get(n.id));
+    const { width: w2, height: h, lines } = sizes.get(n.id);
+    const badge = badgeSvg(n.state, ...badgePoint(n.shape, x2, y2, w2, h, rtl));
     const step = link?.node(n.label);
-    const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x2, y2, w2, h2, !rtl)) : "";
-    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}>${shapeSvg(n.shape, x2, y2, w2, h2)}${textLines(lines, x2, y2 + (n.shape === "db" ? 4 : 0), LH2, ' class="am-node-text"', pageDir)}${badge}${number}</g>`;
+    const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x2, y2, w2, h, !rtl)) : "";
+    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}>${shapeSvg(n.shape, x2, y2, w2, h)}${textLines(lines, x2, y2 + (n.shape === "db" ? 4 : 0), LH2, ' class="am-node-text"', pageDir)}${badge}${number}</g>`;
   });
-  const { width, height } = g.graph();
+  const { width, height } = g2.graph();
   const label = diagramLabel(ui, "flow", [...nodes.keys()].slice(0, 8));
   const heads = ["added", "removed"].filter((state) => edges.some((e) => e.state === state));
   return `${svgOpen(width, height, label, pageDir)}${arrowDefs(id, heads)}<g>${clusters.join("")}</g><g>${edgeSvg.join("")}</g><g>${nodeSvg.join("")}</g></svg>`;
@@ -8187,24 +8382,24 @@ function badgeSvg(state, x2, y2, step) {
   const at3 = step === void 0 ? "" : ` data-step="${step}"`;
   return `<g class="am-delta-badge am-delta-badge--${state}"${at3}${deltaAttr(state)} transform="translate(${f(x2)},${f(y2)})"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">${SIGN[state]}</text></g>`;
 }
-function badgePoint(shape, x2, y2, w2, h2, rtl = false) {
+function badgePoint(shape, x2, y2, w2, h, rtl = false) {
   const s = rtl ? -1 : 1;
-  if (shape === "diamond") return [x2 + s * (w2 / 4), y2 - h2 / 4];
-  if (shape === "round") return [x2 + s * (w2 / 2 - h2 * 0.15), y2 - h2 / 2 + h2 * 0.15];
-  return [x2 + s * (w2 / 2), y2 - h2 / 2];
+  if (shape === "diamond") return [x2 + s * (w2 / 4), y2 - h / 4];
+  if (shape === "round") return [x2 + s * (w2 / 2 - h * 0.15), y2 - h / 2 + h * 0.15];
+  return [x2 + s * (w2 / 2), y2 - h / 2];
 }
-function shapeSvg(shape, x2, y2, w2, h2) {
+function shapeSvg(shape, x2, y2, w2, h) {
   const l3 = x2 - w2 / 2;
-  const t = y2 - h2 / 2;
+  const t = y2 - h / 2;
   if (shape === "diamond") {
-    return `<polygon class="am-node-shape" points="${f(x2)},${f(t)} ${f(x2 + w2 / 2)},${f(y2)} ${f(x2)},${f(t + h2)} ${f(l3)},${f(y2)}"/>`;
+    return `<polygon class="am-node-shape" points="${f(x2)},${f(t)} ${f(x2 + w2 / 2)},${f(y2)} ${f(x2)},${f(t + h)} ${f(l3)},${f(y2)}"/>`;
   }
   if (shape === "db") {
     const ry = 7;
-    return `<path class="am-node-shape" d="M${f(l3)},${f(t + ry)} A${f(w2 / 2)},${ry} 0 0 1 ${f(l3 + w2)},${f(t + ry)} V${f(t + h2 - ry)} A${f(w2 / 2)},${ry} 0 0 1 ${f(l3)},${f(t + h2 - ry)} Z"/><path class="am-node-shape" d="M${f(l3)},${f(t + ry)} A${f(w2 / 2)},${ry} 0 0 0 ${f(l3 + w2)},${f(t + ry)}"/>`;
+    return `<path class="am-node-shape" d="M${f(l3)},${f(t + ry)} A${f(w2 / 2)},${ry} 0 0 1 ${f(l3 + w2)},${f(t + ry)} V${f(t + h - ry)} A${f(w2 / 2)},${ry} 0 0 1 ${f(l3)},${f(t + h - ry)} Z"/><path class="am-node-shape" d="M${f(l3)},${f(t + ry)} A${f(w2 / 2)},${ry} 0 0 0 ${f(l3 + w2)},${f(t + ry)}"/>`;
   }
-  const rx = shape === "round" ? h2 / 2 : 3;
-  return `<rect class="am-node-shape" x="${f(l3)}" y="${f(t)}" width="${f(w2)}" height="${f(h2)}" rx="${f(rx)}"/>`;
+  const rx = shape === "round" ? h / 2 : 3;
+  return `<rect class="am-node-shape" x="${f(l3)}" y="${f(t)}" width="${f(w2)}" height="${f(h)}" rx="${f(rx)}"/>`;
 }
 function clipEnds(points, from, fromShape, to, toShape) {
   const pts = points.map((p) => ({ ...p }));
@@ -8425,15 +8620,15 @@ function layout3(model, rankdir, id, ui, pageDir = "ltr", video = false, link) {
     const extra = room.get(key2) ?? {};
     return [key2, { ...n, shape: "rect", size: [box.width + (extra.x ?? 0), box.height + (extra.y ?? 0)] }];
   }));
-  const { g, key } = runLayout({ nodes: layoutNodes, edges: straight, groups: [] }, rankdir, rtl, [], /* @__PURE__ */ new Map());
+  const { g: g2, key } = runLayout({ nodes: layoutNodes, edges: straight, groups: [] }, rankdir, rtl, [], /* @__PURE__ */ new Map());
   const centre = (nodeId) => {
-    const { x: x2, y: y2 } = g.node(key.get(nodeId));
+    const { x: x2, y: y2 } = g2.node(key.get(nodeId));
     const extra = room.get(nodeId) ?? {};
     return { x: x2 - side * (extra.x ?? 0) / 2, y: y2 - (extra.y ?? 0) / 2 };
   };
   const stepOf2 = new Map(lines.map((line, i) => [line, i]));
   const drawn = straight.map((e, i) => {
-    const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
+    const data = g2.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
     return { e, data, points: clipEnds2(data.points, e, centre, boxes, room, nodes) };
   });
   const endsOf = (e) => {
@@ -8494,17 +8689,17 @@ function layout3(model, rankdir, id, ui, pageDir = "ltr", video = false, link) {
   for (const { e, data, points } of drawn) {
     for (const p of points) at3(p.x, p.y);
     if (e.label) {
-      const { width: w2, height: h2 } = edgeText(e.label);
-      at3(data.x - w2 / 2, data.y - h2 / 2);
-      at3(data.x + w2 / 2, data.y + h2 / 2);
+      const { width: w2, height: h } = edgeText(e.label);
+      at3(data.x - w2 / 2, data.y - h / 2);
+      at3(data.x + w2 / 2, data.y + h / 2);
     }
   }
   for (const { e, corners, label: label2 } of loopSpecs) {
     corners.forEach(([x2, y2]) => at3(x2, y2));
     if (label2) {
-      const { width: w2, height: h2 } = edgeText(e.label);
-      at3(label2.x - w2 / 2, label2.y - h2 / 2);
-      at3(label2.x + w2 / 2, label2.y + h2 / 2);
+      const { width: w2, height: h } = edgeText(e.label);
+      at3(label2.x - w2 / 2, label2.y - h / 2);
+      at3(label2.x + w2 / 2, label2.y + h / 2);
     }
   }
   const margin = 14;
@@ -8526,8 +8721,8 @@ function layout3(model, rankdir, id, ui, pageDir = "ltr", video = false, link) {
   return `${svgOpen(width, height, label, pageDir)}${arrowDefs(id, heads)}<g${shift}><g>${edgeSvg.join("")}</g><g>${loopsSvg.join("")}</g><g>${nodeSvg.join("")}</g>${empty}</g></svg>`;
 }
 function edgeLabelSvg(label, x2, y2, pageDir) {
-  const { lines, width: w2, height: h2 } = edgeText(label);
-  return `<g class="am-edge-label"><rect x="${f(x2 - w2 / 2)}" y="${f(y2 - h2 / 2)}" width="${f(w2)}" height="${f(h2)}" rx="3"/>${textLines(lines, x2, y2, LH3, "", pageDir)}</g>`;
+  const { lines, width: w2, height: h } = edgeText(label);
+  return `<g class="am-edge-label"><rect x="${f(x2 - w2 / 2)}" y="${f(y2 - h / 2)}" width="${f(w2)}" height="${f(h)}" rx="3"/>${textLines(lines, x2, y2, LH3, "", pageDir)}</g>`;
 }
 function clipEnds2(points, edge, centre, boxes, room, nodes) {
   const pts = points.map((p) => ({ ...p }));
@@ -8737,9 +8932,9 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
   const { entities } = model;
   const rels = relationships(model);
   const loops = rels.filter((rel) => rel.from === rel.to);
-  const g = new Uo.graphlib.Graph({ multigraph: true });
-  g.setGraph({ rankdir, nodesep: 44, ranksep: 62, marginx: 14, marginy: 14 });
-  g.setDefaultEdgeLabel(() => ({}));
+  const g2 = new Uo.graphlib.Graph({ multigraph: true });
+  g2.setGraph({ rankdir, nodesep: 44, ranksep: 62, marginx: 14, marginy: 14 });
+  g2.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...entities.keys()].map((name2, i) => [name2, `n${i}`]));
   const below = rankdir === "LR" || rankdir === "RL";
   const room = /* @__PURE__ */ new Map();
@@ -8753,23 +8948,23 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
   for (const entity of entities.values()) {
     const size = nodeSize2(entity);
     sizes.set(entity.name, size);
-    g.setNode(key.get(entity.name), { width: size.width, height: size.height + (room.get(entity.name) ?? 0) });
+    g2.setNode(key.get(entity.name), { width: size.width, height: size.height + (room.get(entity.name) ?? 0) });
   }
   const centre = (name2) => {
-    const { x: x2, y: y2 } = g.node(key.get(name2));
+    const { x: x2, y: y2 } = g2.node(key.get(name2));
     return { x: x2, y: y2 - (room.get(name2) ?? 0) / 2 };
   };
   rels.filter((rel) => rel.from !== rel.to).forEach((rel, i) => {
     const label2 = rel.label ? { label: rel.label, width: measure(rel.label, EDGE_FS2) + 10, height: 18, labelpos: "c" } : {};
-    g.setEdge(key.get(rel.from), key.get(rel.to), label2, `e${i}`);
+    g2.setEdge(key.get(rel.from), key.get(rel.to), label2, `e${i}`);
   });
-  Uo.layout(g, { customOrder: orderRanks });
+  Uo.layout(g2, { customOrder: orderRanks });
   const rtl = pageDir === "rtl";
-  if (rtl) mirrorLayout(g);
+  if (rtl) mirrorLayout(g2);
   const steps2 = [.../* @__PURE__ */ new Set([...[...entities.values()].map((e) => e.line), ...rels.map((r) => r.line)])].sort((a, b) => a - b);
   const stepOf2 = new Map(steps2.map((line, i) => [line, i]));
   const straight = rels.filter((rel) => rel.from !== rel.to).map((rel, i) => {
-    const data = g.edge({ v: key.get(rel.from), w: key.get(rel.to), name: `e${i}` });
+    const data = g2.edge({ v: key.get(rel.from), w: key.get(rel.to), name: `e${i}` });
     const points = data.points.map((p) => ({ ...p }));
     if (room.has(rel.from)) points[0] = clipToBox(centre(rel.from), sizes.get(rel.from), data.points[1]);
     if (room.has(rel.to)) points[points.length - 1] = clipToBox(centre(rel.to), sizes.get(rel.to), data.points[data.points.length - 2]);
@@ -8953,9 +9148,9 @@ User ..|> Store: implements
   render(text2, { args = "", uid, ui, dir = "ltr" }) {
     const { classes, relations } = parseClass(text2);
     const id = uid();
-    const g = new Uo.graphlib.Graph({ multigraph: true });
-    g.setGraph({ rankdir: args.match(/\b(TB|LR|BT|RL)\b/i)?.[1].toUpperCase() ?? "TB", nodesep: 44, ranksep: 64, marginx: 18, marginy: 18 });
-    g.setDefaultEdgeLabel(() => ({}));
+    const g2 = new Uo.graphlib.Graph({ multigraph: true });
+    g2.setGraph({ rankdir: args.match(/\b(TB|LR|BT|RL)\b/i)?.[1].toUpperCase() ?? "TB", nodesep: 44, ranksep: 64, marginx: 18, marginy: 18 });
+    g2.setDefaultEdgeLabel(() => ({}));
     const keys = new Map([...classes.keys()].map((name2, i) => [name2, `n${i}`]));
     for (const c of classes.values()) {
       const stereotype = c.kind === "class" ? [] : [c.kind];
@@ -8963,28 +9158,28 @@ User ..|> Store: implements
       const methods = c.members.filter((m) => METHOD.test(m));
       const groups = [[...stereotype, c.name], attributes, methods].filter((rows) => rows.length);
       const widths = groups.flatMap((rows, i) => rows.map((row, n) => measure(row, i || stereotype.length && !n ? DRAWING.field : DRAWING.node, { bold: c.hi })));
-      g.setNode(keys.get(c.name), { ...c, groups, width: Math.ceil(Math.max(100, ...widths.map((w2) => w2 + 2 * PAD2))), height: groups.reduce((n, rows) => n + rows.length * ROW + PAD2, 0) });
+      g2.setNode(keys.get(c.name), { ...c, groups, width: Math.ceil(Math.max(100, ...widths.map((w2) => w2 + 2 * PAD2))), height: groups.reduce((n, rows) => n + rows.length * ROW + PAD2, 0) });
     }
     relations.forEach((rel, i) => {
-      g.setEdge(keys.get(rel.from), keys.get(rel.to), {
+      g2.setEdge(keys.get(rel.from), keys.get(rel.to), {
         ...rel,
         width: rel.label ? measure(rel.label, DRAWING.edge) + 12 : 0,
         height: rel.label ? 20 : 0,
         labelpos: "c"
       }, `e${i}`);
     });
-    Uo.layout(g, { customOrder: orderRanks });
-    if (dir === "rtl") mirrorLayout(g);
-    const edges = g.edges().map((edge) => {
-      const rel = g.edge(edge);
+    Uo.layout(g2, { customOrder: orderRanks });
+    if (dir === "rtl") mirrorLayout(g2);
+    const edges = g2.edges().map((edge) => {
+      const rel = g2.edge(edge);
       const diamond = rel.kind === "*--" || rel.kind === "o--";
       const marker = diamond ? rel.kind === "*--" ? "filled" : "diamond" : rel.kind.includes("|>") ? "triangle" : "open";
       const end = rel.kind === "--" ? "" : ` marker-${diamond ? "start" : "end"}="url(#${id}-${marker})"`;
       const label = rel.label ? `<g class="am-edge-label"><rect x="${f(rel.x - rel.width / 2)}" y="${f(rel.y - 10)}" width="${f(rel.width)}" height="20" rx="3"/>${textLines([rel.label], rel.x, rel.y, ROW, "", dir)}</g>` : "";
       return `<g data-step="${rel.line - 1}"><path class="am-edge${rel.kind.startsWith("..") ? " am-edge--dashed" : ""}" d="${smoothPath(rel.points)}"${end}/>${label}</g>`;
     });
-    const nodes = g.nodes().map((key) => {
-      const c = g.node(key);
+    const nodes = g2.nodes().map((key) => {
+      const c = g2.node(key);
       const x2 = c.x - c.width / 2;
       const y2 = c.y - c.height / 2;
       let top2 = y2;
@@ -9000,7 +9195,7 @@ User ..|> Store: implements
       return `<g class="am-node am-node--rect${c.hi ? " am-node--hi" : ""}" data-key="${esc(c.name)}" data-step="${c.line - 1}"><rect class="am-node-shape" x="${f(x2)}" y="${f(y2)}" width="${f(c.width)}" height="${f(c.height)}" rx="3"/>${rows}</g>`;
     });
     const defs = `<defs>${[["triangle", "M0,0 L10,5 L0,10 Z"], ["diamond", "M0,5 L6,0 L12,5 L6,10 Z"], ["filled", "M0,5 L6,0 L12,5 L6,10 Z"], ["open", "M1,1 L9,5 L1,9"]].map(([kind2, path]) => `<marker id="${id}-${kind2}" viewBox="-1 -1 14 12" refX="${kind2 === "diamond" || kind2 === "filled" ? 12 : 10}" refY="5" markerWidth="12" markerHeight="10" orient="auto-start-reverse"><path class="${kind2 === "filled" ? "am-arrow" : kind2 === "open" ? "am-edge" : "am-class-hollow"}" d="${path}"/></marker>`).join("")}</defs>`;
-    return `<figure class="am-diagram am-class">${svgOpen(g.graph().width, g.graph().height, diagramLabel(ui, "class", [...classes.keys()]), dir)}${defs}${edges.join("")}${nodes.join("")}</svg></figure>`;
+    return `<figure class="am-diagram am-class">${svgOpen(g2.graph().width, g2.graph().height, diagramLabel(ui, "class", [...classes.keys()]), dir)}${defs}${edges.join("")}${nodes.join("")}</svg></figure>`;
   }
 };
 
@@ -9135,12 +9330,12 @@ function previewEnd(lines, openIdx) {
   const indent = open[1].length;
   const raw = RAW_PREVIEW.has(open[2].toLowerCase());
   const body = lines.map((line) => line.slice(Math.min(indent, line.match(/^\s*/)[0].length)));
-  for (let j2 = openIdx + 1; j2 < lines.length; j2++) {
-    const end = lines[j2].match(PREVIEW_CLOSE);
-    if (end && end[1].length === indent) return j2;
-    const mark = raw ? null : body[j2].match(FENCE_MARK)?.[1];
-    const close = mark ? fenceClose(body, j2, mark) : -1;
-    if (close !== -1) j2 = close;
+  for (let j = openIdx + 1; j < lines.length; j++) {
+    const end = lines[j].match(PREVIEW_CLOSE);
+    if (end && end[1].length === indent) return j;
+    const mark = raw ? null : body[j].match(FENCE_MARK)?.[1];
+    const close = mark ? fenceClose(body, j, mark) : -1;
+    if (close !== -1) j = close;
   }
   return -1;
 }
@@ -9359,19 +9554,19 @@ function legendSvg({ items }, left, top2, { rtl, dir }, W3) {
 var stepGroup = (i, cls, title, inner) => `<g data-step="${i}" class="${cls}">${title}${inner}</g>`;
 var squash = (s) => s.replace(/\s/g, "");
 var tooltip = (label, shown2) => squash(label) === squash(shown2) ? "" : `<title>${esc(label)}</title>`;
-function valueAxis(m, { axisX, width, y: y2, W: W3, X: X3 }) {
+function valueAxis(m, { axisX, width, y: y2, W: W3, X: X2 }) {
   const left = m.rtl ? W3 - axisX - width : axisX;
   return m.range.ticks.flatMap((t) => [
     `<line class="${t === 0 ? "am-ch-zero" : "am-ch-grid"}" x1="${f(left)}" y1="${f(y2(t))}" x2="${f(left + width)}" y2="${f(y2(t))}"/>`,
-    text("am-ch-tick", X3(axisX - 6), y2(t), m.tick(t), m.dir, ' text-anchor="end" dominant-baseline="central"')
+    text("am-ch-tick", X2(axisX - 6), y2(t), m.tick(t), m.dir, ' text-anchor="end" dominant-baseline="central"')
   ]);
 }
-function categoryLabel(plan, i, label, cx, catTop, { X: X3, rtl, dir }) {
+function categoryLabel(plan, i, label, cx, catTop, { X: X2, rtl, dir }) {
   if (plan.lines) {
-    return { svg: plan.lines[i].map((l3, j2) => text("am-ch-cat", X3(cx), catTop + 11 + j2 * LH5, l3, dir, ' text-anchor="middle"')).join(""), tip: "" };
+    return { svg: plan.lines[i].map((l3, j) => text("am-ch-cat", X2(cx), catTop + 11 + j * LH5, l3, dir, ' text-anchor="middle"')).join(""), tip: "" };
   }
   const shown2 = plan.shown[i];
-  const [ax, ay] = [X3(cx + 3), catTop + 4];
+  const [ax, ay] = [X2(cx + 3), catTop + 4];
   const svg = text("am-ch-cat", ax, ay, shown2, dir, ` text-anchor="end" transform="rotate(${rtl ? SLANT : -SLANT} ${f(ax)} ${f(ay)})"`);
   return { svg, tip: tooltip(label, shown2) };
 }
@@ -9398,7 +9593,7 @@ function drawBars(data, { horizontal = false, unit = "", dir = "ltr", label }) {
     dir,
     anyHi: rows.some((r) => r.hi)
   };
-  m.tick = (v) => `${fmt(v)}${unit}`;
+  m.tick = (v2) => `${fmt(v2)}${unit}`;
   const box = horizontal ? horizontalBars(m) : verticalBars(m);
   return `${svgOpen(box.width, box.height, label, dir)}${box.body.join("")}</svg>`;
 }
@@ -9415,7 +9610,7 @@ function planCategories(labels2, from, to) {
 function verticalBars(m) {
   const { rows, count: count2, range, labels: labels2, rtl, dir } = m;
   const n = rows.length;
-  const valueW = labels2 ? Math.max(...rows.flatMap((r) => r.values.map((v) => measure(m.tick(v), FS4.val)))) : 0;
+  const valueW = labels2 ? Math.max(...rows.flatMap((r) => r.values.map((v2) => measure(m.tick(v2), FS4.val)))) : 0;
   const barMax = Math.min(64, Math.max(BAR_W[count2], labels2 ? Math.ceil(valueW) + 4 : 0));
   const budget = Math.floor(MAX_WIDTH / n);
   const natural = Math.min(budget, count2 * barMax + (count2 - 1) * GAP + GUTTER);
@@ -9433,26 +9628,26 @@ function verticalBars(m) {
   const catTop = plotBottom + (negLabels ? 18 : 8);
   const catH = plan.lines ? Math.max(...plan.lines.map((ls) => ls.length)) * LH5 + 4 : Math.max(...plan.shown.map((l3) => measure(l3, FS4.cat))) * SIN + 12;
   const height = catTop + catH + PAD3;
-  const X3 = mirror(W3, rtl);
+  const X2 = mirror(W3, rtl);
   const rectX = (x2, w2) => rtl ? W3 - x2 - w2 : x2;
-  const y2 = (v) => plotTop + (range.max - v) / (range.max - range.min) * PLOT_H;
+  const y2 = (v2) => plotTop + (range.max - v2) / (range.max - range.min) * PLOT_H;
   const y0 = y2(0);
   const body = [legendSvg(legend, PAD3, PAD3, m, W3)];
-  body.push(...valueAxis(m, { axisX, width: n * slot, y: y2, W: W3, X: X3 }));
+  body.push(...valueAxis(m, { axisX, width: n * slot, y: y2, W: W3, X: X2 }));
   for (const [i, row] of rows.entries()) {
     const x0 = axisX + i * slot;
     const cx = x0 + slot / 2;
     const gx = x0 + (slot - (count2 * bw + (count2 - 1) * GAP)) / 2;
-    const parts = row.values.map((v, k) => {
+    const parts = row.values.map((v2, k) => {
       const x2 = gx + k * (bw + GAP);
-      const h2 = Math.max(Math.abs(y2(v) - y0), v === 0 ? 0 : 1);
-      const top2 = v >= 0 ? y0 - h2 : y0;
-      const bar = `<rect class="${barClass(m, row, k)}" x="${f(rectX(x2, bw))}" y="${f(top2)}" width="${bw}" height="${f(h2)}" rx="2"/>`;
+      const h = Math.max(Math.abs(y2(v2) - y0), v2 === 0 ? 0 : 1);
+      const top2 = v2 >= 0 ? y0 - h : y0;
+      const bar = `<rect class="${barClass(m, row, k)}" x="${f(rectX(x2, bw))}" y="${f(top2)}" width="${bw}" height="${f(h)}" rx="2"/>`;
       if (!labels2) return bar;
-      const at3 = v >= 0 ? top2 - 4 : top2 + h2 + FS4.val + 1;
-      return bar + text("am-ch-val", X3(x2 + bw / 2), at3, m.tick(v), dir, ' text-anchor="middle"');
+      const at3 = v2 >= 0 ? top2 - 4 : top2 + h + FS4.val + 1;
+      return bar + text("am-ch-val", X2(x2 + bw / 2), at3, m.tick(v2), dir, ' text-anchor="middle"');
     });
-    const cat = categoryLabel(plan, i, row.label, cx, catTop, { X: X3, rtl, dir });
+    const cat = categoryLabel(plan, i, row.label, cx, catTop, { X: X2, rtl, dir });
     body.push(rowGroup(m, row, i, cat.tip, parts.join("") + cat.svg));
   }
   return { width: W3, height, body };
@@ -9464,10 +9659,10 @@ function horizontalBars(m) {
   const catW = Math.max(...lines.flat().map((l3) => measure(l3, FS4.cat)));
   const bh = BAR_H[count2];
   const rowH = Math.max(count2 * bh + (count2 - 1) * GAP + 12, Math.max(...lines.map((ls) => ls.length)) * LH5 + 6);
-  const rel = (v) => (v - range.min) / (range.max - range.min) * PLOT_W;
-  const widths = rows.map((r) => r.values.map((v) => labels2 ? measure(m.tick(v), FS4.val) : 0));
-  const after = labels2 ? Math.max(0, ...rows.flatMap((r, i) => r.values.map((v, k) => v >= 0 ? rel(v) + 4 + widths[i][k] - PLOT_W : 0))) : 0;
-  const before = labels2 ? Math.max(0, ...rows.flatMap((r, i) => r.values.map((v, k) => v < 0 ? widths[i][k] + 4 - rel(v) : 0))) : 0;
+  const rel = (v2) => (v2 - range.min) / (range.max - range.min) * PLOT_W;
+  const widths = rows.map((r) => r.values.map((v2) => labels2 ? measure(m.tick(v2), FS4.val) : 0));
+  const after = labels2 ? Math.max(0, ...rows.flatMap((r, i) => r.values.map((v2, k) => v2 >= 0 ? rel(v2) + 4 + widths[i][k] - PLOT_W : 0))) : 0;
+  const before = labels2 ? Math.max(0, ...rows.flatMap((r, i) => r.values.map((v2, k) => v2 < 0 ? widths[i][k] + 4 - rel(v2) : 0))) : 0;
   const tickHalf = Math.max(...range.ticks.map((t) => measure(m.tick(t), FS4.tick))) / 2;
   const catX = PAD3 + catW;
   const axisX = Math.max(catX + 8 + before, PAD3 + tickHalf);
@@ -9476,29 +9671,29 @@ function horizontalBars(m) {
   const plotTop = PAD3 + legend.height + 4;
   const plotBottom = plotTop + n * rowH;
   const height = plotBottom + 22 + PAD3;
-  const X3 = mirror(W3, rtl);
-  const x2 = (v) => axisX + rel(v);
+  const X2 = mirror(W3, rtl);
+  const x2 = (v2) => axisX + rel(v2);
   const x0 = x2(0);
   const body = [legendSvg(legend, PAD3, PAD3, m, W3)];
   for (const t of range.ticks) {
     const line = t === 0 ? "am-ch-zero" : "am-ch-grid";
-    body.push(`<line class="${line}" x1="${f(X3(x2(t)))}" y1="${f(plotTop)}" x2="${f(X3(x2(t)))}" y2="${f(plotBottom)}"/>`);
-    body.push(text("am-ch-tick", X3(x2(t)), plotBottom + 14, m.tick(t), dir, ' text-anchor="middle"'));
+    body.push(`<line class="${line}" x1="${f(X2(x2(t)))}" y1="${f(plotTop)}" x2="${f(X2(x2(t)))}" y2="${f(plotBottom)}"/>`);
+    body.push(text("am-ch-tick", X2(x2(t)), plotBottom + 14, m.tick(t), dir, ' text-anchor="middle"'));
   }
   for (const [i, row] of rows.entries()) {
     const top2 = plotTop + i * rowH;
     const gy = top2 + (rowH - (count2 * bh + (count2 - 1) * GAP)) / 2;
-    const parts = row.values.map((v, k) => {
+    const parts = row.values.map((v2, k) => {
       const by = gy + k * (bh + GAP);
-      const [from, to] = [Math.min(x0, x2(v)), Math.max(x0, x2(v))];
-      const w2 = Math.max(to - from, v === 0 ? 0 : 1);
+      const [from, to] = [Math.min(x0, x2(v2)), Math.max(x0, x2(v2))];
+      const w2 = Math.max(to - from, v2 === 0 ? 0 : 1);
       const bar = `<rect class="${barClass(m, row, k)}" x="${f(rtl ? W3 - from - w2 : from)}" y="${f(by)}" width="${f(w2)}" height="${bh}" rx="2"/>`;
       if (!labels2) return bar;
-      const end = v >= 0 ? x2(v) + 4 : x2(v) - 4;
-      return bar + text("am-ch-val", X3(end), by + bh / 2, m.tick(v), dir, ` text-anchor="${v >= 0 ? "start" : "end"}" dominant-baseline="central"`);
+      const end = v2 >= 0 ? x2(v2) + 4 : x2(v2) - 4;
+      return bar + text("am-ch-val", X2(end), by + bh / 2, m.tick(v2), dir, ` text-anchor="${v2 >= 0 ? "start" : "end"}" dominant-baseline="central"`);
     });
     const first = top2 + rowH / 2 - (lines[i].length - 1) * LH5 / 2;
-    const name2 = lines[i].map((l3, j2) => text("am-ch-cat", X3(catX), first + j2 * LH5, l3, dir, ' text-anchor="end" dominant-baseline="central"')).join("");
+    const name2 = lines[i].map((l3, j) => text("am-ch-cat", X2(catX), first + j * LH5, l3, dir, ' text-anchor="end" dominant-baseline="central"')).join("");
     body.push(rowGroup(m, row, i, tooltip(row.label, lines[i].join(" ")), parts.join("") + name2));
   }
   return { width: W3, height, body };
@@ -9525,7 +9720,7 @@ function drawLines(data, { unit = "", dir = "ltr", label }) {
     dir,
     anyHi: rows.some((r) => r.hi)
   };
-  m.tick = (v) => `${fmt(v)}${unit}`;
+  m.tick = (v2) => `${fmt(v2)}${unit}`;
   m.carries = (row) => row.hi || count2 === 1 && rows.length <= MAX_VALUE_LABELS2;
   const box = lineChart(m);
   return `${svgOpen(box.width, box.height, label, dir)}${box.body.join("")}</svg>`;
@@ -9533,7 +9728,7 @@ function drawLines(data, { unit = "", dir = "ltr", label }) {
 function shownRows(rows, step) {
   const his = [];
   for (const [i, r] of rows.entries()) if (r.hi && (!his.length || i - his.at(-1) >= step)) his.push(i);
-  return rows.map((r, i) => his.includes(i) ? true : i % step === 0 && his.every((h2) => Math.abs(h2 - i) >= step));
+  return rows.map((r, i) => his.includes(i) ? true : i % step === 0 && his.every((h) => Math.abs(h - i) >= step));
 }
 function planAxis(rows, slot) {
   const labels2 = rows.map((r) => r.label);
@@ -9547,25 +9742,25 @@ function planAxis(rows, slot) {
   const shown2 = labels2.map((l3) => shorten(l3, SLANT_MAX, FS4.cat));
   return { show, lines: null, shown: shown2, widths: shown2.map((l3) => measure(l3, FS4.cat)) };
 }
-function valueLabels(m, X3, x2, values, ys, { valleys, end, bottom }) {
-  const label = (k, px2, py, extra) => text(`am-ch-val am-ch-s${k + 1}`, X3(px2), py, m.tick(values[k]), m.dir, extra);
-  if (ys.length === 1) return text("am-ch-val", X3(x2), valleys[0] ? ys[0] + LABEL_GAP + FS4.val : ys[0] - LABEL_GAP, m.tick(values[0]), m.dir, ' text-anchor="middle"');
+function valueLabels(m, X2, x2, values, ys, { valleys, end, bottom }) {
+  const label = (k, px2, py, extra) => text(`am-ch-val am-ch-s${k + 1}`, X2(px2), py, m.tick(values[k]), m.dir, extra);
+  if (ys.length === 1) return text("am-ch-val", X2(x2), valleys[0] ? ys[0] + LABEL_GAP + FS4.val : ys[0] - LABEL_GAP, m.tick(values[0]), m.dir, ' text-anchor="middle"');
   const order = ys.map((y2, k) => k).sort((a, b) => ys[a] - ys[b]);
   const at3 = order.map((k) => ys[k]);
-  for (let j2 = 1; j2 < at3.length; j2++) at3[j2] = Math.max(at3[j2], at3[j2 - 1] + MIN_APART);
+  for (let j = 1; j < at3.length; j++) at3[j] = Math.max(at3[j], at3[j - 1] + MIN_APART);
   let limit = bottom;
-  for (let j2 = at3.length - 1; j2 >= 0; j2--) {
-    at3[j2] = Math.min(at3[j2], limit);
-    limit = at3[j2] - MIN_APART;
+  for (let j = at3.length - 1; j >= 0; j--) {
+    at3[j] = Math.min(at3[j], limit);
+    limit = at3[j] - MIN_APART;
   }
   const [px, anchor] = end === "end" ? [x2 + DOT_HI + LABEL_SIDE, "start"] : [x2 - DOT_HI - LABEL_SIDE, "end"];
-  return order.map((k, j2) => label(k, px, at3[j2], ` text-anchor="${anchor}" dominant-baseline="central"`)).join("");
+  return order.map((k, j) => label(k, px, at3[j], ` text-anchor="${anchor}" dominant-baseline="central"`)).join("");
 }
-function segment(X3, [x0, y0], [x1, y1], [hi0, hi1], k) {
+function segment(X2, [x0, y0], [x1, y1], [hi0, hi1], k) {
   const len = Math.hypot(x1 - x0, y1 - y0);
   const [dx, dy] = [(x1 - x0) / len, (y1 - y0) / len];
   const [r0, r1] = [hi0 ? DOT_HI : DOT2, hi1 ? DOT_HI : DOT2];
-  return `<path class="am-ch-line am-ch-s${k + 1}" d="M${f(X3(x0 + dx * r0))},${f(y0 + dy * r0)} L${f(X3(x1 - dx * r1))},${f(y1 - dy * r1)}"/>`;
+  return `<path class="am-ch-line am-ch-s${k + 1}" d="M${f(X2(x0 + dx * r0))},${f(y0 + dy * r0)} L${f(X2(x1 - dx * r1))},${f(y1 - dy * r1)}"/>`;
 }
 function lineChart(m) {
   const { rows, range, rtl, dir } = m;
@@ -9574,7 +9769,7 @@ function lineChart(m) {
   const plan = planAxis(rows, slot);
   const labelled = rows.map((r) => m.carries(r));
   const anyLabels = labelled.some(Boolean);
-  const valueW = rows.map((r, i) => labelled[i] ? Math.max(...r.values.map((v) => measure(m.tick(v), FS4.val, { bold: m.count > 1 }))) : 0);
+  const valueW = rows.map((r, i) => labelled[i] ? Math.max(...r.values.map((v2) => measure(m.tick(v2), FS4.val, { bold: m.count > 1 }))) : 0);
   const tickW = Math.max(...range.ticks.map((t) => measure(m.tick(t), FS4.tick)));
   const columnEnd = (i) => (i + 0.5) / n > COLUMN_END ? "start" : "end";
   const over2 = rows.map((r, i) => {
@@ -9593,24 +9788,24 @@ function lineChart(m) {
   const catTop = plotBottom + (anyLabels ? 22 : 8);
   const catH = plan.lines ? Math.max(...plan.lines.map((ls) => ls ? ls.length : 0)) * LH5 + 4 : Math.max(...plan.shown.map((l3, i) => plan.show[i] ? measure(l3, FS4.cat) : 0)) * SIN + 12;
   const height = catTop + catH + PAD3;
-  const X3 = mirror(W3, rtl);
-  const y2 = (v) => plotTop + (range.max - v) / (range.max - range.min) * PLOT_H;
+  const X2 = mirror(W3, rtl);
+  const y2 = (v2) => plotTop + (range.max - v2) / (range.max - range.min) * PLOT_H;
   const cx = (i) => axisX + (i + 0.5) * slot;
   const body = [legendSvg(legend, PAD3, PAD3, m, W3)];
-  body.push(...valueAxis(m, { axisX, width: plotW, y: y2, W: W3, X: X3 }));
+  body.push(...valueAxis(m, { axisX, width: plotW, y: y2, W: W3, X: X2 }));
   for (const [i, row] of rows.entries()) {
     const parts = [];
-    if (row.hi) parts.push(`<line class="am-ch-guide" x1="${f(X3(cx(i)))}" y1="${f(plotTop)}" x2="${f(X3(cx(i)))}" y2="${f(plotBottom)}"/>`);
-    if (i > 0) parts.push(...row.values.map((v, k) => segment(X3, [cx(i - 1), y2(rows[i - 1].values[k])], [cx(i), y2(v)], [rows[i - 1].hi, row.hi], k)));
-    parts.push(...row.values.map((v, k) => `<circle class="am-ch-dot am-ch-s${k + 1}" cx="${f(X3(cx(i)))}" cy="${f(y2(v))}" r="${row.hi ? DOT_HI : DOT2}"/>`));
+    if (row.hi) parts.push(`<line class="am-ch-guide" x1="${f(X2(cx(i)))}" y1="${f(plotTop)}" x2="${f(X2(cx(i)))}" y2="${f(plotBottom)}"/>`);
+    if (i > 0) parts.push(...row.values.map((v2, k) => segment(X2, [cx(i - 1), y2(rows[i - 1].values[k])], [cx(i), y2(v2)], [rows[i - 1].hi, row.hi], k)));
+    parts.push(...row.values.map((v2, k) => `<circle class="am-ch-dot am-ch-s${k + 1}" cx="${f(X2(cx(i)))}" cy="${f(y2(v2))}" r="${row.hi ? DOT_HI : DOT2}"/>`));
     if (labelled[i]) {
-      const around2 = (j2, k) => rows[j2]?.values[k];
-      const valleys = row.values.map((v, k) => i > 0 && i < n - 1 && around2(i - 1, k) > v && around2(i + 1, k) > v);
-      parts.push(valueLabels(m, X3, cx(i), row.values, row.values.map(y2), { valleys, end: columnEnd(i), bottom: plotBottom }));
+      const around2 = (j, k) => rows[j]?.values[k];
+      const valleys = row.values.map((v2, k) => i > 0 && i < n - 1 && around2(i - 1, k) > v2 && around2(i + 1, k) > v2);
+      parts.push(valueLabels(m, X2, cx(i), row.values, row.values.map(y2), { valleys, end: columnEnd(i), bottom: plotBottom }));
     }
     let tip = "";
     if (plan.show[i]) {
-      const cat = categoryLabel(plan, i, row.label, cx(i), catTop, { X: X3, rtl, dir });
+      const cat = categoryLabel(plan, i, row.label, cx(i), catTop, { X: X2, rtl, dir });
       parts.push(cat.svg);
       tip = cat.tip;
     }
@@ -9636,9 +9831,9 @@ function drawPie(data, { unit = "", dir = "ltr", label }) {
   const anyHi = rows.some((r) => r.hi);
   const lines = rows.map((r) => fitLines(r.label, LABEL_MAX2, 2, FS4.legend));
   const labelW = Math.max(...lines.flat().map((l3) => measure(l3, FS4.legend)));
-  const shown2 = values.map((v) => `${fmt(v)}${unit}`);
+  const shown2 = values.map((v2) => `${fmt(v2)}${unit}`);
   const asShares = unit === "%";
-  const shares = asShares ? [] : values.map((v) => percent(v, total));
+  const shares = asShares ? [] : values.map((v2) => percent(v2, total));
   const valueW = Math.max(...shown2.map((s) => measure(s, FS4.legend)));
   const shareW = asShares ? 0 : Math.max(...shares.map((s) => measure(s, FS4.legend)));
   const heights = lines.map((ls) => Math.max(ls.length * LH5 + ROW_PAD, 24));
@@ -9647,10 +9842,10 @@ function drawPie(data, { unit = "", dir = "ltr", label }) {
   const H2 = Math.ceil(Math.max(2 * R2, legendH) + 2 * PAD3);
   const W3 = Math.ceil(PAD3 + 2 * R2 + GAP2 + legendW + PAD3);
   const [cx, cy] = [PAD3 + R2, H2 / 2];
-  const X3 = mirror(W3, rtl);
+  const X2 = mirror(W3, rtl);
   const lx = PAD3 + 2 * R2 + GAP2;
   const [valueX, shareX] = [lx + SW + labelW + COL_GAP + valueW, lx + legendW];
-  const at3 = (r, turn2) => `${f(X3(cx + r * Math.sin(turn2 * TAU)))},${f(cy - r * Math.cos(turn2 * TAU))}`;
+  const at3 = (r, turn2) => `${f(X2(cx + r * Math.sin(turn2 * TAU)))},${f(cy - r * Math.cos(turn2 * TAU))}`;
   const [outer, inner] = rtl ? [0, 1] : [1, 0];
   const ring = (r, from, to, sweep) => `A${r},${r} 0 0 ${sweep} ${at3(r, (from + to) / 2)} A${r},${r} 0 0 ${sweep} ${at3(r, to)}`;
   const slice = (from, to) => to - from > 1 - 1e-9 ? `M${at3(R2, from)} ${ring(R2, from, to, outer)} Z M${at3(R_IN, from)} ${ring(R_IN, from, to, inner)} Z` : `M${at3(R2, from)} ${ring(R2, from, to, outer)} L${at3(R_IN, to)} ${ring(R_IN, to, from, inner)} Z`;
@@ -9663,14 +9858,14 @@ function drawPie(data, { unit = "", dir = "ltr", label }) {
     const parts = [];
     if (span > 0) parts.push(`<path class="am-ch-slice am-ch-s${i + 1}" d="${slice(turn, turn + span)}"/>`);
     parts.push(`<rect class="am-ch-sw am-ch-s${i + 1}" x="${f(rtl ? W3 - lx - 10 : lx)}" y="${f(mid2 - 5)}" width="10" height="10" rx="2"/>`);
-    parts.push(...lines[i].map((l3, j2) => text("am-ch-leg", X3(lx + SW), first + j2 * LH5, l3, dir, ' dominant-baseline="central"')));
-    parts.push(text("am-ch-num", X3(valueX), mid2, shown2[i], dir, ' text-anchor="end" dominant-baseline="central"'));
-    if (!asShares) parts.push(text("am-ch-num", X3(shareX), mid2, shares[i], dir, ' text-anchor="end" dominant-baseline="central"'));
+    parts.push(...lines[i].map((l3, j) => text("am-ch-leg", X2(lx + SW), first + j * LH5, l3, dir, ' dominant-baseline="central"')));
+    parts.push(text("am-ch-num", X2(valueX), mid2, shown2[i], dir, ' text-anchor="end" dominant-baseline="central"'));
+    if (!asShares) parts.push(text("am-ch-num", X2(shareX), mid2, shares[i], dir, ' text-anchor="end" dominant-baseline="central"'));
     body.push(stepGroup(i, `am-ch-row${anyHi ? row.hi ? " is-hi" : " is-dim" : ""}`, tooltip(row.label, lines[i].join(" ")), parts.join("")));
     turn += span;
     top2 += heights[i];
   }
-  if (!asShares) body.push(totalText(fmt(total), unit, X3(cx), cy, dir));
+  if (!asShares) body.push(totalText(fmt(total), unit, X2(cx), cy, dir));
   return `${svgOpen(W3, H2, label, dir)}${body.join("")}</svg>`;
 }
 function totalText(total, unit, x2, y2, dir) {
@@ -9787,24 +9982,37 @@ function dataTable({ series, rows }, { type, unit }, words3) {
   const shares = pie && unit !== "%";
   const names2 = pie ? [series?.[0] ?? words3.value, ...shares ? [words3.share] : []] : series;
   const head = names2 ? `<thead><tr><td></td>${names2.map((s) => `<th scope="col">${esc(s)}</th>`).join("")}</tr></thead>` : "";
-  const body = rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${r.values.map((v) => cell(fmt(v) + unit)).join("")}${shares ? cell(percent(r.values[0], total)) : ""}</tr>`);
+  const body = rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${r.values.map((v2) => cell(fmt(v2) + unit)).join("")}${shares ? cell(percent(r.values[0], total)) : ""}</tr>`);
   return `<details class="am-ch-data${pie ? " am-ch-data--pie" : ""}"><summary>${esc(words3.data)}</summary><div class="am-table-wrap"><table>${head}<tbody>${body.join("")}</tbody></table></div></details>`;
 }
 
 // src/components/steps.js
 var steps_default = {
   name: "steps",
-  summary: "Link a diagram and a code block: click an item, see its lines and note",
+  summary: "Link a diagram to a code block, or walk through it step by step with an explanation per step",
   syntax: `\`\`\`steps
 <item> <line or range>: <note>
 \`\`\`
-- Put it in a panel with one code block and one flow, state or tree diagram. The block draws nothing itself: it ties the two together, and the pair takes the place of whichever of the two you wrote first.
-- <item> is the text of an item in the diagram, exactly as the diagram writes it (a flow node, a state, a tree entry). The lines are the last number or the range before the colon, N or N-M. The note is one short sentence. The first colon ends the item, so an item cannot hold a colon: to link a tree entry such as "Part 1: Writing rules", rename that entry in the diagram so it has no colon. Spaces around the dash of a range are fine (1 - 2).
+- Two modes. With a code block in the panel, a step links an item to lines of the code (below). With a diagram and no code block, a step is an item and its explanation (explain mode, at the end). The block draws nothing itself: it ties the pieces together, and they take the place of whichever of them you wrote first.
+- Code mode: put it in a panel with one code block and, optionally, one flow, state or tree diagram. <item> is the text of an item in the diagram, exactly as the diagram writes it (a flow node, a state, a tree entry). The lines are the last number or the range before the colon, N or N-M. The note is one short sentence. The first colon ends the item, so an item cannot hold a colon: to link a tree entry such as "Part 1: Writing rules", rename that entry in the diagram so it has no colon. Spaces around the dash of a range are fine (1 - 2).
 - Line numbers are the ones the code block shows: the file's own numbers with src= and lines=, the numbers from start=, else from 1. A linked code block always shows its line numbers.
 - The steps run in the order you write them. A diagram item with no step stays a plain item. Write no diagram, and the block is a step-by-step walkthrough of the code: the items are then just names for the steps.
 - On the page a click on an item boxes its lines, shows its note above them and marks its edges; a click on a line number picks the step that covers the line; the bar above the pair has Previous, Next and the step count; the arrow keys move and Esc clears. Side by side from about 720px of width, stacked below it.
 - In print, in a PNG or PDF and with no script, the page shows no bar and no boxes. Every step is numbered on its item and beside its first line, and a numbered list of the steps follows the pair.
-- \`am render\` reports, with the draft line: an item that is not in the diagram or that matches more than one, the same item in two steps, a range outside the code block, two steps whose lines overlap, a panel with no code block or with more than one code block or diagram, a second steps block, an image in a step, an item that ends with "-", an item whose diagram entry holds a colon, a steps block inside an ask option, a diagram type that is not linked yet (er, class, sequence, timeline and chart), and a diff block.`,
+- Explain mode: put it in a panel with one flow, state or tree diagram and no code block, and write each step as <item>: <explanation>. The item is everything before the first colon, with no line numbers, so it may end in a number ("Step 2: ..."). The explanation is one short sentence of inline Markdown, and may be empty. The pair is the diagram and a numbered list of the steps, in the order you wrote the diagram and the steps block. Explain mode example:
+
+\`\`\`flow LR
+Order -> Pay -> Ship
+\`\`\`
+
+\`\`\`steps
+Order: The customer places the order.
+Pay: The payment is taken.
+Ship: The warehouse sends the parcel.
+\`\`\`
+
+- Explain mode on the page: the list stays beside the diagram; a click on an item or on a list entry, Enter or Space on either, the arrow keys, Previous and Next pick a step, which lights the item and its edges and marks its entry in the list. Esc clears. There is no note bar, because the list carries the explanation. Print, PNG, PDF and no script show the numbered badges on the diagram and the numbered list.
+- \`am render\` reports, with the draft line: an item that is not in the diagram or that matches more than one, the same item in two steps, a range outside the code block, two steps whose lines overlap, a panel with neither a code block nor a diagram, a panel with more than one code block or diagram, a second steps block, an image in a step, an item that ends with "-" (code mode), an item whose diagram entry holds a colon, a steps block inside an ask option, a diagram type that is not linked yet (er, class, sequence, timeline and chart), and a diff block. In explain mode a step written with lines ("Item 3-4: ...") is an item that is not in the diagram, and the message says that a step has no line numbers there.`,
   example: "```steps\nUser 1-2: The user starts the request.\nGateway 3: The gateway checks it.\nService 4-5: The service does the work.\n```",
   // A whole panel for am help steps and the docs: a code block, a diagram and the steps that link them.
   specimen: "```js start=1\nconst request = receive(input);\nconst user = authenticate(request);\nconst result = await service.run(user);\nrespond(result);\n```\n\n```flow LR\nGateway -> Auth -> Service\n```\n\n```steps\nGateway 1: The request comes in.\nAuth 2: The user is checked.\nService 3-4: The service runs, then the answer goes back.\n```",
@@ -9850,7 +10058,7 @@ var CHOICES = Object.freeze({
   outline: ["left", "right"]
 });
 function applyOverrides(meta, overrides, choices = CHOICES) {
-  const set = Object.entries(overrides).filter(([, v]) => v !== void 0);
+  const set = Object.entries(overrides).filter(([, v2]) => v2 !== void 0);
   for (const [key, value] of set) {
     if (choices[key] && !choices[key].includes(String(value))) {
       throw new ParseError(`Invalid ${key} value "${value}". Choose one of: ${choices[key].join(" | ")}`, 0);
@@ -10049,20 +10257,20 @@ function fenceClose2(lines, openIdx, mark) {
 }
 function findColonClose(lines, openIdx, marker, name2) {
   const stack = [marker.length];
-  for (let j2 = openIdx + 1; j2 < lines.length; j2++) {
+  for (let j = openIdx + 1; j < lines.length; j++) {
     if (name2 === "ask") {
-      const end = previewEnd(lines, j2);
+      const end = previewEnd(lines, j);
       if (end !== -1) {
-        j2 = end;
+        j = end;
         continue;
       }
     }
-    const line = lines[j2];
+    const line = lines[j];
     const mark = line.match(FENCE_MARK2)?.[1];
     if (mark) {
-      const close2 = fenceClose2(lines, j2, mark);
+      const close2 = fenceClose2(lines, j, mark);
       if (close2 === -1) continue;
-      j2 = close2;
+      j = close2;
       continue;
     }
     const open = line.match(COLON_OPEN);
@@ -10073,14 +10281,14 @@ function findColonClose(lines, openIdx, marker, name2) {
     const close = line.match(COLON_CLOSE);
     if (!close || close[1].length < stack[stack.length - 1]) continue;
     stack.pop();
-    if (!stack.length) return j2;
+    if (!stack.length) return j;
   }
   return -1;
 }
 function findFenceClose(lines, openIdx, marker) {
   const closeRe = new RegExp(`^${marker[0] === "`" ? "`" : "~"}{${marker.length},}\\s*$`);
-  for (let j2 = openIdx + 1; j2 < lines.length; j2++) {
-    if (closeRe.test(lines[j2])) return j2;
+  for (let j = openIdx + 1; j < lines.length; j++) {
+    if (closeRe.test(lines[j])) return j;
   }
   return -1;
 }
@@ -10186,10 +10394,10 @@ ${head}<div class="am-panel-body">${panel.html}</div>
 }
 var RESERVED = /* @__PURE__ */ new Set(["template", "theme", "style", "mode", "cols", "title", "subtitle", "lang", "outline", "file"]);
 function headHtml(meta, introHtml, language = {}) {
-  const extras = Object.entries(meta).filter(([k, v]) => !RESERVED.has(k) && v !== "");
+  const extras = Object.entries(meta).filter(([k, v2]) => !RESERVED.has(k) && v2 !== "");
   const names2 = language.metaKeys ?? {};
-  const value = (v) => language.dir === "rtl" ? `<bdi${hasRtl(v) ? ' dir="rtl"' : ""}>${esc(v)}</bdi>` : esc(v);
-  const metaRow = extras.length ? `<div class="am-head-meta">${extras.map(([k, v]) => `<span><b>${esc(names2[k.toLowerCase()] ?? k)}</b>${value(v)}</span>`).join("")}</div>` : "";
+  const value = (v2) => language.dir === "rtl" ? `<bdi${hasRtl(v2) ? ' dir="rtl"' : ""}>${esc(v2)}</bdi>` : esc(v2);
+  const metaRow = extras.length ? `<div class="am-head-meta">${extras.map(([k, v2]) => `<span><b>${esc(names2[k.toLowerCase()] ?? k)}</b>${value(v2)}</span>`).join("")}</div>` : "";
   const sub = meta.subtitle ? `<p class="am-sub">${esc(meta.subtitle)}</p>` : "";
   const intro = introHtml ? `<div class="am-intro am-md">${introHtml}</div>` : "";
   return `<header class="am-head"><h1>${esc(meta.title || "Untitled")}</h1>${sub}${metaRow}${intro}</header>`;
@@ -10274,7 +10482,7 @@ var TEMPLATES = { sheet, doc };
 
 // src/themes/index.js
 var block = (selector, vars) => `${selector} {
-${Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`).join("\n")}
+${Object.entries(vars).map(([k, v2]) => `  ${k}: ${v2};`).join("\n")}
 }`;
 function tokenCss(sel, { common = {}, light = {}, dark = {} }, fixedMode) {
   const baseScheme = fixedMode === "dark" ? "dark" : "light";
@@ -10522,9 +10730,9 @@ function checkUnit(text2, line, kind2, out, family) {
     }
   }
   const lexical = [
-    ...(englishRules ? EN_RE : []).flatMap(({ re: re3, suggestion }) => [...text2.matchAll(re3)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion }))),
-    ...(chineseRules ? ZH_LIGHT_VERBS : []).flatMap(({ re: re3, label }) => [...text2.matchAll(re3)].map((m) => ({ index: m.index, rule: "word", message: `light verb "${m[0]}" (${label})`, suggestion: `use "${m[1]}"` }))),
-    ...(chineseRules ? ZH_WORDS : []).flatMap(({ re: re3, suggestion }) => [...text2.matchAll(re3)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion })))
+    ...(englishRules ? EN_RE : []).flatMap(({ re: re2, suggestion }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion }))),
+    ...(chineseRules ? ZH_LIGHT_VERBS : []).flatMap(({ re: re2, label }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `light verb "${m[0]}" (${label})`, suggestion: `use "${m[1]}"` }))),
+    ...(chineseRules ? ZH_WORDS : []).flatMap(({ re: re2, suggestion }) => [...text2.matchAll(re2)].map((m) => ({ index: m.index, rule: "word", message: `not recommended: "${m[0]}"`, suggestion })))
   ];
   out.push(...lexical.sort((a, b) => a.index - b.index).map(({ index, ...w2 }) => ({ line, ...w2 })));
   for (const s of sentences) {
@@ -10623,7 +10831,7 @@ function detectLang(text2) {
     } else if (/[a-z]/i.test(ch)) {
       latin++;
     } else {
-      const script = SCRIPT_LANGUAGES.find(([re3]) => re3.test(ch));
+      const script = SCRIPT_LANGUAGES.find(([re2]) => re2.test(ch));
       if (script) others.set(script[1], (others.get(script[1]) ?? 0) + 1);
     }
   }
@@ -11138,7 +11346,7 @@ function exists(path) {
 }
 
 // src/sha256.js
-var K3 = Uint32Array.from({ length: 64 }, (_2, i) => {
+var K2 = Uint32Array.from({ length: 64 }, (_2, i) => {
   let n = 2;
   for (let seen = 0; ; n++) {
     let prime = true;
@@ -11157,7 +11365,7 @@ function sha256Base64(text2) {
   const view = new DataView(padded.buffer);
   view.setUint32(padded.length - 8, Math.floor(data.length * 8 / 2 ** 32));
   view.setUint32(padded.length - 4, data.length * 8 >>> 0);
-  const h2 = Uint32Array.from([2, 3, 5, 7, 11, 13, 17, 19], (p) => Math.floor(Math.sqrt(p) % 1 * 2 ** 32));
+  const h = Uint32Array.from([2, 3, 5, 7, 11, 13, 17, 19], (p) => Math.floor(Math.sqrt(p) % 1 * 2 ** 32));
   const w2 = new Uint32Array(64);
   for (let at3 = 0; at3 < padded.length; at3 += 64) {
     for (let i = 0; i < 16; i++) w2[i] = view.getUint32(at3 + i * 4);
@@ -11166,12 +11374,12 @@ function sha256Base64(text2) {
       const s1 = rotr(w2[i - 2], 17) ^ rotr(w2[i - 2], 19) ^ w2[i - 2] >>> 10;
       w2[i] = w2[i - 16] + s0 + w2[i - 7] + s1 >>> 0;
     }
-    let [a, b, c, d, e, f2, g, hh] = h2;
+    let [a, b, c, d, e, f2, g2, hh] = h;
     for (let i = 0; i < 64; i++) {
-      const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f2 ^ ~e & g) + K3[i] + w2[i] >>> 0;
+      const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f2 ^ ~e & g2) + K2[i] + w2[i] >>> 0;
       const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
-      hh = g;
-      g = f2;
+      hh = g2;
+      g2 = f2;
       f2 = e;
       e = d + t1 >>> 0;
       d = c;
@@ -11179,12 +11387,12 @@ function sha256Base64(text2) {
       b = a;
       a = t1 + t2 >>> 0;
     }
-    [a, b, c, d, e, f2, g, hh].forEach((v, i) => {
-      h2[i] = h2[i] + v >>> 0;
+    [a, b, c, d, e, f2, g2, hh].forEach((v2, i) => {
+      h[i] = h[i] + v2 >>> 0;
     });
   }
   const out = new Uint8Array(32);
-  h2.forEach((v, i) => new DataView(out.buffer).setUint32(i * 4, v));
+  h.forEach((v2, i) => new DataView(out.buffer).setUint32(i * 4, v2));
   return btoa(String.fromCharCode(...out));
 }
 
@@ -11218,22 +11426,25 @@ var quote = (labels2) => [...new Set(labels2.map((l3) => String(l3).replace(/`/g
 function pickBlocks(rest, first, problem) {
   const codes = rest.filter(isCode);
   const diagrams = rest.filter((b) => b.type === "fence" && DIAGRAMS.has(b.lang));
-  if (codes.length === 0) return problem("steps: needs a code block in the same panel; add the code the steps walk through", first.line);
+  if (codes.length === 0 && diagrams.length === 0) return problem("steps: needs a code block or a diagram in the same panel; add the code the steps walk through, or the diagram they explain", first.line);
   if (codes.length > 1) return problem(`steps: link one code block, not ${codes.length}; give each code block its own panel and steps block`, first.line);
   if (diagrams.length > 1) return problem(`steps: link one diagram, not ${diagrams.length}; give each diagram its own panel and steps block`, first.line);
   const [code] = codes;
   const [diagram] = diagrams;
-  if (code.lang === "diff") return problem("steps: a diff block is not linked; link a code block, which shows its own line numbers", first.line);
+  if (code?.lang === "diff") return problem("steps: a diff block is not linked; link a code block, which shows its own line numbers", first.line);
   if (diagram && !LINKED.includes(diagram.lang)) {
     return problem(`steps: ${article(diagram.lang)} ${diagram.lang} diagram is not linked yet; steps links flow, state and tree diagrams`, first.line);
   }
   return { code, diagram };
 }
+var EXPLAIN_EXAMPLE = "```flow\nCart -> Pay -> Ship\n```\n\n```steps\nCart: The customer fills the cart.\nPay: The payment goes through.\nShip: The warehouse sends the parcel.\n```";
 function renderPanel(blocks, ctx, host) {
   const { renderBlocks: renderBlocks2, RenderError: RenderError2 } = host;
   const [first, ...extra] = blocks.filter((b) => isFence(b, "steps"));
   if (!first || ctx.video) return renderBlocks2(blocks, ctx);
-  const example = COMPONENTS.get("steps").example;
+  const rest = blocks.filter((b) => !isFence(b, "steps"));
+  const explain = !rest.some(isCode) && rest.some((b) => b.type === "fence" && DIAGRAMS.has(b.lang));
+  const example = explain ? EXPLAIN_EXAMPLE : COMPONENTS.get("steps").example;
   const problem = (message, line) => {
     const err = new RenderError2(message, { line, component: "steps", example });
     if (!ctx.errors) throw err;
@@ -11242,20 +11453,19 @@ function renderPanel(blocks, ctx, host) {
   };
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
   for (const b of extra) problem("steps: one steps block per panel; put the second one under its own ## heading, with its own code block", b.line);
-  const rest = blocks.filter((b) => !isFence(b, "steps"));
   const picked = pickBlocks(rest, first, problem);
   if (!picked) return renderBlocks2(rest, ctx);
   let steps2;
   try {
-    steps2 = parseSteps(first.text);
+    steps2 = parseSteps(first.text, picked.code ? "code" : "explain");
   } catch (err) {
     if (!(err instanceof ComponentError)) throw err;
     problem(err.message, first.line + (err.line || 0));
     return renderBlocks2(rest, ctx);
   }
-  return assemble({ rest, ...picked, steps: steps2, first }, ctx, host, problem);
+  return assemble({ blocks, rest, ...picked, steps: steps2, first }, ctx, host, problem);
 }
-function assemble({ rest, code, diagram, steps: steps2, first }, ctx, host, problem) {
+function assemble({ blocks, rest, code, diagram, steps: steps2, first }, ctx, host, problem) {
   const { renderBlocks: renderBlocks2, renderBlock: renderBlock2, RenderError: RenderError2 } = host;
   const attempt = (draw2) => {
     try {
@@ -11266,22 +11476,22 @@ function assemble({ rest, code, diagram, steps: steps2, first }, ctx, host, prob
       return null;
     }
   };
-  const codeHtml = attempt(() => renderBlock2({ ...code, linked: true }, ctx));
-  if (codeHtml === null) return renderBlocks2(rest.filter((b) => b !== code), ctx);
+  const codeHtml = code ? attempt(() => renderBlock2({ ...code, linked: true }, ctx)) : null;
+  if (code && codeHtml === null) return renderBlocks2(rest.filter((b) => b !== code), ctx);
   const link = makeLink(steps2, ctx.ui);
   const diagramHtml = diagram ? attempt(() => renderBlock2({ ...diagram, link }, ctx)) : "";
   if (diagramHtml === null) return renderBlocks2(rest.filter((b) => b !== diagram), ctx);
   checkSteps(steps2, { link, hasDiagram: Boolean(diagram), codeHtml }, (message, step) => problem(message, first.line + step.line));
-  const codePart = markCodeLines(codeHtml, steps2);
   const diagramPart = diagram ? `<div class="am-steps-diagram">${groupSvg(diagramHtml)}</div>` : "";
-  const diagramFirst = Boolean(diagram) && rest.indexOf(diagram) < rest.indexOf(code);
-  const pair = diagramFirst ? `${diagramPart}${codePart}` : `${codePart}${diagramPart}`;
-  const block2 = stepsBlock(pair, steps2, ctx.ui);
-  const members = new Set([diagram, code].filter(Boolean));
-  const at3 = rest.map((b, i) => members.has(b) ? i : -1).filter((i) => i >= 0);
+  const second = code ? markCodeLines(codeHtml, steps2) : explainList(steps2, ctx.ui);
+  const secondFirst = blocks.indexOf(code ?? first) < blocks.indexOf(diagram);
+  const pair = diagram && secondFirst ? `${second}${diagramPart}` : `${diagramPart}${second}`;
+  const block2 = stepsBlock(pair, steps2, ctx.ui, code ? "code" : "explain");
+  const members = new Set([diagram, code ?? first].filter(Boolean));
+  const at3 = blocks.map((b, i) => members.has(b) ? i : -1).filter((i) => i >= 0);
   const [head, tail] = [Math.min(...at3), Math.max(...at3)];
   const part = (list2) => list2.length ? renderBlocks2(list2, ctx) : "";
-  const others = (from, to) => rest.slice(from, to).filter((b) => !members.has(b));
+  const others = (from, to) => blocks.slice(from, to).filter((b) => !members.has(b) && !isFence(b, "steps"));
   return [part(others(0, head)), block2, part(others(head, tail)), part(others(tail))].filter(Boolean).join("\n");
 }
 function shownLines(codeHtml) {
@@ -11292,8 +11502,10 @@ function colonLabel(step, labels2) {
   const starts = [step.item, step.head].map((t) => `${normalize(t)}:`);
   return labels2.map(normalize).find((l3) => starts.some((prefix) => l3.startsWith(prefix)));
 }
+var LINES_HINT = "; with no code block, a step has no line numbers";
+var endsInNumber = (text2) => /\s\d+(?:\s*-\s*\d+)?$/.test(text2);
 function checkSteps(steps2, { link, hasDiagram, codeHtml }, report) {
-  const shown2 = shownLines(codeHtml);
+  const shown2 = codeHtml === null ? null : shownLines(codeHtml);
   const taken = /* @__PURE__ */ new Map();
   steps2.forEach((step, i) => {
     if (hasDiagram) {
@@ -11303,10 +11515,12 @@ function checkSteps(steps2, { link, hasDiagram, codeHtml }, report) {
       if (count2 === 0) {
         const withColon = colonLabel(step, link.seen);
         if (withColon) return report(`steps: a linked item cannot contain a colon, because the first colon ends the item; rename the diagram entry "${withColon}" so it has no colon`, step);
-        return report(`steps: "${step.item}" is not an item of the diagram; write the text of an item exactly as the diagram does${quote(link.seen) ? ` (${quote(link.seen)})` : ""}`, step);
+        const hint = !shown2 && endsInNumber(step.item) ? LINES_HINT : "";
+        return report(`steps: "${step.item}" is not an item of the diagram; write the text of an item exactly as the diagram does${quote(link.seen) ? ` (${quote(link.seen)})` : ""}${hint}`, step);
       }
       if (count2 > 1) return report(`steps: "${step.item}" matches ${count2} items of the diagram; give those items different text`, step);
     }
+    if (!shown2) return;
     if (step.from < shown2.from || step.to > shown2.to) {
       const where = step.from === step.to ? `${linesName(step)} is not in` : `${linesName(step)} are not all in`;
       return report(`steps: ${where} the code block (lines ${shown2.from}-${shown2.to})`, step);
@@ -11702,9 +11916,9 @@ function coerce2(key, raw, themes2) {
   if (!spec) throw new ConfigError(`No setting named "${key}". Available: ${Object.keys(CONFIG_KEYS).join(" | ")}`);
   if (spec.type === "bool") {
     if (typeof raw === "boolean") return raw;
-    const v2 = String(raw).trim().toLowerCase();
-    if (TRUE.has(v2)) return true;
-    if (FALSE.has(v2)) return false;
+    const v3 = String(raw).trim().toLowerCase();
+    if (TRUE.has(v3)) return true;
+    if (FALSE.has(v3)) return false;
     throw new ConfigError(`${key} accepts only on / off`);
   }
   if (spec.type === "number") {
@@ -11716,15 +11930,15 @@ function coerce2(key, raw, themes2) {
     return n;
   }
   if (spec.type === "path") {
-    const v2 = String(raw).trim();
-    if (!v2) return spec.default;
-    if (v2.includes("\0")) throw new ConfigError(`${key} must be a folder path`);
-    return v2;
+    const v3 = String(raw).trim();
+    if (!v3) return spec.default;
+    if (v3.includes("\0")) throw new ConfigError(`${key} must be a folder path`);
+    return v3;
   }
-  const v = String(raw).trim();
+  const v2 = String(raw).trim();
   const choices = configChoices(key, themes2);
-  if (!choices.includes(v)) throw new ConfigError(`Invalid ${key} value "${v}". Choose one of: ${choices.join(" | ")}`);
-  return v;
+  if (!choices.includes(v2)) throw new ConfigError(`Invalid ${key} value "${v2}". Choose one of: ${choices.join(" | ")}`);
+  return v2;
 }
 function readStored(env) {
   const file = configPath(env);
@@ -11740,12 +11954,12 @@ function readConfig(env = process.env, themes2 = loadThemes(amHome(env))) {
   const { stored, warning } = readStored(env);
   const values = defaults();
   const warnings = [warning];
-  for (const [k, v] of Object.entries(stored)) {
+  for (const [k, v2] of Object.entries(stored)) {
     if (!CONFIG_KEYS[k]) continue;
     try {
-      values[k] = coerce2(k, v, themes2);
+      values[k] = coerce2(k, v2, themes2);
     } catch {
-      if (k === "theme") warnings.push(`The default theme "${v}" cannot be used (${themes2.problem(String(v), "page")}); using ${values.theme}`);
+      if (k === "theme") warnings.push(`The default theme "${v2}" cannot be used (${themes2.problem(String(v2), "page")}); using ${values.theme}`);
     }
   }
   return { values, stored, warning: warnings.filter(Boolean).join("; ") || void 0, path: configPath(env) };
@@ -12715,26 +12929,26 @@ function macVoiceFor(voices, language) {
   const named = voiceHints(language)?.say;
   const wanted = [language, implied.region && `${implied.language}-${implied.region}`, named].filter(Boolean).map(localeKey);
   for (const locale of new Set(wanted)) {
-    const voice = bestVoice(voices.filter((v) => localeKey(v.locale) === locale), base);
+    const voice = bestVoice(voices.filter((v2) => localeKey(v2.locale) === locale), base);
     if (voice) return voice;
   }
-  return bestVoice(voices.filter((v) => localeKey(v.locale).split("_")[0] === base), base);
+  return bestVoice(voices.filter((v2) => localeKey(v2.locale).split("_")[0] === base), base);
 }
 function espeakVoiceFor(voices, language) {
   const base = baseLanguage(language);
   const name2 = voiceHints(language)?.espeak ?? base;
   if (!voices.length) return name2;
-  const installed = voices.includes(name2) || voices.includes(base) || voices.some((v) => v.startsWith(`${base}-`));
+  const installed = voices.includes(name2) || voices.includes(base) || voices.some((v2) => v2.startsWith(`${base}-`));
   return installed ? name2 : null;
 }
 var localeKey = (locale) => String(locale).toLowerCase().replace(/-/g, "_");
 function bestVoice(candidates, base) {
   if (!candidates.length) return null;
   for (const name2 of PREFERRED_VOICES[base] ?? []) {
-    const hit = candidates.find((v) => stripName(v.name) === name2);
+    const hit = candidates.find((v2) => stripName(v2.name) === name2);
     if (hit) return hit.name;
   }
-  const own = candidates.filter((v) => !SHARED_VOICES.has(stripName(v.name)));
+  const own = candidates.filter((v2) => !SHARED_VOICES.has(stripName(v2.name)));
   return (own[0] ?? candidates[0]).name;
 }
 var stripName = (name2) => name2.replace(/\s*[(（].*$/, "");
@@ -12881,7 +13095,7 @@ function mixTrack(clips, starts, duration) {
   clips.forEach((clip, i) => {
     if (!clip) return;
     const s0 = Math.round(starts[i] * SAMPLE_RATE);
-    for (let j2 = 0; j2 < clip.length && s0 + j2 < total; j2++) track[s0 + j2] = clip[j2];
+    for (let j = 0; j < clip.length && s0 + j < total; j++) track[s0 + j] = clip[j];
   });
   return wav(track);
 }
@@ -12979,7 +13193,7 @@ function formatClock(seconds) {
 function titleScene(meta, introHtml, { scenes, duration }, ui) {
   const mmss = formatClock(duration);
   const cells = [[ui.drawn, "Answer me with HTML"], [ui.date, timestamp().slice(0, 10)], [ui.scenes, String(scenes)], [ui.duration, mmss]];
-  const block2 = `<div class="amv-titleblock">${cells.map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join("")}</div>`;
+  const block2 = `<div class="amv-titleblock">${cells.map(([k, v2]) => `<div><b>${esc(k)}</b><span>${esc(v2)}</span></div>`).join("")}</div>`;
   return `<section class="amv-scene amv-scene--title" data-i="0">
 <div class="amv-title-wrap"><h1 class="amv-title">${esc(meta.title || "Answer me with HTML")}</h1>${meta.subtitle ? `<p class="amv-subtitle">${esc(meta.subtitle)}</p>` : ""}${introHtml ? `<div class="amv-intro">${introHtml}</div>` : ""}${block2}</div>
 </section>`;
@@ -13214,9 +13428,9 @@ function connect(url) {
             pending.delete(msgId);
             fail(new ExportError(`Chrome is not responding (${method} took more than ${CDP_TIMEOUT_MS / 1e3} seconds)`));
           }, CDP_TIMEOUT_MS);
-          pending.set(msgId, { ok: (v) => {
+          pending.set(msgId, { ok: (v2) => {
             clearTimeout(timer);
-            ok(v);
+            ok(v2);
           }, fail: (e) => {
             clearTimeout(timer);
             fail(e);
@@ -15310,7 +15524,7 @@ function summaryLine(result) {
   if (result.beats !== void 0) {
     return `video \xB7 ${meta.theme} \xB7 ${count(stats.panels, "scene")} \xB7 ${count(result.beats, "beat")} \xB7 ${result.duration.toFixed(1)}s \xB7 voice: ${result.voiceName}`;
   }
-  const comps = Object.entries(stats.components).map(([k, v]) => `${k}\xD7${v}`).join(" ");
+  const comps = Object.entries(stats.components).map(([k, v2]) => `${k}\xD7${v2}`).join(" ");
   return `${meta.template} \xB7 ${meta.theme} \xB7 ${count(stats.panels, "panel")}${comps ? ` \xB7 ${comps}` : ""}`;
 }
 var count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -15330,7 +15544,7 @@ function printHints(config, { env, io, print }) {
       scriptPath: io.scriptPath,
       background: Boolean(io.background)
     });
-    hints.forEach((h2) => print(h2));
+    hints.forEach((h) => print(h));
   } catch {
   }
 }
@@ -15430,7 +15644,7 @@ function reportError(e, fail) {
   }
   throw e;
 }
-var showValue = (v) => typeof v === "boolean" ? v ? "on" : "off" : String(v);
+var showValue = (v2) => typeof v2 === "boolean" ? v2 ? "on" : "off" : String(v2);
 function cmdConfig(args, { print, fail, env, themes: themes2 }) {
   const [action, key, value] = args;
   try {
