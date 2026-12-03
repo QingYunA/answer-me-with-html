@@ -200,6 +200,7 @@
 
   async function rasterize() {
     await document.fonts?.ready;
+    const { scrollX: left, scrollY: top } = window;
     // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same
     // for image export); the page goes live again right after.
     const live = [...document.querySelectorAll('.am-steps--live')];
@@ -220,6 +221,8 @@
     } finally {
       hideComments.remove();
       for (const el of live) el.classList.add('am-steps--live');
+      // A page that fits the window while they are hidden scrolls to the top, and the browser does not scroll it back.
+      window.scrollTo({ left, top, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = new Image();

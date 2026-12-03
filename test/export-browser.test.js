@@ -747,3 +747,62 @@ test('export: Download PNG leaves the comment box and button out, keeps the size
   assert.equal(r.open.panelHeight, r.closed.panelHeight, `the panel with the box has the same height as without (${JSON.stringify(r)})`);
   assert.deepEqual(r.live, { boxHidden: false, boxDisplayed: true, buttonDisplayed: true, expanded: 'true', value: 'Please check the value of 42.' }, 'afterwards the page still shows the open box with the typed text');
 });
+
+// Open the first panel's comment box once the layout has settled, scroll to the end and, when asked, Download PNG.
+const OPEN_SCROLL_EXPORT = (exportToo) => `(async () => {
+  ${UI}
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await document.fonts.ready;
+  await sleep(600);
+  const button = document.querySelector('.am-panel .am-comment-btn');
+  const closed = document.documentElement.scrollHeight;
+  button.click();
+  await sleep(50);
+  const open = document.documentElement.scrollHeight;
+  if (!${exportToo}) return { closed, open };
+  let drawn = false;
+  const origDraw = CanvasRenderingContext2D.prototype.drawImage;
+  const origClick = HTMLAnchorElement.prototype.click;
+  CanvasRenderingContext2D.prototype.drawImage = function (...args) { drawn = true; return origDraw.apply(this, args); };
+  HTMLAnchorElement.prototype.click = function () {};
+  try {
+    window.scrollTo(0, open);
+    await sleep(50);
+    const before = window.scrollY;
+    download.click();
+    for (let i = 0; i < 400 && !drawn; i++) await sleep(25);
+    for (let i = 0; i < 200 && toggle.getAttribute('aria-busy') === 'true'; i++) await sleep(25);
+    await sleep(50);
+    return { closed, open, innerHeight, before, after: window.scrollY, boxOpen: button.getAttribute('aria-expanded') };
+  } finally {
+    CanvasRenderingContext2D.prototype.drawImage = origDraw;
+    HTMLAnchorElement.prototype.click = origClick;
+  }
+})()`;
+
+test('export: Download PNG leaves the page where the reader scrolled it, on a page that fits the window once the comment box is hidden', { skip: SKIP }, async () => {
+  // A doc page: one column, so its height does not depend on the window's.
+  const doc = join(tmp, 'doc.html');
+  writeFileSync(doc, renderDoc('---\nlang: en\ntemplate: doc\n---\n## A\nThe value is 42.\n\n## B\nA second panel.\n\n## C\nA third panel.\n', {}, {}, {}).html);
+  const viewport = (height) => send('Emulation.setDeviceMetricsOverride', { width: 1024, height, deviceScaleFactor: 1, mobile: false });
+  const fresh = async () => {
+    await load(pathToFileURL(doc).href);
+    await evaluate('localStorage.clear()');
+    await load(pathToFileURL(doc).href);
+  };
+  try {
+    await viewport(200);
+    await fresh();
+    const { closed, open } = await evaluate(OPEN_SCROLL_EXPORT(false));
+    // Hiding the box for the picture then makes the page fit the window: the browser scrolls it to the top, and scroll anchoring
+    // does not bring the reader back from there.
+    await viewport(Math.round((closed + open) / 2));
+    await fresh();
+    const r = await evaluate(OPEN_SCROLL_EXPORT(true));
+    assert.ok(r.closed <= r.innerHeight && r.before > 0, `the case is real: the page fits the window with no box open and scrolls with one (${JSON.stringify(r)})`);
+    assert.equal(r.after, r.before, `the page stays where the reader scrolled it (${JSON.stringify(r)})`);
+    assert.equal(r.boxOpen, 'true', 'and the box stays open');
+  } finally {
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+});
