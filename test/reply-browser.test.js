@@ -95,6 +95,7 @@ let cdp;
 let session;
 let file;
 let closingFile;
+let openCommentsFile;
 let previewFile;
 let cardsFile;
 
@@ -124,6 +125,12 @@ before(async () => {
   am('config', 'set', 'close_after_reply', 'on');
   closingFile = join(tmp, 'closing.html');
   am('render', join(tmp, 'd.md'), '-o', closingFile, '--no-open');
+  // The same draft, made while comments_open is on.
+  const commentsHome = join(tmp, 'comments-home');
+  const commentsAm = (...args) => execFileSync(process.execPath, [join(ROOT, 'bin/am.js'), ...args], { env: { ...process.env, AM_NO_UPDATE_CHECK: '1', AM_HOME: commentsHome }, stdio: 'pipe' });
+  commentsAm('config', 'set', 'comments_open', 'on');
+  openCommentsFile = join(tmp, 'comments-open.html');
+  commentsAm('render', join(tmp, 'd.md'), '-o', openCommentsFile, '--no-open');
   writeFileSync(join(tmp, 'preview.md'), PREVIEW_DRAFT);
   previewFile = join(tmp, 'preview.html');
   execFileSync(process.execPath, [join(ROOT, 'bin/am.js'), 'render', join(tmp, 'preview.md'), '-o', previewFile, '--no-open'], {
@@ -199,6 +206,34 @@ test('reply: picks and comments become one reply, and both survive a reload', { 
     open: !document.querySelector('#panel-C .am-comment').hidden,
   })`);
   assert.deepEqual(after, { memcached: true, comment: 'Make the TTL a setting.', open: true });
+});
+
+test('comments open: empty comment boxes start open and count as no comments', { skip: SKIP }, async () => {
+  await load(openCommentsFile);
+  const state = await evaluate(`(() => ({
+    buttons: document.querySelectorAll('.am-comment-btn').length,
+    open: [...document.querySelectorAll('.am-comment')].map((wrap) => !wrap.hidden),
+    expanded: [...document.querySelectorAll('.am-comment-btn')].map((btn) => btn.getAttribute('aria-expanded')),
+    values: [...document.querySelectorAll('.am-comment textarea')].map((box) => box.value),
+    marked: document.querySelectorAll('.am-comment-btn--on').length,
+    barHidden: document.querySelector('.am-reply-bar').hidden,
+  }))()`);
+  assert.equal(state.buttons, 4);
+  assert.deepEqual(state.open, [true, true, true, true]);
+  assert.deepEqual(state.expanded, ['true', 'true', 'true', 'true']);
+  assert.deepEqual(state.values, ['', '', '', '']);
+  assert.equal(state.marked, 0);
+  assert.equal(state.barHidden, true);
+  // The reader can still close a box and open it again; an open empty box adds no comment to the reply.
+  await evaluate('document.querySelector("#panel-C .am-comment-btn").click()');
+  assert.equal(await evaluate('document.querySelector("#panel-C .am-comment").hidden'), true);
+  await evaluate('document.querySelector("#panel-C .am-comment-btn").click()');
+  assert.equal(await evaluate('document.querySelector("#panel-C .am-comment").hidden'), false);
+  const reply = await evaluate(`(() => {
+    document.querySelector('[data-am="reply"]').click();
+    return document.querySelector('dialog.am-reply textarea').value;
+  })()`);
+  assert.doesNotMatch(reply, /^ {2}> /m);
 });
 
 test('reply: a mock ask, suggested control, real ask and panel inside a preview stay out of the reply', { skip: SKIP }, async () => {
