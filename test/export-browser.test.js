@@ -672,3 +672,78 @@ test('copy-image: constrained code block keeps max-height and hides overflow wit
   assert.ok(r.preStyle.height && r.preStyle.height !== 'auto', 'constrained pre height is preserved and not reset to auto');
   assert.equal(r.withinBounds, true, `paragraph bottom (${r.pRect?.bottom}) is within panel bottom (${r.panelRect?.bottom})`);
 });
+
+const EXPORT_WITH_COMMENT = `(async () => {
+  ${UI}
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const origSrc = Object.getOwnPropertyDescriptor(Image.prototype, 'src');
+  const origDraw = CanvasRenderingContext2D.prototype.drawImage;
+  const origClick = HTMLAnchorElement.prototype.click;
+  let svgSrc = null;
+  let canvasSize = null;
+  Object.defineProperty(Image.prototype, 'src', {
+    set(val) {
+      if (typeof val === 'string' && val.startsWith('data:image/svg+xml')) svgSrc = decodeURIComponent(val.split(',')[1]);
+      origSrc.set.call(this, val);
+    },
+    get() { return origSrc.get.call(this); },
+    configurable: true,
+  });
+  CanvasRenderingContext2D.prototype.drawImage = function (...args) { canvasSize = { width: this.canvas.width, height: this.canvas.height }; return origDraw.apply(this, args); };
+  HTMLAnchorElement.prototype.click = function () {};
+  const exportPng = async () => {
+    svgSrc = null;
+    canvasSize = null;
+    download.click();
+    for (let i = 0; i < 400 && !(svgSrc && canvasSize); i++) await sleep(25);
+    for (let i = 0; i < 200 && toggle.getAttribute('aria-busy') === 'true'; i++) await sleep(25);
+    const doc = new DOMParser().parseFromString(svgSrc, 'image/svg+xml');
+    const panel = doc.querySelector('.am-panel');
+    return {
+      svgWidth: doc.documentElement.getAttribute('width'),
+      svgHeight: doc.documentElement.getAttribute('height'),
+      canvasSize,
+      panelHeight: panel.style.height,
+      boxes: doc.querySelectorAll('.am-comment').length,
+      buttons: doc.querySelectorAll('.am-comment-btn').length,
+      textareas: doc.querySelectorAll('textarea').length,
+    };
+  };
+  try {
+    const closed = await exportPng();
+    const commentBtn = document.querySelector('.am-panel .am-comment-btn');
+    commentBtn.click();
+    const textarea = document.querySelector('.am-panel .am-comment textarea');
+    textarea.value = 'Please check the value of 42.';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    const open = await exportPng();
+    return {
+      closed,
+      open,
+      live: {
+        boxHidden: document.querySelector('.am-panel .am-comment').hidden,
+        boxDisplayed: getComputedStyle(document.querySelector('.am-panel .am-comment')).display !== 'none',
+        buttonDisplayed: getComputedStyle(commentBtn).display !== 'none',
+        expanded: commentBtn.getAttribute('aria-expanded'),
+        value: textarea.value,
+      },
+    };
+  } finally {
+    Object.defineProperty(Image.prototype, 'src', origSrc);
+    CanvasRenderingContext2D.prototype.drawImage = origDraw;
+    HTMLAnchorElement.prototype.click = origClick;
+  }
+})()`;
+
+test('export: Download PNG leaves the comment box and button out, keeps the size of a page with no box open, and the live box stays', { skip: SKIP }, async () => {
+  await load(pathToFileURL(file).href);
+  const r = await evaluate(EXPORT_WITH_COMMENT);
+  for (const [name, shot] of [['no box open', r.closed], ['a box open', r.open]]) {
+    assert.deepEqual([shot.boxes, shot.buttons, shot.textareas], [0, 0, 0], `${name}: the picture has no comment box, comment button or textarea (${JSON.stringify(shot)})`);
+  }
+  assert.equal(r.open.svgHeight, r.closed.svgHeight, `the picture is as tall with a box open as with none (${JSON.stringify(r)})`);
+  assert.equal(r.open.svgWidth, r.closed.svgWidth, 'and as wide');
+  assert.deepEqual(r.open.canvasSize, r.closed.canvasSize, 'the PNG has the same pixel size');
+  assert.equal(r.open.panelHeight, r.closed.panelHeight, `the panel with the box has the same height as without (${JSON.stringify(r)})`);
+  assert.deepEqual(r.live, { boxHidden: false, boxDisplayed: true, buttonDisplayed: true, expanded: 'true', value: 'Please check the value of 42.' }, 'afterwards the page still shows the open box with the typed text');
+});
