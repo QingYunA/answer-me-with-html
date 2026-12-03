@@ -70,7 +70,8 @@ export const mirror = (width, rtl) => (rtl ? (x) => width - x : (x) => x);
 
 // dagre's customOrder for flow, er and class. dagre sorts each rank by the average position of its neighbours alone, so two edges
 // that leave one node tie and keep the order of the draft, wherever they end. After dagre's order, swap neighbours in a rank for
-// as long as a swap removes crossings. Only nodes with the same parent swap, and group borders stay, so a group keeps its members.
+// as long as a swap removes crossings, sweeping each rank from the start to the end and back, so a node moves several places at
+// once in either direction. Only nodes with the same parent swap, and group borders stay, so a group keeps its members.
 // One swap is not always enough: a node at the end of a long edge moves only together with the points of that edge in the ranks
 // before it. So also make each swap that removes nothing or adds crossings, settle again, and keep the result when it has fewer
 // crossings in total. That search stops after SEARCH_LIMIT comparisons, so a diagram with hundreds of edge points still renders
@@ -102,16 +103,19 @@ export function orderRanks(g, order) {
   };
   const settle = () => {
     let removed = 0;
-    for (let swapped = true; swapped; ) {
+    let swapped = true;
+    const trySwap = (row, i) => {
+      const won = fixed(row[i - 1], row[i]) ? 0 : gain(row[i - 1], row[i]);
+      if (won <= 0) return;
+      swap(row, i);
+      removed += won;
+      swapped = true;
+    };
+    while (swapped) {
       swapped = false;
       for (const row of rows) {
-        for (let i = 1; i < row.length; i++) {
-          const won = fixed(row[i - 1], row[i]) ? 0 : gain(row[i - 1], row[i]);
-          if (won <= 0) continue;
-          swap(row, i);
-          removed += won;
-          swapped = true;
-        }
+        for (let i = 1; i < row.length; i++) trySwap(row, i);
+        for (let i = row.length - 1; i > 0; i--) trySwap(row, i);
       }
     }
     return removed;

@@ -5541,16 +5541,19 @@ function orderRanks(g, order) {
   };
   const settle3 = () => {
     let removed = 0;
-    for (let swapped = true; swapped; ) {
+    let swapped = true;
+    const trySwap = (row, i) => {
+      const won = fixed2(row[i - 1], row[i]) ? 0 : gain(row[i - 1], row[i]);
+      if (won <= 0) return;
+      swap(row, i);
+      removed += won;
+      swapped = true;
+    };
+    while (swapped) {
       swapped = false;
       for (const row of rows) {
-        for (let i = 1; i < row.length; i++) {
-          const won = fixed2(row[i - 1], row[i]) ? 0 : gain(row[i - 1], row[i]);
-          if (won <= 0) continue;
-          swap(row, i);
-          removed += won;
-          swapped = true;
-        }
+        for (let i = 1; i < row.length; i++) trySwap(row, i);
+        for (let i = row.length - 1; i > 0; i--) trySwap(row, i);
       }
     }
     return removed;
