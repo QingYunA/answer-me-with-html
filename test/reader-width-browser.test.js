@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { connect, devtoolsUrl, findChrome } from '../src/video/export.js';
 import { renderDoc } from '../src/render.js';
@@ -11,7 +12,7 @@ const chromePath = findChrome();
 const skip = process.env.AM_E2E !== '1' ? 'set AM_E2E=1' : !chromePath ? 'Chrome not found' : typeof WebSocket === 'undefined' ? 'Node 22 required' : false;
 
 test('reader width drag, Escape persistence and 900px header', { skip }, async t => {
-  const dir = mkdtempSync(join(process.cwd(), '.reader-width-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'am-reader-width-test-'));
   let chrome, cdp;
   try {
     const file = join(dir, 'page.html');

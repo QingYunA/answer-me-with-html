@@ -133,7 +133,7 @@
   };
 
   // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.
-  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, [data-export-skip]';
+  const CHROME = '.am-width-handle, .am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, [data-export-skip]';
 
   function buildSvg(width, height) {
     const clone = main.cloneNode(true);
@@ -207,12 +207,22 @@
     let width;
     let height;
     let svg;
+    const readerWidth = main.style.getPropertyValue('--am-reader-width');
+    const fullWidth = main.hasAttribute('data-am-width-full');
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     try {
+      main.style.removeProperty('--am-reader-width');
+      main.removeAttribute('data-am-width-full');
+      dispatchEvent(new Event('am-reader-width'));
+      await settle();
       const rect = main.getBoundingClientRect();
       width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
       svg = buildSvg(width, height);
     } finally {
+      if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
+      main.toggleAttribute('data-am-width-full', fullWidth);
+      dispatchEvent(new Event('am-reader-width'));
       for (const el of live) el.classList.add('am-steps--live');
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

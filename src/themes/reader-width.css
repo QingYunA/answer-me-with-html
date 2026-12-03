@@ -13,5 +13,6 @@ main[data-am-resizable][data-am-width-full] { max-width: none; }
 .am-width-handle:focus-visible { outline:none; }
 .am-width-handle:focus-visible::after { content:""; position:absolute; inset:0 5px; background:var(--accent); }
 .am-width-handle[hidden] { display:none; }
+@media (pointer: coarse) { .am-width-handle { display:none; } }
 body.am-width-drag { user-select:none; cursor:col-resize; }
 @media print { .am-doc[data-am-resizable] { max-width:916px !important; } .am-sheet[data-am-resizable] { max-width:1680px !important; } .am-width-handle,.am-width-panel,.am-width-trigger { display:none !important; } }
