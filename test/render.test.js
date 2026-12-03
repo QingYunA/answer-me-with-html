@@ -173,7 +173,8 @@ test('render: close_after_reply adds the countdown data, styles and script to th
   assert.match(html, /window\.close\(\)/);
 });
 
-test('render: without close_after_reply the page carries nothing of the countdown, and the labels follow the page language', () => {
+test('render: without close_after_reply the page carries nothing of the countdown, and the labels follow the page language', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 2, 3, 4, 5) });
   const plain = renderDoc('## A\nx').html;
   assert.doesNotMatch(plain, /closeAfter|am-closing|window\.close/);
   assert.equal(renderDoc('## A\nx', {}, {}, { closeAfter: false }).html, plain);
