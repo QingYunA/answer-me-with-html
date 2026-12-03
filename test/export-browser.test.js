@@ -8,7 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -401,6 +401,37 @@ test('export: Download PNG saves the page as a PNG named after the title, and wr
   assert.equal(r.wrote, false, 'the clipboard is not touched');
   assert.equal(r.working, r.workingText, 'the button shows the working state while it draws');
   assert.equal(r.label, r.saved, 'and reports the save');
+});
+
+test('export: real PNG download uses default reader width and preserves the resized page', { skip: SKIP }, async () => {
+  const doc = join(tmp, 'reader.html');
+  writeFileSync(doc, renderDoc('## Reader\n\nReading width regression.', { template: 'doc' }, {}, { resize: true }).html);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  try {
+    await load(pathToFileURL(doc).href);
+    const width = () => evaluate("document.querySelector('main[data-am-resizable]').getBoundingClientRect().width");
+    const defaultWidth = await width();
+    assert.equal(defaultWidth, 916);
+    await evaluate("document.querySelector('main[data-am-resizable]').style.setProperty('--am-reader-width', '700px')");
+    assert.equal(await width(), 700);
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: tmp });
+    await evaluate(`(() => { ${UI} download.click(); })()`);
+    const pngPath = join(tmp, 'answer-me-with-html.png');
+    for (let i = 0; i < 200 && !existsSync(pngPath); i++) await new Promise(r => setTimeout(r, 50));
+    assert.ok(existsSync(pngPath), 'the browser downloaded a PNG');
+    const png = readFileSync(pngPath);
+    const dimensions = await evaluate(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,${png.toString('base64')}';
+      await image.decode();
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    })()`);
+    assert.equal(dimensions.width, defaultWidth, 'PNG width is the default reader width');
+    assert.ok(dimensions.height > 0, 'PNG height is positive');
+    assert.equal(await width(), 700, 'the original page remains resized');
+  } finally {
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
 });
 
 test('export: a title in another script keeps its letters in the file name', { skip: SKIP }, async () => {

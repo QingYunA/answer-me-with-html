@@ -23,6 +23,18 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     await cdp.send('Target.activateTarget', { targetId });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => cdp.send(method, params, sessionId);
+    const browserErrors = [];
+    let monitoring = true;
+    const watch = async method => {
+      while (monitoring) {
+        const event = await cdp.once(method);
+        browserErrors.push({ method, event });
+      }
+    };
+    void watch('Runtime.exceptionThrown');
+    void watch('Log.entryAdded');
+    await send('Runtime.enable');
+    await send('Log.enable');
     const evaluate = async expression => {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
@@ -112,7 +124,29 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: h.x + dx, y: h.y, button: 'left', buttons: 0, clickCount: 1 });
       // Restore the full-width starting point for the other handle.
       await evaluate("document.querySelector('[data-width=reset]').click()");
+      // Allow rendering and any deferred observer notifications to complete.
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.deepEqual(browserErrors.filter(error => JSON.stringify(error).includes('ResizeObserver loop completed with undelivered notifications')), [], `${side} drag emitted a ResizeObserver loop error`);
     }
+    monitoring = false;
+
+    // A genuine touch gesture near the edge must scroll, not resize.
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 0)");
+    const storageBeforeTouch = await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)");
+    const displays = await evaluate("[...document.querySelectorAll('.am-width-handle')].map(h => getComputedStyle(h).display)");
+    assert.ok(displays.length > 0 && displays.every(display => display === 'none'), JSON.stringify(displays));
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 12, y: 500 }] });
+    for (const y of [450, 400, 350, 300, 250, 200]) {
+      await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 12, y }] });
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.ok(await evaluate('scrollY') > 0, 'touch gesture must scroll');
+    assert.equal(await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)"), storageBeforeTouch);
   } finally {
     cdp?.close();
     if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
