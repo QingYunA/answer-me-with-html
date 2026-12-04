@@ -55,7 +55,7 @@
     const old = drag.old;
     drag = null;
     document.body.classList.remove('am-width-drag');
-    if (cancel) apply(old); else save();
+    if (cancel) apply(old); else { focusState = state; save(); }
   };
   window.addEventListener('pointermove', e => {
     if (drag && e.pointerId === drag.pointerId) apply(clamp(drag.width + 2 * drag.direction * (e.clientX - drag.x)));
@@ -65,7 +65,7 @@
   window.addEventListener('blur', () => end(true));
   for (const h of handles) {
     h.addEventListener('pointerdown', e => {
-      if (drag || e.button !== 0) return;
+      if (drag || e.button !== 0 || e.pointerType === 'touch') return;
       e.preventDefault();
       h.focus({ preventScroll: true });
       drag = { pointerId: e.pointerId, old: state, x: e.clientX, width: box.getBoundingClientRect().width, direction: h.dataset.side === 'right' ? 1 : -1 };

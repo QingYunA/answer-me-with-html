@@ -65,6 +65,7 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     const reservation = () => evaluate("parseFloat(document.documentElement.style.getPropertyValue('--am-bar-w'))");
     const originalReservation = await reservation();
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x, y: handle.y });
+    assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.am-width-handle[data-side=right]'), '::after').content"), 'none', 'hover must have a visible indicator');
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', buttons: 1, clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x - 80, y: handle.y, button: 'left', buttons: 1 });
     const key = async (key, code, n) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: n, nativeVirtualKeyCode: n }); };
@@ -78,6 +79,8 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 80, y: handle.y, button: 'left', buttons: 0, clickCount: 1 });
     const dragged = await width();
     assert.ok(dragged < before - 50, `${before} -> ${dragged}`);
+    await key('Escape', 'Escape', 27);
+    assert.ok(Math.abs(await width() - dragged) < 2, 'Escape after pointerup must not undo the drag');
     for (let i = 0; i < 60 && await reservation() === originalReservation; i++) await new Promise(resolve => setTimeout(resolve, 25));
     assert.ok(await reservation() < originalReservation, 'header reservation must track the narrowed content');
     await open({ reload: true });
@@ -95,6 +98,12 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     const sheet = join(dir, 'sheet.html');
     writeFileSync(sheet, renderDoc('---\ntitle: Reflow\ncols: 3\n---\n\n## A First\n\nFirst card content.\n\n## B Second\n\nSecond card content.\n\n## C Third\n\nThird card content.\n\n## D Fourth\n\nFourth card content.', { template: 'sheet' }, {}, { resize: true }).html);
     await open({ path: sheet });
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
+    await evaluate("document.querySelector('.am-panel-head h2').textContent = 'A very long unbroken card title SupercalifragilisticexpialidociousSupercalifragilisticexpialidocious'");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const titleGeometry = await evaluate(`(() => { const h = document.querySelector('.am-panel-head'); const t = h.querySelector('h2'); const a=h.getBoundingClientRect(), b=t.getBoundingClientRect(); return {headerLeft:a.left,headerRight:a.right,titleLeft:b.left,titleRight:b.right,titleScroll:t.scrollWidth,titleWidth:t.clientWidth,titleHeight:b.height,lineHeight:parseFloat(getComputedStyle(t).lineHeight),pageWidth:document.documentElement.scrollWidth}; })()`);
+    assert.ok(titleGeometry.headerLeft >= 0 && titleGeometry.headerRight <= 320 && titleGeometry.titleLeft >= titleGeometry.headerLeft && titleGeometry.titleRight <= titleGeometry.headerRight && titleGeometry.titleScroll <= titleGeometry.titleWidth && titleGeometry.pageWidth <= 320 && titleGeometry.titleHeight > titleGeometry.lineHeight * 2, JSON.stringify(titleGeometry));
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
     const geometry = () => evaluate(`(() => {
       const cards = [...document.querySelectorAll('.am-panel')].map(p => { const r = p.getBoundingClientRect(); return {left:r.left,right:r.right}; });
       const handles = Object.fromEntries([...document.querySelectorAll('.am-width-handle')].map(h => { const r=h.getBoundingClientRect(); return [h.dataset.side, {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,30)}]; }));
@@ -130,6 +139,20 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
       assert.deepEqual(browserErrors.filter(error => JSON.stringify(error).includes('ResizeObserver loop completed with undelivered notifications')), [], `${side} drag emitted a ResizeObserver loop error`);
     }
     monitoring = false;
+
+    // Desktop touch emulation retains a fine primary pointer while adding touch.
+    await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'desktop' });
+    await evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 0)");
+    const mixed = await evaluate(`(() => { const h=document.querySelector('.am-width-handle[data-side=right]'); const r=h.getBoundingClientRect(); return {fine:matchMedia('(pointer: fine)').matches, display:getComputedStyle(h).display, x:r.x+r.width/2, y:Math.min(r.y+100,500)}; })()`);
+    assert.equal(mixed.fine, true, JSON.stringify(mixed));
+    assert.notEqual(mixed.display, 'none');
+    const mixedStorage = await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)");
+    await send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:mixed.x,y:mixed.y}] });
+    for (const dy of [30,60,90,120]) { await send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:mixed.x,y:mixed.y-dy}] }); await new Promise(resolve => setTimeout(resolve, 30)); }
+    await send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.ok(await evaluate('scrollY') > 0, 'mixed touch gesture must scroll');
+    assert.equal(await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)"), mixedStorage);
 
     // A genuine touch gesture near the edge must scroll, not resize.
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: true });

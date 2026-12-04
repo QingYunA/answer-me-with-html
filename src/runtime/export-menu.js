@@ -209,8 +209,22 @@
     let svg;
     const readerWidth = main.style.getPropertyValue('--am-reader-width');
     const fullWidth = main.hasAttribute('data-am-width-full');
-    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const scrollPosition = { left: scrollX, top: scrollY };
+    const handles = [...main.querySelectorAll('.am-width-handle')].map(handle => ({ handle, hidden: handle.hidden }));
+    const settle = async () => {
+      let previous = '', stable = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const rect = main.getBoundingClientRect();
+        const current = `${rect.width}:${rect.height}:${main.scrollWidth}:${main.scrollHeight}`;
+        stable = current === previous ? stable + 1 : 0;
+        if (stable >= 3) return;
+        previous = current;
+      }
+      throw new Error('page layout did not settle for image export');
+    };
     try {
+      for (const { handle } of handles) handle.hidden = true;
       main.style.removeProperty('--am-reader-width');
       main.removeAttribute('data-am-width-full');
       dispatchEvent(new Event('am-reader-width'));
@@ -220,10 +234,13 @@
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
       svg = buildSvg(width, height);
     } finally {
+      for (const { handle, hidden } of handles) handle.hidden = hidden;
       if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
       main.toggleAttribute('data-am-width-full', fullWidth);
       dispatchEvent(new Event('am-reader-width'));
       for (const el of live) el.classList.add('am-steps--live');
+      await settle();
+      scrollTo({ ...scrollPosition, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = new Image();

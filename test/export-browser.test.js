@@ -403,20 +403,23 @@ test('export: Download PNG saves the page as a PNG named after the title, and wr
   assert.equal(r.label, r.saved, 'and reports the save');
 });
 
-test('export: real PNG download uses default reader width and preserves the resized page', { skip: SKIP }, async () => {
+for (const template of ['doc', 'sheet']) test(`export: real ${template} PNG dimensions stay unchanged after narrowing`, { skip: SKIP }, async () => {
   const doc = join(tmp, 'reader.html');
-  writeFileSync(doc, renderDoc('## Reader\n\nReading width regression.', { template: 'doc' }, {}, { resize: true }).html);
+  writeFileSync(doc, renderDoc('---\ncols: 3\n---\n\n' + Array.from({ length: 60 }, (_, i) => `## Card ${i}\n\nReading width regression with content.`).join('\n\n'), { template }, {}, { resize: true }).html);
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   try {
     await load(pathToFileURL(doc).href);
     const width = () => evaluate("document.querySelector('main[data-am-resizable]').getBoundingClientRect().width");
     const defaultWidth = await width();
-    assert.equal(defaultWidth, 916);
-    await evaluate("document.querySelector('main[data-am-resizable]').style.setProperty('--am-reader-width', '700px')");
-    assert.equal(await width(), 700);
+    const handles = () => evaluate("[...document.querySelectorAll('.am-width-handle')].map(h => ({ hidden: h.hidden, display: getComputedStyle(h).display }))");
+    await wait("document.querySelectorAll('.am-width-handle').length === 2 && document.querySelector('.am-width-handle').getBoundingClientRect().height > 0", 'width handles');
+    const originalHandles = await handles();
+    assert.equal(originalHandles.length, 2);
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: tmp });
-    await evaluate(`(() => { ${UI} download.click(); })()`);
     const pngPath = join(tmp, 'answer-me-with-html.png');
+    const downloadPng = async () => {
+    rmSync(pngPath, { force: true });
+    await evaluate(`(() => { ${UI} download.click(); })()`);
     for (let i = 0; i < 200 && !existsSync(pngPath); i++) await new Promise(r => setTimeout(r, 50));
     assert.ok(existsSync(pngPath), 'the browser downloaded a PNG');
     const png = readFileSync(pngPath);
@@ -426,9 +429,26 @@ test('export: real PNG download uses default reader width and preserves the resi
       await image.decode();
       return { width: image.naturalWidth, height: image.naturalHeight };
     })()`);
-    assert.equal(dimensions.width, defaultWidth, 'PNG width is the default reader width');
-    assert.ok(dimensions.height > 0, 'PNG height is positive');
+    return dimensions;
+    };
+    const baseline = await downloadPng();
+    assert.equal(await width(), defaultWidth);
+    assert.deepEqual(await handles(), originalHandles);
+    await evaluate("(() => { const input = document.querySelector('.am-width-panel input[type=number]'); input.value = '700'; input.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await wait("document.querySelector('main[data-am-resizable]').getBoundingClientRect().width === 700", 'narrow reader width');
+    await new Promise(r => setTimeout(r, 300));
+    const narrowedHandles = await handles();
+    await evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+    const scrollBefore = await evaluate('window.scrollY');
+    assert.ok(scrollBefore > 0, 'the long page is scrolled to the bottom');
+    assert.equal(await evaluate('Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight'), true, 'the viewport is at the bottom');
+    const narrowed = await downloadPng();
+    await wait("document.querySelector('[data-am=export]').getAttribute('aria-busy') !== 'true'", 'export to finish');
+    assert.equal(await evaluate('window.scrollY'), scrollBefore, 'the scroll position is restored after export');
+    assert.deepEqual(narrowed, baseline, 'decoded PNG width and height match the default export');
+    assert.ok(baseline.width > 0 && baseline.height > 0);
     assert.equal(await width(), 700, 'the original page remains resized');
+    assert.deepEqual(await handles(), narrowedHandles, 'handles are restored');
   } finally {
     await send('Emulation.clearDeviceMetricsOverride');
   }
