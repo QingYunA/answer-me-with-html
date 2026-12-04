@@ -2,6 +2,7 @@
 // parseDiff reads the text into rows, diffRowsHtml draws them. Rows keep the text as written, so Copy gives the diff back.
 
 import { esc } from './svg/text.js';
+import { tokensOf, wordDiff } from './word-diff.js';
 
 // line: the line in the block, from 1. src/code.js turns it into a CodeError with DIFF_EXAMPLE.
 export class DiffError extends Error {
@@ -83,11 +84,56 @@ export function parseDiff(text, start) {
   return { rows, title, add: count('add'), del: count('del'), numbered, newLines, warnings };
 }
 
+// The rows of one kind from index `from` up to the first row of another kind.
+function runOf(rows, from, kind) {
+  const end = rows.findIndex((r, k) => k >= from && r.kind !== kind);
+  return rows.slice(from, end === -1 ? rows.length : end);
+}
+
+// Above this many token pairs, two lines are not compared and stay whole. A 400-character line has about 150 tokens.
+const MAX_LINE_TOKEN_PAIRS = 250_000;
+// All the comparisons in one block together cover at most this many token pairs, so a block of long, unrelated lines still
+// renders in a fraction of a second. A pair that does not fit in what is left stays whole.
+const MAX_BLOCK_TOKEN_PAIRS = 50_000_000;
+
+// In a run of - lines followed by a run of + lines, each - line pairs with the first + line not taken yet that differs from it
+// in a few words (see src/word-diff.js). A new bullet written above an edited one then does not hide the edit. A "\ No newline
+// at end of file" row does not end a run. A file header (diff --git, ---, +++) does, so lines of two files never pair.
+// Returns Map: row → the word segments of that row, for both rows of each pair.
+function wordPairs(rows) {
+  const lines = rows.filter((r) => !(r.kind === 'meta' && r.text.startsWith('\\')));
+  const tokens = new Map(lines.filter((r) => r.kind === 'del' || r.kind === 'add').map((r) => [r, tokensOf(r.text.slice(1))]));
+  const segmentsByRow = new Map();
+  let tokenPairsLeft = MAX_BLOCK_TOKEN_PAIRS;
+  lines.forEach((row, i) => {
+    if (row.kind !== 'del' || lines[i - 1]?.kind === 'del') return;
+    const dels = runOf(lines, i, 'del');
+    const adds = runOf(lines, i + dels.length, 'add');
+    for (const del of dels) {
+      for (const add of adds) {
+        const tokenPairs = tokens.get(del).length * tokens.get(add).length;
+        if (segmentsByRow.has(add) || tokenPairs > MAX_LINE_TOKEN_PAIRS || tokenPairs > tokenPairsLeft) continue;
+        tokenPairsLeft -= tokenPairs;
+        const words = wordDiff(tokens.get(del), tokens.get(add));
+        if (!words) continue;
+        segmentsByRow.set(del, words.del).set(add, words.ins);
+        break;
+      }
+    }
+  });
+  return segmentsByRow;
+}
+
 // One span per row; data-o / data-n hold the old and new number (the gutters are drawn by CSS), hl: the new-side numbers to mark.
+// A row with word marks keeps its text in .am-ln-text, because the row is a flex box and a bare <del> would be a box of its own.
 export function diffRowsHtml({ rows, numbered }, hl) {
+  const segmentsByRow = wordPairs(rows);
   return rows.map((r) => {
     const marked = r.n !== undefined && hl.has(r.n) ? ' am-ln--hl' : '';
     const nums = numbered ? `${r.o === undefined ? '' : ` data-o="${r.o}"`}${r.n === undefined ? '' : ` data-n="${r.n}"`}` : '';
-    return `<span class="am-ln am-ln--${r.kind}${marked}"${nums}>${esc(r.text)}</span>`;
+    const segments = segmentsByRow.get(r);
+    const tag = r.kind === 'del' ? 'del' : 'ins';
+    const words = segments?.some((s) => s.changed) ? segments.map((s) => (s.changed ? `<${tag}>${esc(s.text)}</${tag}>` : esc(s.text))).join('') : null;
+    return `<span class="am-ln am-ln--${r.kind}${marked}"${nums}>${words === null ? esc(r.text) : `<span class="am-ln-text">${esc(r.text[0])}${words}</span>`}</span>`;
   }).join('');
 }

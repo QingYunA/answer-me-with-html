@@ -771,7 +771,7 @@ var TABLE_CSS = `.am-table-controls { margin: 0 0 8px; }
   .am-table-sort::after { content: none !important; }
 }
 `;
-var DIFF_CSS = "/* Diff block (only on pages that have one): red and green lines, a hunk row, and two gutters, old and new, drawn from data-o / data-n.\n   The hues are fixed and mixed into the theme's own --fill and --ink, so they read as green and red in every theme, light and dark. */\n.am-codeblock--diff { --diff-add: #1f9d4d; --diff-del: #d1344a; }\n.am-code-stat { display: inline-flex; gap: 6px; flex: none; font: var(--am-fs-small)/1.3 var(--font-mono); }\n.am-code-stat-add { color: color-mix(in srgb, var(--diff-add) 75%, var(--ink)); }\n.am-code-stat-del { color: color-mix(in srgb, var(--diff-del) 75%, var(--ink)); }\n.am-code--diff .am-ln { display: flex; padding: 0 14px 0 0; }\n.am-code--diff:not(.am-code--dnum) .am-ln { padding-left: 14px; }\n.am-code--dnum .am-ln::before, .am-code--dnum .am-ln::after {\n  flex: none; box-sizing: content-box; width: 3.5ch; padding: 0 6px; text-align: right; color: var(--ink-3);\n  user-select: none; -webkit-user-select: none;\n}\n.am-code--dnum .am-ln::before { content: attr(data-o); order: -2; }\n.am-code--dnum .am-ln::after { content: attr(data-n); order: -1; margin-right: 10px; }\n.am-ln--add { background: color-mix(in srgb, var(--diff-add) 14%, var(--fill)); }\n.am-ln--del { background: color-mix(in srgb, var(--diff-del) 14%, var(--fill)); }\n.am-ln--add::before, .am-ln--add::after { background: color-mix(in srgb, var(--diff-add) 28%, var(--fill)); }\n.am-ln--del::before, .am-ln--del::after { background: color-mix(in srgb, var(--diff-del) 28%, var(--fill)); }\n.am-code--diff .am-ln--hl { box-shadow: none; }\n.am-code--diff .am-ln--hl::before { box-shadow: inset 3px 0 0 var(--accent); }\n.am-code--diff .am-ln--ctx.am-ln--hl { background: var(--accent-bg); }\n.am-code--diff .am-ln--hunk { display: block; min-height: 0; padding: 1px 14px; font-size: var(--am-fs-fine); color: var(--ink-3); background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }\n.am-code--dnum .am-ln--hunk::before, .am-code--dnum .am-ln--hunk::after { content: none; }\n.am-code--diff .am-ln--meta { display: none; }\n";
+var DIFF_CSS = "/* Diff block (only on pages that have one): red and green lines, a hunk row, and two gutters, old and new, drawn from data-o / data-n.\n   The hues are fixed and mixed into the theme's own --fill and --ink, so they read as green and red in every theme, light and dark. */\n.am-codeblock--diff { --diff-add: #1f9d4d; --diff-del: #d1344a; }\n.am-code-stat { display: inline-flex; gap: 6px; flex: none; font: var(--am-fs-small)/1.3 var(--font-mono); }\n.am-code-stat-add { color: color-mix(in srgb, var(--diff-add) 75%, var(--ink)); }\n.am-code-stat-del { color: color-mix(in srgb, var(--diff-del) 75%, var(--ink)); }\n.am-code--diff .am-ln { display: flex; padding: 0 14px 0 0; }\n.am-code--diff:not(.am-code--dnum) .am-ln { padding-left: 14px; }\n.am-code--dnum .am-ln::before, .am-code--dnum .am-ln::after {\n  flex: none; box-sizing: content-box; width: 3.5ch; padding: 0 6px; text-align: right; color: var(--ink-3);\n  user-select: none; -webkit-user-select: none;\n}\n.am-code--dnum .am-ln::before { content: attr(data-o); order: -2; }\n.am-code--dnum .am-ln::after { content: attr(data-n); order: -1; margin-right: 10px; }\n.am-ln--add { background: color-mix(in srgb, var(--diff-add) 14%, var(--fill)); }\n.am-ln--del { background: color-mix(in srgb, var(--diff-del) 14%, var(--fill)); }\n.am-ln--add::before, .am-ln--add::after { background: color-mix(in srgb, var(--diff-add) 28%, var(--fill)); }\n.am-ln--del::before, .am-ln--del::after { background: color-mix(in srgb, var(--diff-del) 28%, var(--fill)); }\n.am-code--diff .am-ln--hl { box-shadow: none; }\n.am-code--diff .am-ln--hl::before { box-shadow: inset 3px 0 0 var(--accent); }\n.am-code--diff .am-ln--ctx.am-ln--hl { background: var(--accent-bg); }\n.am-code--diff .am-ln--hunk { display: block; min-height: 0; padding: 1px 14px; font-size: var(--am-fs-fine); color: var(--ink-3); background: color-mix(in srgb, var(--accent) 8%, var(--fill)); }\n.am-code--dnum .am-ln--hunk::before, .am-code--dnum .am-ln--hunk::after { content: none; }\n.am-code--diff .am-ln--meta { display: none; }\n/* Long lines wrap, so a change at the end of a long prose line is on screen. A row with word marks keeps its text in .am-ln-text. */\n.am-code--diff code { min-width: 0; }\n.am-code--diff .am-ln { white-space: pre-wrap; overflow-wrap: anywhere; }\n.am-code--dnum .am-ln::before, .am-code--dnum .am-ln::after { white-space: pre; }\n.am-ln-text { flex: 1 1 auto; min-width: 0; }\n/* Word marks: the words that changed inside a - / + pair. */\n.am-code--diff del, .am-code--diff ins { color: var(--ink); border-radius: 2px; }\n.am-code--diff del {\n  background: color-mix(in srgb, var(--diff-del) 34%, var(--fill));\n  text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--diff-del) 80%, var(--ink));\n}\n.am-code--diff ins { background: color-mix(in srgb, var(--diff-add) 34%, var(--fill)); text-decoration: none; }\n/* Forced colors (high contrast) drop backgrounds, so added words get an underline there. */\n@media (forced-colors: active) { .am-code--diff ins { text-decoration: underline; } }\n";
 var DELTA_CSS = `/* Change markers (only on pages that have one). Only the Changes view (.am-view-changes) draws change styling: colors, strike-through, faded items
    and badges. Before and After look like a plain diagram, and the items that do not exist in the view are hidden.
    The colors are the theme's --ok, --err and --warn, so every theme and mode works. A view hides items with visibility, so nothing moves. */
@@ -10965,6 +10965,54 @@ import { fileURLToPath } from "node:url";
 import { readFileSync as readFileSync2, realpathSync, statSync } from "node:fs";
 import { basename as basename2, extname, isAbsolute, relative, resolve, sep } from "node:path";
 
+// src/word-diff.js
+var CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}";
+var JOINED = "(?:[\\p{M}\\u{1F3FB}-\\u{1F3FF}\\u{E0020}-\\u{E007F}]|\\u200D\\S)*";
+var TOKEN2 = new RegExp(`[\\u{1F1E6}-\\u{1F1FF}]{2}|[${CJK}]${JOINED}|(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}_])+|\\s+|[^\\s\\p{L}\\p{M}\\p{N}_]${JOINED}`, "gu");
+var MIN_SHARED = 0.5;
+var tokensOf = (text2) => text2.match(TOKEN2) ?? [];
+var nonSpaceLength = (text2) => text2.replace(/\s+/g, "").length;
+function tokenSteps(a, b2) {
+  const width = b2.length + 1;
+  const common = new Uint32Array((a.length + 1) * width);
+  for (let i2 = a.length - 1; i2 >= 0; i2--) {
+    for (let j2 = b2.length - 1; j2 >= 0; j2--) {
+      common[i2 * width + j2] = a[i2] === b2[j2] ? common[(i2 + 1) * width + j2 + 1] + 1 : Math.max(common[(i2 + 1) * width + j2], common[i2 * width + j2 + 1]);
+    }
+  }
+  const steps2 = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b2.length) {
+    if (i < a.length && j < b2.length && a[i] === b2[j]) {
+      steps2.push(["same", a[i]]);
+      i++;
+      j++;
+    } else if (j < b2.length && (i === a.length || common[i * width + j + 1] >= common[(i + 1) * width + j])) steps2.push(["ins", b2[j++]]);
+    else steps2.push(["del", a[i++]]);
+  }
+  return steps2;
+}
+function sideSegments(steps2, side) {
+  const segments = steps2.filter(([kind2]) => kind2 === "same" || kind2 === side).reduce((out, [kind2, token]) => {
+    const changed = kind2 === side;
+    const last = out[out.length - 1];
+    return last?.changed === changed ? [...out.slice(0, -1), { text: last.text + token, changed }] : [...out, { text: token, changed }];
+  }, []);
+  return segments.reduce((out, segment2, k) => {
+    const prev = out[out.length - 1];
+    const joinsPrev = prev?.changed && (segment2.changed || /^\s+$/.test(segment2.text) && segments[k + 1]?.changed);
+    return joinsPrev ? [...out.slice(0, -1), { text: prev.text + segment2.text, changed: true }] : [...out, segment2];
+  }, []);
+}
+function wordDiff(a, b2) {
+  const steps2 = tokenSteps(a, b2);
+  const shared = nonSpaceLength(steps2.filter(([kind2]) => kind2 === "same").map(([, token]) => token).join(""));
+  const total = nonSpaceLength(a.join("")) + nonSpaceLength(b2.join(""));
+  if (total > 0 && 2 * shared / total < MIN_SHARED) return null;
+  return { del: sideSegments(steps2, "del"), ins: sideSegments(steps2, "ins") };
+}
+
 // src/diff.js
 var DiffError = class extends Error {
   constructor(message, line) {
@@ -11052,11 +11100,44 @@ function parseDiff(text2, start) {
   const count2 = (kind2) => rows.filter((r) => r.kind === kind2).length;
   return { rows, title, add: count2("add"), del: count2("del"), numbered, newLines, warnings };
 }
+function runOf(rows, from, kind2) {
+  const end = rows.findIndex((r, k) => k >= from && r.kind !== kind2);
+  return rows.slice(from, end === -1 ? rows.length : end);
+}
+var MAX_LINE_TOKEN_PAIRS = 25e4;
+var MAX_BLOCK_TOKEN_PAIRS = 5e7;
+function wordPairs(rows) {
+  const lines = rows.filter((r) => !(r.kind === "meta" && r.text.startsWith("\\")));
+  const tokens = new Map(lines.filter((r) => r.kind === "del" || r.kind === "add").map((r) => [r, tokensOf(r.text.slice(1))]));
+  const segmentsByRow = /* @__PURE__ */ new Map();
+  let tokenPairsLeft = MAX_BLOCK_TOKEN_PAIRS;
+  lines.forEach((row, i) => {
+    if (row.kind !== "del" || lines[i - 1]?.kind === "del") return;
+    const dels = runOf(lines, i, "del");
+    const adds = runOf(lines, i + dels.length, "add");
+    for (const del of dels) {
+      for (const add2 of adds) {
+        const tokenPairs = tokens.get(del).length * tokens.get(add2).length;
+        if (segmentsByRow.has(add2) || tokenPairs > MAX_LINE_TOKEN_PAIRS || tokenPairs > tokenPairsLeft) continue;
+        tokenPairsLeft -= tokenPairs;
+        const words3 = wordDiff(tokens.get(del), tokens.get(add2));
+        if (!words3) continue;
+        segmentsByRow.set(del, words3.del).set(add2, words3.ins);
+        break;
+      }
+    }
+  });
+  return segmentsByRow;
+}
 function diffRowsHtml({ rows, numbered }, hl) {
+  const segmentsByRow = wordPairs(rows);
   return rows.map((r) => {
     const marked2 = r.n !== void 0 && hl.has(r.n) ? " am-ln--hl" : "";
     const nums = numbered ? `${r.o === void 0 ? "" : ` data-o="${r.o}"`}${r.n === void 0 ? "" : ` data-n="${r.n}"`}` : "";
-    return `<span class="am-ln am-ln--${r.kind}${marked2}"${nums}>${esc(r.text)}</span>`;
+    const segments = segmentsByRow.get(r);
+    const tag = r.kind === "del" ? "del" : "ins";
+    const words3 = segments?.some((s) => s.changed) ? segments.map((s) => s.changed ? `<${tag}>${esc(s.text)}</${tag}>` : esc(s.text)).join("") : null;
+    return `<span class="am-ln am-ln--${r.kind}${marked2}"${nums}>${words3 === null ? esc(r.text) : `<span class="am-ln-text">${esc(r.text[0])}${words3}</span>`}</span>`;
   }).join("");
 }
 
@@ -14872,6 +14953,7 @@ Diff blocks: show a change
 - @@ -60,3 +60,3 @@ starts a hunk: the CLI shows it as a thin row and numbers the lines from it, with two gutters, old and new. Without @@, start=N numbers from N; with neither, the block has no numbers.
 - file= names the file in the header, and the language label comes from its extension. A +++ b/path line names it when file= is missing; title= wins over both.
 - The header shows a stat after the title: +1 \u22121. Copy copies the diff as written.
+- When a - line and a + line differ in a few words, the changed words are marked: removed words struck through, added words highlighted. Each - line pairs with the first unpaired + line of the run after it that shares at least half of its text. A pair of very long lines, or a pair in a block with many long lines, is not compared and stays whole. Long lines wrap.
 - hl= uses new-side numbers and needs numbers (@@ or start=).
 - diff --git, index, ---, +++ and "\\ No newline at end of file" lines are accepted and not drawn.
 - Cut lines (a line with only ... or \u2026) are an error: the gutter cannot know how many lines were skipped. Split the diff into two hunks, each with its own @@ header.
