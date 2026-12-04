@@ -252,6 +252,77 @@ ${fillerEn('B', 2)}
 \`\`\`html
 <img alt="dot" width="20" height="20" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20'/%3E%3C/svg%3E">
 \`\`\``,
+  // Issue #474: a <style> fires load each time it is moved, and the layout moves panel G into a column (.am-col) at 1700 px.
+  'style-in-column.en': `---
+title: Style in a stacked panel
+lang: en
+---
+## A chart
+\`\`\`chart bar horizontal
+       | s1 | s2 | s3
+alpha  | 14 | 2 | 22
+beta   | 20 | 1 | 19
+gamma  | 4 | 3 | 2
+delta  | 16 | 0 | 32
+epsilon | 3 | 2 | 4
+\`\`\`
+- one
+- two
+- three
+
+## B mapping
+| item | source | relation |
+|---|---|---|
+| alpha | \`some_long_column_name_acc_m\`（149 列） | re-layout + columns |
+| beta | none; \`chain_name\`, \`ENT_NAME\` filter | new board |
+| gamma | growth / \`…growth_mode_category_fp\`（193 列） | rows to column groups |
+| delta | item / \`task_pivot_base\`（long table） | pivot |
+| epsilon | sku / \`sku_pivot_base\`（long table） | same |
+
+## C wide table
+| dimension | channel | cumulative | 1–12 | source column |
+|---|---|---|---|---|
+| item count | store | ok | no | \`offline_plus_o2o_project_cnt_acc_m\`；only two periods |
+| item count | all / o2o | no | no | only store |
+| sales | all / store | warn | ok | \`all_sales_amt_1-12m\`、\`offline_plus_o2o_sales_amt_1-12m\`，no cumulative |
+| sales | offline / o2o | no | no | no absolute value; see \`offline/o2o_sales_amt\` |
+| yoy | all / offline | ok | ok | \`*_growth_rate_yoy_acc_m\` + 1–12m |
+
+## D wide table two
+| group | cells | cumulative | monthly | source |
+|---|---|---|---|---|
+| sales ×4 channels | 8 | ok | ok | \`all/store/offline/o2o_sales_amt\` |
+| yoy ×4 channels | 8 | ok | ok | same \`_growth_rate_yoy\` |
+| contribution o2o | 2 | ok | ok | acc + 1–12 |
+| contribution all / store | 4 | ok | no | only \`acc_m\` |
+| contribution offline | 2 | no | no | none |
+
+## E list
+| sheet | column | verdict | note |
+|---|---|---|---|
+| item metric | status, rate, target | ok | pivot of long table |
+| item metric | actual-2026 | no | only yoy rate stored |
+| item metric | monthly average | warn | cumulative / months |
+
+## F list
+| sheet | format | derived | new |
+|---|---|---|---|
+| brief home | monthly sales | cumulative sales | cumulative yoy |
+| brief mode | none | store cumulative | all channels |
+| brief item | rate | status | none |
+
+## G removed
+\`\`\`html
+<style>html{--zz:1}</style>
+\`\`\`
+- item one: distribution buckets.
+- item two: similar-product yoy, 13 columns.
+- item three: weights.
+
+## H risks
+- **Channel split changes the offline definition.**
+- **Contribution denominator.** Formula is \`(cy−ly)/ly_all_mode\`.
+- **Share denominator.** Platform total or category total.`,
 };
 
 // A status note that is one long word with no spaces, in a box narrower than the word. A table cell would grow to the word's width
@@ -879,6 +950,21 @@ test('e2e: a late image load or a late font load lays the page out again', { ski
   } finally {
     await page('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   }
+});
+
+test('e2e: a <style> in a panel that the layout moves into a column does not lay the page out again and again', { skip: SKIP, timeout: 60000 }, async () => {
+  if (!cdp) await launch();
+  const p = special['style-in-column.en'];
+
+  await open(p.file, 1700);
+  await waitFor(SETTLED, 'style-in-column.en to lay out');
+  assert.ok(await evaluate("!!document.querySelector('.am-col style')"), 'the panel with the <style> sits in a column, as in the issue');
+  await sleep(RESIZE_DELAY_MS * 3);
+  await evaluate(WATCH);
+  await evaluate('window.scrollTo(0, 300)');
+  await sleep(RESIZE_DELAY_MS * 6);
+  assert.equal(await evaluate('window.__layoutPasses'), 0, 'no layout pass after the page settled');
+  assert.equal(await evaluate('Math.round(scrollY)'), 300, 'the scroll position stays where the reader put it');
 });
 
 test('e2e: doc pages have no sheet grid and stay untouched', { skip: SKIP, timeout: 60000 }, async () => {

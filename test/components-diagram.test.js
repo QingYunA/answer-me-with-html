@@ -155,6 +155,35 @@ test('flow: a node at the end of a long edge changes places together with the po
   for (const dir of ['LR', 'RL', 'TB', 'BT']) assert.equal(crossings(render('flow', src, dir), 8), 0, dir);
 });
 
+test('flow: a flow of 21 edges still gets the order without crossings within the search limit', () => {
+  // Sweeping a rank backwards after a forward sweep that moved nothing compares the same pairs again; doing it anyway used up
+  // SEARCH_LIMIT one crossing short of this order.
+  const src = [
+    'Search9 -> Index6: step 0',
+    'Store5 -> Api0: step 1',
+    'Api0 -> Store5',
+    'Worker4 -> Mail10: step 3',
+    'Auth1 --> Cache2',
+    'Store5 -> Auth1: step 5',
+    'Queue3 --> Store5',
+    'Worker4 -> Cache2',
+    'Queue3 -> Index6: step 8',
+    'Cache2 -> Queue3',
+    'Index6 -> Cache2',
+    'Mail10 --> Api0',
+    'Store5 --> Billing8: step 12',
+    'Search9 --> Mail10',
+    'Store5 --> Index6',
+    'Cache2 -> Store5: step 15',
+    'Worker4 -> Api0: step 16',
+    'Gateway7 -> Index6',
+    'Index6 -> Billing8',
+    'Billing8 -> Search9: step 19',
+    'Cache2 -> Api0: step 20',
+  ].join('\n');
+  for (const dir of ['LR', 'TB']) assert.equal(crossings(render('flow', src, dir), 21), 0, dir);
+});
+
 test('flow: diamond nodes draw as a polygon, databases as a cylinder', () => {
   const svg = render('flow', '{判断?} -> [(DB)]');
   assert.match(svg, /<polygon class="am-node-shape"/);

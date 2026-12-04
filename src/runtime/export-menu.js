@@ -133,7 +133,7 @@
   };
 
   // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.
-  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, [data-export-skip]';
+  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, .am-comment-btn, .am-comment, [data-export-skip]';
 
   function buildSvg(width, height) {
     const clone = main.cloneNode(true);
@@ -200,10 +200,16 @@
 
   async function rasterize() {
     await document.fonts?.ready;
+    const { scrollX: left, scrollY: top } = window;
     // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same
     // for image export); the page goes live again right after.
     const live = [...document.querySelectorAll('.am-steps--live')];
     for (const el of live) el.classList.remove('am-steps--live');
+    // The comment boxes and buttons are print chrome too. Hidden on the live page while the picture is measured and cloned, they leave
+    // no blank space: the inlined computed heights then match a page with no box open.
+    const hideComments = document.createElement('style');
+    hideComments.textContent = '.am-comment-btn, .am-comment { display: none !important; }';
+    document.head.append(hideComments);
     let width;
     let height;
     let svg;
@@ -213,7 +219,10 @@
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
       svg = buildSvg(width, height);
     } finally {
+      hideComments.remove();
       for (const el of live) el.classList.add('am-steps--live');
+      // A page that fits the window while they are hidden scrolls to the top, and the browser does not scroll it back.
+      window.scrollTo({ left, top, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = new Image();

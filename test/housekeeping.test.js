@@ -11,9 +11,23 @@ import { main } from '../src/cli.js';
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 9, 4);
+const TEMP_VARS = ['TMPDIR', 'TEMP', 'TMP'];
 let home;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'am-hk-')); });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+let savedTemp;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'am-hk-'));
+  const temp = join(home, 'tmp');
+  mkdirSync(temp);
+  savedTemp = Object.fromEntries(TEMP_VARS.map((k) => [k, process.env[k]]));
+  for (const k of TEMP_VARS) process.env[k] = temp;
+});
+afterEach(() => {
+  for (const k of TEMP_VARS) {
+    if (savedTemp[k] === undefined) delete process.env[k];
+    else process.env[k] = savedTemp[k];
+  }
+  rmSync(home, { recursive: true, force: true });
+});
 
 function file(rel, bytes, ageDays = 0) {
   const p = join(home, rel);
