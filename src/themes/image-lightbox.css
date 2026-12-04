@@ -14,7 +14,8 @@
   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
 }
 .am-image-lightbox img {
-  display: block; width: auto; max-width: 100%; max-height: calc(100dvh - 2 * clamp(16px, 4vw, 48px)); height: auto;
+  display: block; width: auto; max-width: 100%; max-height: calc(100vh - 2 * clamp(16px, 4vw, 48px));
+  max-height: calc(100dvh - 2 * clamp(16px, 4vw, 48px)); height: auto;
   object-fit: contain; cursor: zoom-out; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35);
 }
 .am-image-lightbox-close {
