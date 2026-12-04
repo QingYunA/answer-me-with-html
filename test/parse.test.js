@@ -357,7 +357,8 @@ test('error: a ::: opener with no closing line is reported at the opener, like a
   assert.throws(() => parseDoc('## A\ntext\n:::callout ok Done\nIt works.'), (err) => err instanceof ParseError && err.line === 3 && /is not closed/.test(err.message));
 });
 
-test('render: a ::: callout draft gives the same page as the fenced draft', () => {
+test('render: a ::: callout draft gives the same page as the fenced draft', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 2, 3, 4, 5) });
   // The page embeds the draft source for `am patch`, so compare only what the draft renders: the <main> element.
   const main = (src) => renderDoc(src, { theme: 'blueprint' }).html.match(/<main[\s\S]*<\/main>/)[0];
   const colon = main('## A\n:::callout ok Done\nIt works.\n:::\n');
