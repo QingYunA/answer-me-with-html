@@ -10,7 +10,7 @@ import { lintDoc } from './lint/ste.js';
 import { esc } from './svg/text.js';
 import { scaleSvgBoxes } from './svg/shapes.js';
 import { SCALE } from './themes/type-scale.js';
-import { VERSION, RUNTIME_JS, TABLE_JS, DELTA_JS, STEPS_JS, UPDATE_JS, CLOSE_AFTER_JS, WIDTH_CSS, WIDTH_JS } from './assets.js';
+import { VERSION, RUNTIME_JS, TABLE_JS, DELTA_JS, IMAGE_LIGHTBOX_JS, STEPS_JS, UPDATE_JS, CLOSE_AFTER_JS, WIDTH_CSS, WIDTH_JS } from './assets.js';
 import { rootTag, rootCarrierAttrs, sourceTag } from './page.js';
 import { resolveLanguage } from './language.js';
 import { inlineImages, remoteImages, ImageError, IMAGE_EXAMPLE } from './images.js';
@@ -311,6 +311,10 @@ export const hasDelta = (html) => html.includes('class="am-delta-bar"');
 // A steps block (src/steps-panel.js) needs its own styles and script: the bar, the boxes and the clicks.
 export const hasSteps = (html) => html.includes('class="am-steps"');
 
+// An <img> element, not the text "<img" inside an HTML comment or a quoted attribute value that raw HTML kept.
+const TAG_OR_COMMENT = /<!--[\s\S]*?-->|<([a-z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const hasImageTag = (html) => [...html.matchAll(TAG_OR_COMMENT)].some((m) => m[1]?.toLowerCase() === 'img');
+
 // A chart (src/components/chart.js) needs its own styles, as a formula needs the math ones.
 export const hasChart = (html) => html.includes('class="am-diagram am-chart"');
 
@@ -360,7 +364,9 @@ function shell({ meta, language, body, source, embedded, update, closeAfter, col
   const pageBody = resizable ? content.replace(widthMain, main => main.slice(0, -1) + ' data-am-resizable>' + ['left', 'right'].map(side => `<div class="am-width-handle" data-side="${side}" role="separator" aria-orientation="vertical" aria-label="${esc(widthLabels[side])}" tabindex="0"></div>`).join('')) : content;
   // The one inline script, as the browser reads it: the policy pins a hash of exactly this text.
   const interactiveTable = body.includes('<table data-am-table=');
-  const script = `\n${RUNTIME_JS}${resizable ? WIDTH_JS : ''}${interactiveTable ? TABLE_JS : ''}${hasDelta(body) ? DELTA_JS : ''}${hasSteps(body) ? STEPS_JS : ''}${update ? UPDATE_JS : ''}${closeAfter ? CLOSE_AFTER_JS : ''}`;
+  const hasImages = hasImageTag(body);
+  const imageAttrs = hasImages ? ` data-am-image-open="${esc(ui.image.open)}" data-am-image-close="${esc(ui.image.close)}" data-am-image-sep="${esc(ui.colon)}"` : '';
+  const script = `\n${RUNTIME_JS}${resizable ? WIDTH_JS : ''}${interactiveTable ? TABLE_JS : ''}${hasDelta(body) ? DELTA_JS : ''}${hasSteps(body) ? STEPS_JS : ''}${hasImages ? IMAGE_LIGHTBOX_JS : ''}${update ? UPDATE_JS : ''}${closeAfter ? CLOSE_AFTER_JS : ''}`;
   return `<!doctype html>
 ${rootTag(root)}
 <head>
@@ -370,11 +376,11 @@ ${cspMeta([script], { live: true })}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || 'Answer me with HTML')}</title>
 <style>
-${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), table: interactiveTable, update: Boolean(update), closeAfter, scale })}${resizable ? '\n' + WIDTH_CSS : ''}
+${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), image: hasImages, table: interactiveTable, update: Boolean(update), closeAfter, scale })}${resizable ? '\n' + WIDTH_CSS : ''}
 </style>
 </head>
 <body>
-<div class="am-toolbar"${rootCarrierAttrs(root)}>
+<div class="am-toolbar"${rootCarrierAttrs(root)}${imageAttrs}>
 ${notice.button}${pick('theme', ui.theme, embedded.map((t) => [t.name, t.label[labelKey]]), meta.theme)}
 ${pick('mode', ui.modeLabel, Object.entries(ui.mode), meta.mode)}
 ${scaleButtons(ui)}${resizable ? `\n<button type="button" class="am-btn am-width-trigger" popovertarget="am-width-options">${esc(widthLabels.title)}</button>
