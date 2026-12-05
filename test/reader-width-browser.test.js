@@ -57,6 +57,18 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
       assert.fail('Width handles did not become visible');
     };
     await open();
+    await evaluate(`(async () => {
+      await document.fonts.ready;
+      let previous = '', stable = 0;
+      for (let frame = 0; frame < 120; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const current = document.documentElement.style.getPropertyValue('--am-bar-w');
+        stable = current && current === previous ? stable + 1 : 0;
+        if (stable >= 3) return;
+        previous = current;
+      }
+      throw new Error('header reservation did not settle before dragging');
+    })()`);
     const header = await evaluate(`(() => { const r = document.querySelector('.am-head').getBoundingClientRect(); return {left:r.left,right:r.right,width:r.width}; })()`);
     assert.ok(header.width > 0 && header.left >= 0 && header.right <= 900, JSON.stringify(header));
     const handle = await evaluate(`(() => { const r = document.querySelector('.am-width-handle[data-side="right"]').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+Math.min(r.height/2,30)}; })()`);
