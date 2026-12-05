@@ -133,7 +133,7 @@
   };
 
   // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.
-  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, .am-comment-btn, .am-comment, [data-export-skip]';
+  const CHROME = '.am-width-handle, .am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, .am-comment-btn, .am-comment, [data-export-skip]';
 
   function buildSvg(width, height) {
     const clone = main.cloneNode(true);
@@ -200,6 +200,7 @@
 
   async function rasterize() {
     await document.fonts?.ready;
+    const scrollPosition = { left: scrollX, top: scrollY };
     const { scrollX: left, scrollY: top } = window;
     // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same
     // for image export); the page goes live again right after.
@@ -213,16 +214,40 @@
     let width;
     let height;
     let svg;
+    const readerWidth = main.style.getPropertyValue('--am-reader-width');
+    const fullWidth = main.hasAttribute('data-am-width-full');
+    const handles = [...main.querySelectorAll('.am-width-handle')].map(handle => ({ handle, hidden: handle.hidden }));
+    const settle = async () => {
+      let previous = '', stable = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const rect = main.getBoundingClientRect();
+        const current = `${rect.width}:${rect.height}:${main.scrollWidth}:${main.scrollHeight}`;
+        stable = current === previous ? stable + 1 : 0;
+        if (stable >= 3) return;
+        previous = current;
+      }
+      throw new Error('page layout did not settle for image export');
+    };
     try {
+      for (const { handle } of handles) handle.hidden = true;
+      main.style.removeProperty('--am-reader-width');
+      main.removeAttribute('data-am-width-full');
+      dispatchEvent(new Event('am-reader-width'));
+      await settle();
       const rect = main.getBoundingClientRect();
       width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
       svg = buildSvg(width, height);
     } finally {
       hideComments.remove();
+      for (const { handle, hidden } of handles) handle.hidden = hidden;
+      if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
+      main.toggleAttribute('data-am-width-full', fullWidth);
+      dispatchEvent(new Event('am-reader-width'));
       for (const el of live) el.classList.add('am-steps--live');
-      // A page that fits the window while they are hidden scrolls to the top, and the browser does not scroll it back.
-      window.scrollTo({ left, top, behavior: 'instant' });
+      await settle();
+      scrollTo({ ...scrollPosition, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = new Image();
