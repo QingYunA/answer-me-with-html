@@ -12,6 +12,7 @@ import { stepBadgeSvg } from '../steps.js';
 
 const FS = DRAWING.node;
 const LH = 17;
+const SUB_LH = 14;
 const TEXT_MAX = 150;
 const EDGE_MAX = 240;
 const EDGE_FS = DRAWING.edge;
@@ -28,7 +29,8 @@ const BRACKETS = [
   { open: '(', close: ')', shape: 'round' },
   { open: '{', close: '}', shape: 'diamond' },
 ];
-const ARROW = /^\s*(-->|->)\s*/;
+const ARROW = /^\s*(<->|-->|->)\s*/;
+const SUBTITLE = /^(.*?)\s+\|\s+(.*)$/;
 // Mermaid writes a node as an ID followed by its text in shape brackets, e.g. B{OK?}. flow has no node IDs, so that
 // form splits into two nodes; it is only unambiguous when the ID is also a node of its own. Mermaid always has text in the
 // brackets, so empty ones such as init() are not an ID.
@@ -55,13 +57,16 @@ export default {
 A -> B: label                 ← solid line; text after the colon is the edge label
 A -> B: first\\nsecond line    ← a literal \\n in a node or edge label forces a line break
 A --> C                       ← dashed line
+A <-> B                       ← arrowhead at both ends; takes a label, markers, chains and fan-out like ->
 A -> B -> C                   ← chain
 A -> B & C                    ← fan-out
 (Start)  {Valid?}  [(Database)]  [text with: a colon]   ← rounded / diamond / cylinder / rectangle
 *Key node                     ← * prefix highlights
+Name | subtitle               ← a smaller second line under the name; the name alone is the node's identity
 group Group name: B, C        ← draw a group box around nodes
 \`\`\`
 - The text inside the brackets is the node's identity; later lines can refer to the node by that text alone. The default direction is TB (top to bottom).
+- A subtitle works with every shape and with *. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
 - Mermaid node IDs are not accepted: write the text alone, [Start] rather than A[Start], and refer to it later as Start.
 - When an edge would run through another node or through another edge's label, \`am render\` warns with the draft line; the page is still written. Follow the fix in the warning: usually the other direction, or a split diagram.
 - Change markers show what a plan adds, removes and changes. A line can start with + (added), - (removed) or ~ (changed), followed by a space:
@@ -91,14 +96,19 @@ export function parseFlow(text) {
   const nodes = new Map();
   const edges = [];
   const groups = [];
+  const subtitleWarnings = [];
   // before / after: whether the node exists before and after the change; tilde: a "~ Node" line marked it changed.
   const upsert = (spec, line, mark) => {
     const prev = nodes.get(spec.id);
     const seen = { before: mark !== '+', after: mark !== '-', tilde: mark === '~' };
-    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line });
+    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line, ...(spec.sub && { subLine: line }) });
     else {
       const merged = { before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde };
-      nodes.set(spec.id, { ...prev, ...merged, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
+      if (prev.sub && spec.sub && prev.sub !== spec.sub) {
+        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on line ${prev.subLine}; the first one stays` });
+      }
+      const subtitle = !prev.sub && spec.sub ? { sub: spec.sub, subLine: line } : {};
+      nodes.set(spec.id, { ...prev, ...merged, ...subtitle, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
     }
     return spec.id;
   };
@@ -124,7 +134,7 @@ export function parseFlow(text) {
       for (const from of ids[k - 1].ids) {
         for (const to of ids[k].ids) {
           const state = markState(mark);
-          edges.push({ from, to, dashed: ids[k].arrow === '-->', label: isLast ? label : '', line, ...(state && { state }) });
+          edges.push({ from, to, dashed: ids[k].arrow === '-->', ...(ids[k].arrow === '<->' && { both: true }), label: isLast ? label : '', line, ...(state && { state }) });
         }
       }
     }
@@ -140,7 +150,7 @@ export function parseFlow(text) {
     const state = nodeState(n);
     return [id, state ? { ...n, state } : n];
   }));
-  return { nodes: settled, edges, groups, warnings: [...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
+  return { nodes: settled, edges, groups, warnings: [...subtitleWarnings, ...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
 }
 
 // A node written as an ID plus shape brackets, while that ID is also a node of its own, is a Mermaid node ID that
@@ -247,12 +257,20 @@ function parseNode(t, start, line) {
     label = t.slice(pos + bracket.open.length, close).trim();
     end = close + bracket.close.length;
   } else {
-    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:-->|->|&|[:：]|$))/);
+    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:<->|-->|->|&|[:：]|$))/);
     label = m[1].trim();
     end = pos + m[0].length;
   }
   if (!label) throw new ComponentError(`flow has an empty node: "${t}"`, line);
-  return { node: { id: label, label, shape: bracket?.shape ?? 'rect', explicit: Boolean(bracket), hi }, end };
+  const [name, sub] = splitSubtitle(label);
+  return { node: { id: name, label: name, ...(sub && { sub }), shape: bracket?.shape ?? 'rect', explicit: Boolean(bracket), hi }, end };
+}
+
+// "Name | subtitle": the first space-bar-space ends the name. \| is a literal bar in either part.
+function splitSubtitle(label) {
+  const bar = (text) => text.replaceAll('\\|', '|');
+  const m = label.match(SUBTITLE);
+  return m ? [bar(m[1]), bar(m[2])] : [bar(label)];
 }
 
 // A literal \n forces a line break; each forced line still wraps by width as before.
@@ -275,8 +293,9 @@ export function nodeSize(node) {
   // A component can give a node its own box (the pseudo-states of `state`), which is drawn as it is.
   if (node.size) return { lines: [], width: node.size[0], height: node.size[1] };
   const lines = labelLines(node.label, TEXT_MAX, FS);
-  const tw = Math.max(...lines.map((l) => measure(l, FS)));
-  const th = lines.length * LH;
+  const subLines = node.sub ? labelLines(node.sub, TEXT_MAX, EDGE_FS) : [];
+  const tw = Math.max(...lines.map((l) => measure(l, FS)), ...subLines.map((l) => measure(l, EDGE_FS)));
+  const th = lines.length * LH + subLines.length * SUB_LH;
   const w = Math.max(tw + 28, 64);
   const h = th + 18;
   const size = {
@@ -285,7 +304,7 @@ export function nodeSize(node) {
     diamond: [(tw + 28) * 1.5, h * 1.6],
     db: [w, h + 14],
   }[node.shape];
-  return { lines, width: size[0], height: size[1] };
+  return { lines, subLines, width: size[0], height: size[1] };
 }
 
 const nodeKey = (i) => `n${i}`;
@@ -497,7 +516,7 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
     const pts = clipEnds(data.points, g.node(key.get(e.from)), nodes.get(e.from).shape, g.node(key.get(e.to)), nodes.get(e.to).shape);
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
-    const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}" marker-end="url(#${head})"/>`;
+    const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ''} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : '';
     const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
     if (!e.label) return `${open}${path}</g>`;
@@ -507,12 +526,14 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
 
   const nodeSvg = [...nodes.values()].map((n) => {
     const { x, y } = g.node(key.get(n.id));
-    const { width: w, height: h, lines } = sizes.get(n.id);
+    const { width: w, height: h, lines, subLines = [] } = sizes.get(n.id);
     const badge = badgeSvg(n.state, ...badgePoint(n.shape, x, y, w, h, rtl));
     const step = link?.node(n.label);
     // The step number takes the corner opposite the change badge.
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y, w, h, !rtl)) : '';
-    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, y + (n.shape === 'db' ? 4 : 0), LH, ' class="am-node-text"', pageDir)}${badge}${number}</g>`;
+    const cy = y + (n.shape === 'db' ? 4 : 0);
+    const sub = subLines.length ? textLines(subLines, x, cy + (lines.length * LH) / 2, SUB_LH, ' class="am-node-sub"', pageDir) : '';
+    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
 
   const { width, height } = g.graph();
