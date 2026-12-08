@@ -10161,12 +10161,14 @@ function parseDoc(source, options) {
 }
 function parseDocLoose(source, { defaults: defaults2 = {}, choices = {} } = {}) {
   const lines = sourceLines(source);
-  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults2 }, { ...CHOICES, ...choices });
+  const notes = [];
+  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults2 }, { ...CHOICES, ...choices }, notes);
   const errors = [];
-  const sections = splitSections(lines, bodyStart, errors);
-  const intro = dropLeadLabel(extractTitle(sections.intro, meta));
+  const sections = splitSections(lines, bodyStart, errors, notes);
+  const wrapped = dropLeadWrapper(extractTitle(sections.intro, meta));
+  const intro = dropLeadLabel(wrapped.intro);
   const panels = assignIds(sections.panels);
-  return { doc: { meta, intro, panels }, errors };
+  return { doc: { meta, intro, panels }, errors, notes: notes.filter((n) => n.line !== wrapped.line) };
 }
 var sourceLines = (source) => String(source).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
 var FRONT_ENTRY = /^([\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_-]+)*)\s*:\s*(.*)$/u;
@@ -10182,7 +10184,9 @@ function frontmatterValue(source, key) {
   }
   return value;
 }
-function parseFrontmatter(lines, base, allowed) {
+var KNOWN_KEYS = /* @__PURE__ */ new Set([...Object.keys(DEFAULT_META), "subtitle", "lang", "file"]);
+var HEX_COLOR = /^#(?=[0-9]*[a-f])(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+function parseFrontmatter(lines, base, allowed, notes) {
   if (lines[0]?.trim() !== "---") return { meta: { ...base }, bodyStart: 0 };
   const end = lines.findIndex((l3, i) => i > 0 && l3.trim() === "---");
   if (end === -1) throw new ParseError("frontmatter is not closed: missing the closing --- line", 1);
@@ -10192,7 +10196,12 @@ function parseFrontmatter(lines, base, allowed) {
     if (!raw || raw.startsWith("#")) continue;
     const m = raw.match(FRONT_ENTRY);
     if (!m) throw new ParseError(`Cannot parse frontmatter line "${lines[i]}"; expected key: value`, i + 1);
-    entries[m[1]] = { value: coerce(m[1], unquote(m[2])), line: i + 1 };
+    const value = coerce(m[1], unquote(m[2]));
+    if (!KNOWN_KEYS.has(m[1]) && HEX_COLOR.test(value)) {
+      notes.push({ line: i + 1, message: `\`${raw}\` sets no color and is left out of the page. A draft picks its colors with \`theme:\`.` });
+      continue;
+    }
+    entries[m[1]] = { value, line: i + 1 };
   }
   const meta = { ...base };
   for (const [key, { value, line }] of Object.entries(entries)) {
@@ -10205,7 +10214,7 @@ function parseFrontmatter(lines, base, allowed) {
   }
   return { meta, bodyStart: end + 1 };
 }
-function splitSections(lines, start, errors) {
+function splitSections(lines, start, errors, notes) {
   const intro = [];
   const panels = [];
   let current = { blocks: intro };
@@ -10236,6 +10245,7 @@ function splitSections(lines, start, errors) {
       i = close;
       continue;
     }
+    if (colon) notes.push({ line: i + 1, message: `\`${colon[1]}${colon[2]}\` is not a component, so the page shows it as text. Remove the \`:::\` lines, or use a component name.` });
     const fence = line.match(FENCE_OPEN);
     if (fence) {
       flushMd();
@@ -10392,6 +10402,19 @@ function dropLeadLabel(intro) {
   if (first?.type !== "md" || !LEAD_LABEL.test(first.text)) return intro;
   const text2 = first.text.replace(LEAD_LABEL, "$1");
   return text2.trim() ? [{ ...first, text: text2 }, ...rest] : rest;
+}
+function dropLeadWrapper(intro) {
+  const [first] = intro;
+  if (first?.type !== "md") return { intro, line: null };
+  const lines = first.text.split("\n");
+  const open = lines.findIndex((l3) => l3.trim());
+  const colon = lines[open]?.match(COLON_OPEN);
+  if (colon?.[2].toLowerCase() !== "lead" || colon[3]?.trim()) return { intro, line: null };
+  const spots = intro.flatMap((b2, at3) => b2.type === "md" ? b2.text.split("\n").map((text2, row) => ({ at: at3, row, text: text2 })) : []);
+  const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], "lead")];
+  const blank = (at3, row) => at3 === 0 && row === open || at3 === close?.at && row === close?.row;
+  const blocks = intro.map((b2, at3) => b2.type === "md" ? { ...b2, text: b2.text.split("\n").map((l3, row) => blank(at3, row) ? "" : l3).join("\n") } : b2);
+  return { intro: blocks.filter((b2) => b2.type !== "md" || b2.text.trim()), line: first.line + open };
 }
 function assignIds(panels) {
   const used = /* @__PURE__ */ new Set();
@@ -11621,7 +11644,7 @@ var LintError = class extends Error {
 };
 function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = BUILTIN, previousLanguage, baseDir, codeDir, knownImages, knownCode, update: update2, closeAfter = false, colophon: colophon2 = true, scale = 1 } = {}) {
   const choices = { theme: themes2.choices("page") };
-  const { doc: parsed, errors } = parseDocLoose(source, { defaults: defaults2, choices });
+  const { doc: parsed, errors, notes } = parseDocLoose(source, { defaults: defaults2, choices });
   const meta = applyOverrides(parsed.meta, overrides, { ...CHOICES, ...choices });
   if (meta.template === "video") throw new ParseError("template: video is a video draft; render it with am video", 0);
   const problem = themes2.problem(meta.theme, "page");
@@ -11634,7 +11657,7 @@ function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = B
     throw new LintError(warnings);
   }
   const refWarnings = codeDir ? checkRefs([...doc2.intro, ...doc2.panels.flatMap((p) => p.blocks)], { baseDir: codeDir }) : [];
-  const stats = { panels: doc2.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [], mathWarnings: [] };
+  const stats = { panels: doc2.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [...notes], mathWarnings: [] };
   const ui = language.ui;
   const ctx = { seq: 0, stats, errors, ui, dir: language.dir, scale, images: { baseDir, known: knownImages }, code: { baseDir: codeDir, known: knownCode } };
   const loose = doc2.intro.filter((b2) => b2.type === "fence" && COMPONENTS.get(b2.lang)?.panelOnly);
@@ -14797,7 +14820,7 @@ file: tcp-handshake    # optional: the file name, ASCII letters and digits; use 
 cols: 3                # number of sheet grid columns, default 3
 style: 80              # STE check strictness: off | 80 (default, warn only) | strict (no page if it fails)
 mode: auto             # auto follows the system | light | dark
-source: asd-ste100.org # any other key shows in the page header meta line
+source: asd-ste100.org # any other key shows in the page header meta line, unless its value is a hex color with a letter (#1d4ed8)
 ---
 Intro (optional, shown below the title)
 

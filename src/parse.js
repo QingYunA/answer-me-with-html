@@ -88,16 +88,19 @@ export function parseDoc(source, options) {
 }
 
 // Like parseDoc, but a broken table does not stop the parse: every table error comes back in errors next to the document, so the
-// caller can add what it finds later (renderDoc adds the component errors). Other errors still throw at once, since nothing
+// caller can add what it finds later (renderDoc adds the component errors). notes lists the draft syntax that does nothing, each with its
+// line: a hex-color field left out of the front matter and a :::name block that is not a component. Other errors still throw at once, since nothing
 // sensible follows them (frontmatter, an unclosed fence, a duplicate panel ID).
 export function parseDocLoose(source, { defaults = {}, choices = {} } = {}) {
   const lines = sourceLines(source);
-  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults }, { ...CHOICES, ...choices });
+  const notes = [];
+  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults }, { ...CHOICES, ...choices }, notes);
   const errors = [];
-  const sections = splitSections(lines, bodyStart, errors);
-  const intro = dropLeadLabel(extractTitle(sections.intro, meta));
+  const sections = splitSections(lines, bodyStart, errors, notes);
+  const wrapped = dropLeadWrapper(extractTitle(sections.intro, meta));
+  const intro = dropLeadLabel(wrapped.intro);
   const panels = assignIds(sections.panels);
-  return { doc: { meta, intro, panels }, errors };
+  return { doc: { meta, intro, panels }, errors, notes: notes.filter((n) => n.line !== wrapped.line) };
 }
 
 const sourceLines = (source) => String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
@@ -121,7 +124,12 @@ export function frontmatterValue(source, key) {
   return value;
 }
 
-function parseFrontmatter(lines, base, allowed) {
+// The front matter keys the parser reads itself; any other key is shown in the meta row, unless its value is a hex color. A value with no
+// letter is an issue or PR number ("#318") more often than a color, so it stays.
+const KNOWN_KEYS = new Set([...Object.keys(DEFAULT_META), 'subtitle', 'lang', 'file']);
+const HEX_COLOR = /^#(?=[0-9]*[a-f])(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+function parseFrontmatter(lines, base, allowed, notes) {
   if (lines[0]?.trim() !== '---') return { meta: { ...base }, bodyStart: 0 };
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
   if (end === -1) throw new ParseError('frontmatter is not closed: missing the closing --- line', 1);
@@ -132,7 +140,12 @@ function parseFrontmatter(lines, base, allowed) {
     if (!raw || raw.startsWith('#')) continue;
     const m = raw.match(FRONT_ENTRY);
     if (!m) throw new ParseError(`Cannot parse frontmatter line "${lines[i]}"; expected key: value`, i + 1);
-    entries[m[1]] = { value: coerce(m[1], unquote(m[2])), line: i + 1 };
+    const value = coerce(m[1], unquote(m[2]));
+    if (!KNOWN_KEYS.has(m[1]) && HEX_COLOR.test(value)) {
+      notes.push({ line: i + 1, message: `\`${raw}\` sets no color and is left out of the page. A draft picks its colors with \`theme:\`.` });
+      continue;
+    }
+    entries[m[1]] = { value, line: i + 1 };
   }
 
   const meta = { ...base };
@@ -147,7 +160,7 @@ function parseFrontmatter(lines, base, allowed) {
   return { meta, bodyStart: end + 1 };
 }
 
-function splitSections(lines, start, errors) {
+function splitSections(lines, start, errors, notes) {
   const intro = [];
   const panels = [];
   let current = { blocks: intro };
@@ -179,6 +192,7 @@ function splitSections(lines, start, errors) {
       i = close;
       continue;
     }
+    if (colon) notes.push({ line: i + 1, message: `\`${colon[1]}${colon[2]}\` is not a component, so the page shows it as text. Remove the \`:::\` lines, or use a component name.` });
     const fence = line.match(FENCE_OPEN);
     if (fence) {
       flushMd();
@@ -368,6 +382,24 @@ function dropLeadLabel(intro) {
   if (first?.type !== 'md' || !LEAD_LABEL.test(first.text)) return intro;
   const text = first.text.replace(LEAD_LABEL, '$1');
   return text.trim() ? [{ ...first, text }, ...rest] : rest;
+}
+
+// Agents also write the lead as a ":::lead" block, since the skill shows ":::flow" blocks. As with the label, a ":::lead" line (no arguments)
+// at the very start of the first intro block is dropped with its closing ":::" line; without a closing line only the opening one goes. Both
+// lines turn blank, so the text keeps its line numbers. Returns the intro and the draft line of the dropped opener, or null. A code block or
+// a component inside the wrapper splits the intro into several blocks, so the closing line is looked for in the text of all of them.
+function dropLeadWrapper(intro) {
+  const [first] = intro;
+  if (first?.type !== 'md') return { intro, line: null };
+  const lines = first.text.split('\n');
+  const open = lines.findIndex((l) => l.trim());
+  const colon = lines[open]?.match(COLON_OPEN);
+  if (colon?.[2].toLowerCase() !== 'lead' || colon[3]?.trim()) return { intro, line: null };
+  const spots = intro.flatMap((b, at) => (b.type === 'md' ? b.text.split('\n').map((text, row) => ({ at, row, text })) : []));
+  const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], 'lead')];
+  const blank = (at, row) => (at === 0 && row === open) || (at === close?.at && row === close?.row);
+  const blocks = intro.map((b, at) => (b.type === 'md' ? { ...b, text: b.text.split('\n').map((l, row) => (blank(at, row) ? '' : l)).join('\n') } : b));
+  return { intro: blocks.filter((b) => b.type !== 'md' || b.text.trim()), line: first.line + open };
 }
 
 function assignIds(panels) {
