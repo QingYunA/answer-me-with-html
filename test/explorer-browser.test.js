@@ -317,6 +317,8 @@ Four: Fourth.
 const ENGLISH_SUB = 'a rather long subtitle that has to wrap over several lines of the node box';
 const CHINESE_SUB = '这是一个相当长的副标题需要在节点框里换成好几行才能够完整放下';
 const KOREAN_SUB = '이 부제목은 노드 상자 안에서 여러 줄로 나뉘어야 할 만큼 꽤 길게 쓴 문장입니다';
+const THAI_SUB = 'หัวข้อย่อยนี้ยาวพอที่จะต้องขึ้นบรรทัดใหม่หลายครั้งภายในกล่องโหนดของแผนภาพ';
+const MIXED_SUB = '网关 gateway handles all of the 外部 requests 并且 记录 每个 请求的 日志 信息 for the 审计 team';
 const LABELS = `---
 template: explorer
 lang: en
@@ -328,6 +330,8 @@ style: off
 Alpha | ${ENGLISH_SUB} -> Beta | ${CHINESE_SUB}
 Beta -> Gamma: first\\nsecond
 Gamma -> Delta | ${KOREAN_SUB}
+Delta -> Epsilon | ${THAI_SUB}
+Epsilon -> Zeta | ${MIXED_SUB}
 \`\`\`
 
 \`\`\`steps
@@ -335,6 +339,8 @@ Alpha: First.
 Beta: Second.
 Gamma: Third.
 Delta: Fourth.
+Epsilon: Fifth.
+Zeta: Sixth.
 \`\`\`
 `;
 
@@ -368,7 +374,7 @@ const q = (sel) => JSON.stringify(sel);
 
 before(async () => {
   if (SKIP) return;
-  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS };
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS, labelsRtl: LABELS.replace('lang: en', 'lang: he') };
   for (const [name, source] of Object.entries(sources)) {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
@@ -908,14 +914,18 @@ test('the related row and its aria-label carry every line of an edge label', { s
   ]);
 });
 
-test('a subtitle that wraps over several lines shows whole in the sidebar, English and Korean with their spaces and Chinese without any', { skip: SKIP, timeout: 120000 }, async () => {
-  await load('labels');
-  for (const [name, expected] of [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB], ['Delta', KOREAN_SUB]]) {
-    assert.ok(await ev(`document.querySelectorAll(${q(node(name))} + ' .am-node-sub').length`) > 1, `${name}: the subtitle wraps`);
-    await click(node(name));
-    assert.equal(await text('.am-ex-current .am-ex-sub'), expected);
-  }
-});
+const SUBTITLES = [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB], ['Delta', KOREAN_SUB], ['Epsilon', THAI_SUB], ['Zeta', MIXED_SUB]];
+
+for (const [page, name] of [['labels', 'a left-to-right'], ['labelsRtl', 'a right-to-left']]) {
+  test(`${name} page: a subtitle that wraps over several lines shows in the sidebar exactly as it was written`, { skip: SKIP, timeout: 120000 }, async () => {
+    await load(page);
+    for (const [key, expected] of SUBTITLES) {
+      assert.ok(await ev(`document.querySelectorAll(${q(node(key))} + ' .am-node-sub').length`) > 1, `${key}: the subtitle wraps`);
+      await click(node(key));
+      assert.equal(await text('.am-ex-current .am-ex-sub'), expected, key);
+    }
+  });
+}
 
 test('opening a level adopts the step its steps block already holds', { skip: SKIP, timeout: 120000 }, async () => {
   await load('example');

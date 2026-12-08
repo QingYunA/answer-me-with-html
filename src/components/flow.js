@@ -541,7 +541,8 @@ function layout(plain, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ''} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : '';
-    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
+    const source = link?.explorer && e.label ? ` data-label="${esc(e.label)}"` : '';
+    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}${source}>`;
     if (!e.label) return `${open}${path}</g>`;
     const { lines, width: w, height: h } = edgeText(e.label);
     return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w / 2)}" y="${f(data.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="3"/>${textLines(lines, data.x, data.y, LH, '', pageDir)}</g></g>`;
@@ -555,8 +556,9 @@ function layout(plain, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     // The step number takes the corner opposite the change badge.
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y, w, h, !rtl)) : '';
     const cy = y + (n.shape === 'db' ? 4 : 0);
+    const attrs = link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : '';
     const sub = subLines.length ? textLines(subLines, x, cy + (lines.length * LH) / 2, SUB_LH, ' class="am-node-sub"', pageDir) : '';
-    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
+    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}${attrs}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
 
   const { width, height } = g.graph();

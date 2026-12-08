@@ -372,6 +372,22 @@ test('explorer view: its styles use only color, font and size tokens the page al
   assert.deepEqual(unknown, []);
 });
 
+const nodeTag = (html, name) => html.match(new RegExp(`<g class="am-node[^"]*" data-key="${name}"[^>]*>`))?.[0];
+const parentsOf = (text) => Object.fromEntries([...renderDoc(text, {}, {}).html.matchAll(/<section class="am-panel" id="panel-(\w)" data-level="\w"( data-parent="(\w)")?>/g)].map((m) => [m[1], m[3] ?? null]));
+const levelDraft = (id, title, nodes) => `## ${id} ${title}\n\n\`\`\`flow\n${nodes.join(' -> ')}\n\`\`\`\n\n\`\`\`steps\n${nodes[0]}: first\n\`\`\`\n`;
+
+test('explorer: the diagram keeps the source text of its subtitles and edge labels, and a sheet page does not', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`flow LR\nAPI | 网关 and the 缓存 layer -> Store | one line\\ntwo lines: 写入 to disk\nStore --> Disk: slow\n\`\`\`\n\n\`\`\`steps\nAPI: first\n\`\`\`\n`;
+  const { html } = renderDoc(text, {}, {});
+  assert.match(nodeTag(html, 'API'), / data-sub="网关 and the 缓存 layer"/);
+  assert.match(nodeTag(html, 'Store'), / data-sub="one line\\ntwo lines"/);
+  assert.doesNotMatch(nodeTag(html, 'Disk'), /data-sub/);
+  assert.match(html, / data-from="API" data-to="Store" data-label="写入 to disk">/);
+  assert.match(html, / data-from="Store" data-to="Disk" data-label="slow">/);
+  const sheet = renderDoc(text.replace('template: explorer', 'template: sheet'), {}, {}).html;
+  assert.doesNotMatch(sheet, /data-sub|data-label/);
+});
+
 const rowsOf = (html) => Object.fromEntries([...html.matchAll(/<g class="am-node[^>]*data-key="([^"]+)"[^>]*>(?:<[^>]*am-node-stack[^>]*>)*<(?:rect|path|polygon) class="am-node-shape" (?:x="[\d.-]+" y="([\d.-]+)"|d="M[\d.-]+,([\d.-]+))/g)].map((m) => [m[1], Number(m[2] ?? m[3])]));
 const FLOW_B = 'Pick list -> Pick -> Pack -> Label -> Ship\nScanner -> Pack: scan\nShip --> Pick list: next order';
 
