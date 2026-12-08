@@ -3,8 +3,8 @@ import { hasRtl } from '../bidi.js';
 
 // `hints.span` is the span the author wrote; it becomes data-span for the layout script. The inline grid styles come from `panel.attrs`
 // (which may include spans added by the server) and are only the fallback without JavaScript. `rows` is not a hint for the layout
-// script: it only shapes the plain grid.
-export function panelHtml(panel, { cols = 3, grid = true, hints = {} } = {}) {
+// script: it only shapes the plain grid. `attrs` is more attributes for the <section> (the explorer template's data-level).
+export function panelHtml(panel, { cols = 3, grid = true, hints = {}, attrs: extra = '' } = {}) {
   const { attrs } = panel;
   const span = Math.min(Number(attrs.span) || 1, cols);
   const rows = Number(attrs.rows) || 1;
@@ -20,7 +20,7 @@ export function panelHtml(panel, { cols = 3, grid = true, hints = {} } = {}) {
   const head = attrs.bare
     ? ''
     : `<header class="am-panel-head"><span class="am-panel-id">${esc(panel.id)}</span><h2>${esc(panel.title)}</h2>${meta}</header>\n`;
-  return `<section class="am-panel${cls}" id="panel-${esc(panel.id)}"${style}${data}>
+  return `<section class="am-panel${cls}" id="panel-${esc(panel.id)}"${style}${data}${extra}>
 ${head}<div class="am-panel-body">${panel.html}</div>
 </section>`;
 }

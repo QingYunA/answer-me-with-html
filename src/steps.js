@@ -117,9 +117,10 @@ export function stepsList(steps, ui) {
 
 // Explain mode: the list is the other side of the pair. Each entry is the step's lead ("1. Item" in bold) and its explanation; the live
 // page makes the entry a button, so a page with no script keeps a plain list. The numbers are text, not list markers (src/themes/steps.css).
-export function explainList(steps, ui) {
+// entries[i]: { attrs, details } for the explorer template (src/explorer.js): attributes of the <li>, and the markup of the step's details after the entry.
+export function explainList(steps, ui, entries = []) {
   const t = labels(ui);
-  const items = steps.map((s, i) => `<li><div class="am-steps-entry" data-link="${i}"><strong class="am-steps-lead">${i + 1}. <span class="am-steps-item">${mdInline(s.item)}</span></strong>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ''}</div></li>`);
+  const items = steps.map((s, i) => `<li${entries[i]?.attrs ?? ''}><div class="am-steps-entry" data-link="${i}"><strong class="am-steps-lead">${i + 1}. <span class="am-steps-item">${mdInline(s.item)}</span></strong>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ''}</div>${entries[i]?.details ?? ''}</li>`);
   return `<ol class="am-steps-list am-steps-list--explain" aria-label="${esc(t.list)}">${items.join('')}</ol>`;
 }
 

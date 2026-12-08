@@ -30,6 +30,7 @@ export const inlineAssets = {
         `export const IMAGE_LIGHTBOX_JS = ${JSON.stringify(read('../src/runtime/image-lightbox.js'))};`,
         `export const STEPS_CSS = ${JSON.stringify(read('../src/themes/steps.css'))};`,
         `export const STEPS_JS = ${JSON.stringify(read('../src/runtime/steps.js'))};`,
+        `export const EXPLORER_CSS = ${JSON.stringify(read('../src/themes/explorer.css'))};`,
         `export const UPDATE_CSS = ${JSON.stringify(read('../src/themes/update.css'))};`,
         `export const UPDATE_JS = ${JSON.stringify(read('../src/runtime/update.js'))};`,
         `export const LIVE_JS = ${JSON.stringify(read('../src/runtime/live.js'))};`,

@@ -1,0 +1,271 @@
+// The explorer template (#488), Document view: every level of the draft as one page like a doc page. Parsing of levels and details,
+// every error and warning with its draft line, the markup the explorer view builds on, and that sheet and doc pages keep reading ### as a heading.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderDoc, RenderError } from '../src/render.js';
+import { DraftErrors, ParseError } from '../src/parse.js';
+import { readPage } from '../src/page.js';
+import { renderVideo } from '../src/video/render.js';
+
+const HEAD = '---\ntemplate: explorer\ntitle: Checkout service\nsubtitle: How an order goes from the cart to a parcel\nlang: en\nstyle: off\n---\n';
+const INTRO = 'Every order in the web shop goes through the checkout service.\n\n';
+const LEVEL_A = `## A Order path
+
+The path of one order, from the shopper to the warehouse.
+
+\`\`\`flow LR
+(Shopper) -> Storefront -> *Checkout API
+Checkout API -> Payments
+Checkout API -> Fulfilment
+Checkout API --> [(Orders DB)]: write
+group Edge: Shopper, Storefront
+group Core: Checkout API, Payments, Orders DB
+\`\`\`
+
+\`\`\`steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Checks the stock, prices the order, and asks for the payment.
+Payments: Authorizes the card and returns a payment ID.
+Fulfilment: Picks, packs, and ships the parcel.
+\`\`\`
+
+### Checkout API
+
+\`\`\`kv
+Input: cart, shipping address
+Output: order ID, payment ID
+Timeout: 10 s for each call to Payments
+\`\`\`
+
+### Payments
+
+Cards and wallets only.
+`;
+const LEVEL_B = `## B Fulfilment
+
+\`\`\`flow TB
+Pick list -> Pick -> Pack -> Label -> Ship
+Scanner -> Pack: scan
+Ship --> Pick list: next order
+\`\`\`
+
+\`\`\`steps
+Pick list: The warehouse prints the items of one order.
+Pick: A picker collects the items.
+Pack: The packer checks the items and boxes them.
+Label: The carrier label goes on the box.
+Ship: The carrier collects the box.
+\`\`\`
+`;
+const EXAMPLE = `${HEAD}${INTRO}${LEVEL_A}\n${LEVEL_B}`;
+const lineOf = (text, snippet, nth = 1) => text.split('\n').flatMap((l, i) => (l.includes(snippet) ? [i + 1] : []))[nth - 1];
+
+function errorsOf(text, ...rest) {
+  try {
+    renderDoc(text, ...rest);
+  } catch (err) {
+    return err instanceof DraftErrors ? err.errors : [err];
+  }
+  return [];
+}
+const warningsOf = (text) => renderDoc(text, {}, {}).stats.componentWarnings;
+
+// The markup of one level, from its opening tag to the next level (or the end of the page).
+const levelHtml = (html, id) => {
+  const start = html.indexOf(`<section class="am-panel" id="panel-${id}" data-level="${id}">`);
+  assert.notEqual(start, -1, `level ${id} is on the page`);
+  const next = html.indexOf('<section class="am-panel"', start + 1);
+  return html.slice(start, next === -1 ? undefined : next);
+};
+// The list entries of a level: { attrs, html } for each <li> of the numbered list.
+const entriesOf = (level) => [...level.matchAll(/<li((?: data-[a-z]+="[^"]*")*)>([\s\S]*?)<\/li>/g)]
+  .filter(([, , inner]) => inner.includes('am-steps-entry'))
+  .map(([, attrs, html]) => ({ attrs, html, item: attrs.match(/data-item="([^"]*)"/)?.[1], step: attrs.match(/data-step="([^"]*)"/)?.[1], group: attrs.match(/data-group="([^"]*)"/)?.[1] }));
+
+test('explorer: the template is accepted and every ## panel is a level, in draft order', () => {
+  const { html, meta } = renderDoc(EXAMPLE, {}, {});
+  assert.equal(meta.template, 'explorer');
+  assert.ok(html.indexOf('data-level="A"') < html.indexOf('data-level="B"'));
+  assert.match(levelHtml(html, 'A'), /<span class="am-panel-id">A<\/span><h2>Order path<\/h2>/);
+  assert.match(levelHtml(html, 'B'), /<span class="am-panel-id">B<\/span><h2>Fulfilment<\/h2>/);
+  assert.match(html, /<h1>Checkout service<\/h1>/);
+  assert.match(html, /Every order in the web shop goes through the checkout service\./);
+});
+
+test('explorer: a level reads heading, its own text, its diagram, then the numbered steps', () => {
+  const level = levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'A');
+  const text = level.indexOf('The path of one order');
+  const diagram = level.indexOf('<svg');
+  const list = level.indexOf('<ol class="am-steps-list');
+  assert.ok(level.indexOf('<h2>') < text && text < diagram && diagram < list);
+  assert.match(level, /<div class="am-level-text">[\s\S]*The path of one order[\s\S]*<\/div>/);
+  assert.doesNotMatch(level.slice(0, diagram), /Cards and wallets only/);
+});
+
+test('explorer: the diagram is stacked above the list and its items carry the step numbers', () => {
+  const level = levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'A');
+  assert.match(level, /<div class="am-steps-pair"><div class="am-steps-diagram">[\s\S]*<\/svg><\/figure><\/div><ol class="am-steps-list am-steps-list--explain"/);
+  assert.match(level, /data-mode="explain"/);
+  const linked = [...level.matchAll(/<g class="am-node[^"]*" data-key="([^"]*)"[^>]*>/g)].map(([tag, key]) => [key, tag.match(/data-link="(\d+)"/)?.[1]]).filter(([, link]) => link !== undefined);
+  assert.deepEqual(linked, [['Storefront', '0'], ['Checkout API', '1'], ['Payments', '2'], ['Fulfilment', '3']]);
+  assert.deepEqual([...level.matchAll(/<g class="am-step-badge"[^>]*><circle r="8"\/><text[^>]*>(\d+)<\/text>/g)].map((m) => m[1]), ['1', '2', '3', '4']);
+});
+
+test('explorer: each entry has its bold n. item lead, its explanation, and the item, step and group it belongs to', () => {
+  const entries = entriesOf(levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'A'));
+  assert.deepEqual(entries.map(({ item, step, group }) => [item, step, group]), [
+    ['Storefront', '1', 'Edge'],
+    ['Checkout API', '2', 'Core'],
+    ['Payments', '3', 'Core'],
+    ['Fulfilment', '4', undefined],
+  ]);
+  assert.match(entries[1].html, /<strong class="am-steps-lead">2\. <span class="am-steps-item">Checkout API<\/span><\/strong> <span class="am-steps-text">Checks the stock, prices the order, and asks for the payment\.<\/span>/);
+});
+
+test('explorer: the details of an item sit in their own element inside its entry, with any component', () => {
+  const entries = entriesOf(levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'A'));
+  const [storefront, api, payments] = entries;
+  assert.doesNotMatch(storefront.html, /am-steps-details/);
+  assert.match(api.html, /<div class="am-steps-details">[\s\S]*Timeout[\s\S]*10 s for each call to Payments[\s\S]*<\/div>/);
+  assert.match(payments.html, /<div class="am-steps-details">[\s\S]*Cards and wallets only\.[\s\S]*<\/div>/);
+  assert.doesNotMatch(api.html, /Cards and wallets only/);
+  assert.doesNotMatch(levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'A').replace(/<ol[\s\S]*<\/ol>/, ''), /Timeout/);
+});
+
+test('explorer: a flow inside the details is part of the details, not the diagram of the level', () => {
+  const text = `${HEAD}${LEVEL_A.replace('### Payments\n\nCards and wallets only.', '### Payments\n\n```flow LR\nCard -> Bank\n```')}`;
+  const level = levelHtml(renderDoc(text, {}, {}).html, 'A');
+  const entries = entriesOf(level);
+  assert.match(entries[2].html, /am-steps-details[\s\S]*<svg/);
+  assert.equal(level.match(/<div class="am-steps-diagram">/g).length, 1);
+  assert.deepEqual([...level.matchAll(/<g class="am-step-badge"/g)].length, 4);
+});
+
+test('explorer: a level whose own flow is missing and whose only flow sits in a ### section has no diagram', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`steps\nX: x\n\`\`\`\n\n### X\n\n\`\`\`flow\nX -> Y\n\`\`\`\n`;
+  const errors = errorsOf(text);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].line, lineOf(text, '## A One'));
+  assert.match(errors[0].message, /flow/);
+});
+
+test('explorer: three or more levels get the outline rail, and outline: sets its side', () => {
+  const three = `${EXAMPLE}\n${LEVEL_B.replace('B Fulfilment', 'C Shipping').replace(/Pick list/g, 'List').replace(/Pick\b/g, 'Take')}`;
+  const right = renderDoc(three, {}, {}).html;
+  assert.match(right, /<nav class="am-toc"[^>]*data-side="end"/);
+  assert.match(right, /am-doc-layout--rail-end/);
+  assert.match(renderDoc(three.replace('template: explorer', 'template: explorer\noutline: left'), {}, {}).html, /data-side="start"/);
+  assert.doesNotMatch(renderDoc(EXAMPLE, {}, {}).html, /class="am-toc"/);
+});
+
+test('explorer: the page keeps the header, Reply, Remark and Export of a doc page', () => {
+  const { html } = renderDoc(EXAMPLE, {}, {});
+  for (const part of ['data-am="reply"', 'data-am="remark"', 'data-am="export"', 'class="am-head"', 'id="panel-A"', 'id="panel-B"']) assert.ok(html.includes(part), part);
+});
+
+test('explorer: a page patched or rebuilt from its HTML keeps the template', () => {
+  assert.equal(readPage(renderDoc(EXAMPLE, {}, {}).html).template, 'explorer');
+  assert.equal(readPage(renderDoc(EXAMPLE.replace('template: explorer', 'template: doc'), {}, {}).html).template, 'doc');
+});
+
+test('explorer: the steps of a level are always an explanation list, even with a code block in the level', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`js\nconst a = 1;\n\`\`\`\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: first\nY: second\n\`\`\`\n`;
+  const level = levelHtml(renderDoc(text, {}, {}).html, 'A');
+  assert.match(level, /data-mode="explain"/);
+  assert.match(level, /const a = 1;|am-codeblock|am-code/);
+  assert.equal(entriesOf(level).length, 2);
+});
+
+test('### is an ordinary heading on sheet and doc pages', () => {
+  for (const template of ['sheet', 'doc']) {
+    const text = `---\ntemplate: ${template}\nlang: en\nstyle: off\n---\n## A One\n\n### Small heading\n\nText.\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: first\nY: second\n\`\`\`\n`;
+    const { html } = renderDoc(text, {}, {});
+    assert.match(html, /<h3[^>]*>Small heading<\/h3>/);
+    assert.doesNotMatch(html, /am-steps-details|data-level/);
+  }
+});
+
+test('error: a level without a flow, or with a second flow outside its ### sections', () => {
+  const none = `${HEAD}## A One\n\n\`\`\`steps\nX: x\n\`\`\`\n`;
+  const [noFlow] = errorsOf(none);
+  assert.ok(noFlow instanceof RenderError);
+  assert.equal(noFlow.line, lineOf(none, '## A One'));
+  assert.match(noFlow.message, /A One|level A/);
+  assert.match(noFlow.message, /flow/);
+
+  const two = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`flow\nP -> Q\n\`\`\`\n\n\`\`\`steps\nX: x\n\`\`\`\n`;
+  const errors = errorsOf(two);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(two, '```flow', 2)]);
+  assert.match(errors[0].message, /second flow|one flow/);
+});
+
+test('error: a level without a steps block, or with a second one', () => {
+  const none = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n`;
+  const [noSteps] = errorsOf(none);
+  assert.equal(noSteps.line, lineOf(none, '## A One'));
+  assert.match(noSteps.message, /steps/);
+
+  const two = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\n\`\`\`\n\n\`\`\`steps\nY: y\n\`\`\`\n`;
+  const errors = errorsOf(two);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(two, '```steps', 2)]);
+});
+
+test('error: a ### section that names no step, and a second section for the same item', () => {
+  const base = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\nY: y\n\`\`\`\n`;
+  const unknown = `${base}\n### Z\n\nNothing.\n`;
+  const [err] = errorsOf(unknown);
+  assert.equal(err.line, lineOf(unknown, '### Z'));
+  assert.match(err.message, /### Z/);
+  assert.match(err.message, /step/);
+
+  const twice = `${base}\n### X\n\nOne.\n\n### Y\n\nTwo.\n\n### X\n\nAgain.\n`;
+  const errors = errorsOf(twice);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(twice, '### X', 2)]);
+  assert.match(errors[0].message, /### X/);
+});
+
+test('error: two levels with the same title', () => {
+  const text = `${HEAD}${LEVEL_A}\n${LEVEL_B.replace('B Fulfilment', 'B Order path')}`;
+  const errors = errorsOf(text);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(text, '## B Order path')]);
+  assert.match(errors[0].message, /Order path/);
+  assert.match(errors[0].message, new RegExp(`L${lineOf(text, '## A Order path')}`));
+});
+
+test('error: a step with line numbers is reported as an item with no line numbers', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX 3-4: x\nY: y\n\`\`\`\n`;
+  const [err] = errorsOf(text);
+  assert.equal(err.line, lineOf(text, 'X 3-4'));
+  assert.match(err.message, /no line numbers/);
+});
+
+test('error: the steps errors of other pages still apply, and one run finds every error of the draft', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\nNope: y\n\`\`\`\n\n## B Two\n\n\`\`\`steps\nQ: q\n\`\`\`\n`;
+  const errors = errorsOf(text);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(text, 'Nope: y'), lineOf(text, '## B Two')]);
+  assert.match(errors[0].message, /not an item of the diagram/);
+});
+
+test('error: an explorer draft given to am video names the template line', async () => {
+  await assert.rejects(renderVideo(`${HEAD}## A One\n\n> Narration.\n`), (e) => e instanceof ParseError && e.line === 2 && /explorer/.test(e.message) && /am render/.test(e.message));
+});
+
+test('warning: cols, span, rows and bare have no effect in an explorer draft', () => {
+  const text = EXAMPLE
+    .replace('template: explorer', 'template: explorer\ncols: 2')
+    .replace('## A Order path', '## A Order path {span=2 rows=2}')
+    .replace('## B Fulfilment', '## B Fulfilment {bare}');
+  const notes = warningsOf(text);
+  const byLine = Object.fromEntries(notes.map((w) => [w.line, w.message]));
+  assert.match(byLine[lineOf(text, 'cols: 2')], /cols/);
+  const heading = lineOf(text, '## A Order path');
+  assert.deepEqual(notes.filter((w) => w.line === heading).map((w) => w.message.match(/span|rows/)[0]).sort(), ['rows', 'span']);
+  assert.match(byLine[lineOf(text, '## B Fulfilment')], /bare/);
+  assert.ok(notes.every((w) => /no effect/.test(w.message)));
+  assert.deepEqual(warningsOf(EXAMPLE), []);
+});
+
+test('sheet and doc pages with the same attributes raise no explorer warning', () => {
+  const text = '---\ncols: 2\nlang: en\nstyle: off\n---\n## A One {span=2 bare}\n\nText.\n';
+  assert.deepEqual(warningsOf(text), []);
+});

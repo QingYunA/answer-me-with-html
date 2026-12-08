@@ -20,6 +20,7 @@ import { isolateLtrRuns } from './bidi.js';
 import { hasMath } from './math.js';
 import { cspMeta } from './csp.js';
 import { renderPanel } from './steps-panel.js';
+import { parseExplorer, renderLevel, explorerWarnings, EXPLORER_EXAMPLE } from './explorer.js';
 
 
 export class RenderError extends Error {
@@ -77,7 +78,13 @@ export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUIL
   }
   const introHtml = renderBlocks(doc.intro.filter((b) => !loose.includes(b)), ctx);
   const host = { renderBlocks, renderBlock, RenderError };
-  const panels = doc.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
+  const explorer = doc.meta.template === 'explorer';
+  const draftError = (message, line, component = 'explorer') => errors.push(new RenderError(message, { line, component, example: EXPLORER_EXAMPLE }));
+  if (explorer) explorerWarnings(doc, source, (w) => stats.componentWarnings.push({ ...w, component: 'explorer' }));
+  const levels = explorer ? parseExplorer(doc, draftError).levels : [];
+  const panels = explorer
+    ? levels.map(({ id, title, line }, i) => ({ id, title, line, attrs: {}, html: renderLevel(levels[i], ctx, host, draftError) }))
+    : doc.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
   raiseAll(errors);
   const page = TEMPLATES[doc.meta.template]({ meta: doc.meta, introHtml, panels, ui, language });
   // A right-to-left page isolates each run of text with no right-to-left letter as left to right (src/bidi.js).
@@ -371,7 +378,7 @@ ${cspMeta([script], { live: true })}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || 'Answer me with HTML')}</title>
 <style>
-${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), image: hasImages, table: interactiveTable, update: Boolean(update), closeAfter, scale })}
+${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), explorer: body.includes('<main class="am-doc am-explorer">'), image: hasImages, table: interactiveTable, update: Boolean(update), closeAfter, scale })}
 </style>
 </head>
 <body>

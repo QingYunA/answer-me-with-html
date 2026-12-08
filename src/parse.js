@@ -34,7 +34,7 @@ export function raiseAll(errors) {
 }
 
 export const CHOICES = Object.freeze({
-  template: ['sheet', 'doc', 'video'],
+  template: ['sheet', 'doc', 'video', 'explorer'],
   theme: [AUTO, ...themeNames('page')],
   style: ['off', '80', 'strict'],
   mode: ['auto', 'light', 'dark'],
@@ -119,6 +119,14 @@ export function frontmatterValue(source, key) {
     if (m?.[1] === key) value = unquote(m[2]);
   }
   return value;
+}
+
+// The draft line of a front matter key (the last entry wins, like frontmatterValue), or 0 when the draft does not set it.
+export function frontmatterLine(source, key) {
+  const lines = sourceLines(source);
+  const end = lines[0]?.trim() === '---' ? lines.findIndex((l, i) => i > 0 && l.trim() === '---') : -1;
+  const found = lines.slice(1, end === -1 ? 1 : end).map((l, i) => (stripLineComment(l).trim().match(FRONT_ENTRY)?.[1] === key ? i + 2 : 0)).filter(Boolean);
+  return found.at(-1) ?? 0;
 }
 
 function parseFrontmatter(lines, base, allowed) {
