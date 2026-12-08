@@ -1022,3 +1022,13 @@ test('cli video: a failed stdin video draft is saved under drafts/ as well', asy
   assert.equal(readFileSync(path, 'utf8'), src);
   assert.ok(path.startsWith(join(home, 'drafts')));
 });
+
+test('cli render: warns with the draft line about a hex-color field and about a :::name block that is not a component', async () => {
+  const src = "---\ntitle: T\naccent: '#1d4ed8'\n---\n:::lead\nBoth runs score the same.\n:::\n\n## A\n:::note\nSaved.\n:::\n";
+  const r = await run(['render', '-'], { stdin: src });
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /html 2 warnings/);
+  assert.match(r.out, /^ {2}L3 \[html\] `accent: '#1d4ed8'` sets no color and is left out of the page\. A draft picks its colors with `theme:`\.$/m);
+  assert.match(r.out, /^ {2}L10 \[html\] `:::note` is not a component, so the page shows it as text\./m);
+  assert.doesNotMatch(r.out, /:::lead/);
+});

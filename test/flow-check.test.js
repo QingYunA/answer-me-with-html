@@ -18,9 +18,9 @@ import { renderDoc } from '../src/render.js';
 const THROUGH_NODE = 'Home -> Install\nHome -> Pricing\nHome -> Docs\nDocs -> Video\nDocs -> Settings\nDocs -> Checks';
 // The label of Sync -> Laptop covers the edge Sync -> Phone in LR. In TB the drawn curve still grazes a label by 1.3px, so it is no
 // clean direction; the TB advice is covered by the node fixtures.
-const THROUGH_LABEL = 'Phone -> Queue\nSync -> Auth: token to user\nAuth -> [(Postgres)]: version on every row\n[(Postgres)] --> Sync: read changes by cursor\nSync --> Laptop: pull changes and confirmed ids\nSync --> Phone: pull';
+const THROUGH_LABEL = 'Phone -> Queue\nSync --> Phone: pull\nAuth -> [(Postgres)]: version on every row\n[(Postgres)] --> Sync: read changes by cursor\nSync --> Laptop: pull changes and confirmed ids\nSync -> Auth: token to user';
 // A longer label than THROUGH_LABEL: the edge crosses it in every direction.
-const LABEL_EVERYWHERE = 'Phone -> Queue\nSync -> Auth: token to user to workspace\nAuth -> [(Postgres)]: version number on every row\n[(Postgres)] --> Sync: read changes by cursor\nSync --> Laptop: pull changes and confirmed mutation ids\nSync --> Phone: pull';
+const LABEL_EVERYWHERE = 'Phone -> Queue\nSync --> Phone: pull\nAuth -> [(Postgres)]: version number on every row\nSync --> Laptop: pull changes and confirmed mutation ids\n[(Postgres)] --> Sync: read changes by cursor\nSync -> Auth: token to user to workspace';
 // Two sources into the same four targets: the edges cross nodes in LR; TB draws it clean.
 const FAN = 'Full -> Page & Video & Check & Audio\nBasic -> Page & Video & Check & Audio';
 // An edge runs through Pricing in every direction.
@@ -129,7 +129,7 @@ test('crossingWarnings: a node crossing names the edge and the node, points at t
 test('crossingWarnings: a label crossing names both edges and the label, on the draft line of the crossing edge', () => {
   const [w, ...rest] = warnings(THROUGH_LABEL, 'LR');
   assert.equal(rest.length, 0);
-  assert.equal(w.line, 6);
+  assert.equal(w.line, 2);
   assert.ok(w.message.startsWith('the edge "Sync -> Phone" runs through the label "pull changes and confirmed ids" of "Sync -> Laptop"; '), w.message);
 });
 
@@ -145,7 +145,7 @@ test('crossingWarnings: when the other direction crosses too, a node warning say
 test('crossingWarnings: when the other direction crosses too, a label warning says to split the diagram', () => {
   const [w, ...rest] = warnings(LABEL_EVERYWHERE, 'LR');
   assert.equal(rest.length, 0);
-  assert.equal(w.line, 6);
+  assert.equal(w.line, 2);
   assert.match(w.message, /^the edge "Sync -> Phone" runs through the label "pull changes and confirmed mutation ids" of "Sync -> Laptop"; /);
   assert.match(w.message, /; split the diagram into an overview and a detail diagram$/);
   assert.doesNotMatch(w.message, /flow TB/);

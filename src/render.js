@@ -1,6 +1,6 @@
 // Draft → single-file HTML. Pipeline: parse → STE lint → render panels (markdown / components / raw) → apply template → inline CSS and runtime.
 
-import { parseDocLoose, ParseError, raiseAll, applyOverrides, CHOICES } from './parse.js';
+import { parseDocLoose, ParseError, raiseAll, applyOverrides, frontmatterLine, CHOICES } from './parse.js';
 import { md, collectHtmlNotes } from './markdown.js';
 import { COMPONENTS, RAW_LANGS, ComponentError } from './components/index.js';
 import { TEMPLATES } from './templates/index.js';
@@ -10,7 +10,7 @@ import { lintDoc } from './lint/ste.js';
 import { esc } from './svg/text.js';
 import { scaleSvgBoxes } from './svg/shapes.js';
 import { SCALE } from './themes/type-scale.js';
-import { VERSION, RUNTIME_JS, TABLE_JS, DELTA_JS, STEPS_JS, UPDATE_JS, CLOSE_AFTER_JS } from './assets.js';
+import { VERSION, RUNTIME_JS, TABLE_JS, DELTA_JS, IMAGE_LIGHTBOX_JS, STEPS_JS, EXPLORER_JS, UPDATE_JS, CLOSE_AFTER_JS } from './assets.js';
 import { rootTag, rootCarrierAttrs, sourceTag } from './page.js';
 import { resolveLanguage } from './language.js';
 import { inlineImages, remoteImages, ImageError, IMAGE_EXAMPLE } from './images.js';
@@ -20,6 +20,7 @@ import { isolateLtrRuns } from './bidi.js';
 import { hasMath } from './math.js';
 import { cspMeta } from './csp.js';
 import { renderPanel } from './steps-panel.js';
+import { parseExplorer, renderLevel, explorerWarnings, EXPLORER_EXAMPLE } from './explorer.js';
 
 
 export class RenderError extends Error {
@@ -51,7 +52,7 @@ export class LintError extends Error {
 // scale: the reader's text size (src/themes/type-scale.js); 1 is the default, so it adds nothing to the page.
 export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUILTIN, previousLanguage, baseDir, codeDir, knownImages, knownCode, update, closeAfter = false, commentsOpen = false, colophon = true, scale = 1 } = {}) {
   const choices = { theme: themes.choices('page') };
-  const { doc: parsed, errors } = parseDocLoose(source, { defaults, choices });
+  const { doc: parsed, errors, notes } = parseDocLoose(source, { defaults, choices });
   const meta = applyOverrides(parsed.meta, overrides, { ...CHOICES, ...choices });
   if (meta.template === 'video') throw new ParseError('template: video is a video draft; render it with am video', 0);
   const problem = themes.problem(meta.theme, 'page');
@@ -68,7 +69,7 @@ export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUIL
 
   // path:line spans in prose are checked against the folder code blocks read from, when the caller names one (am render, am patch).
   const refWarnings = codeDir ? checkRefs([...doc.intro, ...doc.panels.flatMap((p) => p.blocks)], { baseDir: codeDir }) : [];
-  const stats = { panels: doc.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [], mathWarnings: [] };
+  const stats = { panels: doc.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [...notes], mathWarnings: [] };
   const ui = language.ui;
   const ctx = { seq: 0, stats, errors, ui, dir: language.dir, scale, images: { baseDir, known: knownImages }, code: { baseDir: codeDir, known: knownCode } };
   // A panel-only component in the intro is an error of its own, and the block renders nothing.
@@ -78,7 +79,14 @@ export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUIL
   }
   const introHtml = renderBlocks(doc.intro.filter((b) => !loose.includes(b)), ctx);
   const host = { renderBlocks, renderBlock, RenderError };
-  const panels = doc.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
+  const explorer = doc.meta.template === 'explorer';
+  const draftError = (message, line, component = 'explorer') => errors.push(new RenderError(message, { line, component, example: EXPLORER_EXAMPLE }));
+  if (explorer) explorerWarnings(doc, source, (w) => stats.componentWarnings.push({ ...w, component: 'explorer' }));
+  const levels = explorer ? parseExplorer(doc, draftError).levels : [];
+  if (explorer && !levels.length) draftError('an explorer page needs at least one ## level: every ## heading is a level with its own flow and steps block', frontmatterLine(source, 'template') || 1);
+  const panels = explorer
+    ? levels.map((level) => ({ id: level.id, title: level.title, line: level.line, attrs: level.attrs.meta === undefined ? {} : { meta: level.attrs.meta }, html: renderLevel(level, ctx, host, draftError) }))
+    : doc.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
   raiseAll(errors);
   const page = TEMPLATES[doc.meta.template]({ meta: doc.meta, introHtml, panels, ui, language });
   // A right-to-left page isolates each run of text with no right-to-left letter as left to right (src/bidi.js).
@@ -312,8 +320,15 @@ export const hasDelta = (html) => html.includes('class="am-delta-bar"');
 // A steps block (src/steps-panel.js) needs its own styles and script: the bar, the boxes and the clicks.
 export const hasSteps = (html) => html.includes('class="am-steps"');
 
+// An <img> element, not the text "<img" inside an HTML comment or a quoted attribute value that raw HTML kept.
+const TAG_OR_COMMENT = /<!--[\s\S]*?-->|<([a-z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const hasImageTag = (html) => [...html.matchAll(TAG_OR_COMMENT)].some((m) => m[1]?.toLowerCase() === 'img');
+
 // A chart (src/components/chart.js) needs its own styles, as a formula needs the math ones.
 export const hasChart = (html) => html.includes('class="am-diagram am-chart"');
+
+// A flow node with a subtitle needs its style.
+export const hasSubtitle = (html) => html.includes('class="am-node-sub"');
 
 function lightboxShell(ui, hasDiagrams) {
   if (!hasDiagrams) return '';
@@ -356,7 +371,10 @@ function shell({ meta, language, body, source, embedded, update, closeAfter, com
   const root = { lang: language.htmlLang, dir: language.dir, theme: meta.theme, mode: meta.mode, style: meta.style, scale };
   // The one inline script, as the browser reads it: the policy pins a hash of exactly this text.
   const interactiveTable = body.includes('<table data-am-table=');
-  const script = `\n${RUNTIME_JS}${interactiveTable ? TABLE_JS : ''}${hasDelta(body) ? DELTA_JS : ''}${hasSteps(body) ? STEPS_JS : ''}${update ? UPDATE_JS : ''}${closeAfter ? CLOSE_AFTER_JS : ''}`;
+  const hasImages = hasImageTag(body);
+  const isExplorer = body.includes('<main class="am-doc am-explorer"');
+  const imageAttrs = hasImages ? ` data-am-image-open="${esc(ui.image.open)}" data-am-image-close="${esc(ui.image.close)}" data-am-image-sep="${esc(ui.colon)}"` : '';
+  const script = `\n${RUNTIME_JS}${interactiveTable ? TABLE_JS : ''}${hasDelta(body) ? DELTA_JS : ''}${hasSteps(body) ? STEPS_JS : ''}${isExplorer ? EXPLORER_JS : ''}${hasImages ? IMAGE_LIGHTBOX_JS : ''}${update ? UPDATE_JS : ''}${closeAfter ? CLOSE_AFTER_JS : ''}`;
   return `<!doctype html>
 ${rootTag(root)}
 <head>
@@ -366,11 +384,11 @@ ${cspMeta([script], { live: true })}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || 'Answer me with HTML')}</title>
 <style>
-${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), table: interactiveTable, update: Boolean(update), closeAfter, scale })}
+${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === 'rtl', math: hasMath(body), chart: hasChart(body), subtitle: hasSubtitle(body), steps: hasSteps(body), explorer: isExplorer, image: hasImages, table: interactiveTable, update: Boolean(update), closeAfter, scale })}
 </style>
 </head>
 <body>
-<div class="am-toolbar"${rootCarrierAttrs(root)}>
+<div class="am-toolbar"${rootCarrierAttrs(root)}${imageAttrs}>
 ${notice.button}${pick('theme', ui.theme, embedded.map((t) => [t.name, t.label[labelKey]]), meta.theme)}
 ${pick('mode', ui.modeLabel, Object.entries(ui.mode), meta.mode)}
 ${scaleButtons(ui)}
