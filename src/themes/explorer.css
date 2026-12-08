@@ -45,7 +45,7 @@
   .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-diagram-expand { display: none; }
   .am-ex .am-steps { container-type: normal; margin: 0; }
   .am-ex .am-steps-diagram {
-    position: fixed; z-index: 1; top: var(--ex-head-h, 56px); bottom: 0; inset-inline: 0 var(--ex-side); overflow: hidden; background: var(--bg);
+    position: fixed; z-index: 1; top: var(--ex-head-h, 56px); bottom: 0; inset-inline: 0 var(--ex-side); overflow: hidden; overflow: clip; background: var(--bg);
     touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
   }
   .am-ex .am-steps-diagram.am-ex-panning { cursor: grabbing; }
@@ -70,7 +70,7 @@
   .am-ex g.am-ex-lit > .am-edge { stroke: var(--accent); stroke-width: 2; }
   .am-ex .am-edge.am-step-edge { stroke-dasharray: none; stroke: inherit; animation: none; }
   .am-ex g.am-ex-lit > .am-edge.am-step-edge { stroke: var(--accent); }
-  .am-arrow--lit { fill: var(--accent); }
+  .am-ex .am-arrow--lit { fill: var(--accent); }
 
   /* Sidebar. */
   .am-ex .am-doc-layout {

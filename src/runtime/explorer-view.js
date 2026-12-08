@@ -37,8 +37,7 @@ if (main) {
     }));
     const items = [...list.querySelectorAll(':scope > li[data-item]')];
     const keys = items.map((_, i) => svg.querySelector(`g.am-node[data-link="${i}"]`)?.dataset.key);
-    const marker = svg.querySelector('defs marker');
-    if (marker) {
+    for (const marker of svg.querySelectorAll('defs marker')) {
       const lit = marker.cloneNode(true);
       lit.id = `${marker.id}-lit`;
       lit.querySelector('path')?.classList.add('am-arrow--lit');
@@ -67,6 +66,8 @@ if (main) {
       back: button('am-ex-back', labels.back),
     };
     level.nameEl = make('h3', 'am-ex-name');
+    level.nameEl.tabIndex = -1;
+    level.listHead.tabIndex = -1;
     level.subEl = make('p', 'am-ex-sub');
     level.nodeHead.append(level.back, level.nameEl, level.subEl);
     list.before(level.listHead, level.nodeHead);
@@ -168,7 +169,10 @@ if (main) {
       const n1 = level.stepOf.get(n.key);
       if (n1 != null) name.prepend(make('span', 'am-ex-num', String(n1 + 1)));
       row.append(name, make('span', 'am-ex-rel-dir', `${mark} ${word}${n.label ? ` · ${n.label}` : ''}`));
-      row.addEventListener('click', () => select(n.key));
+      row.addEventListener('click', () => {
+        select(n.key);
+        level.nameEl.focus({ preventScroll: true });
+      });
       return row;
     });
     level.related.replaceChildren(...(rows.length ? [make('h4', 'am-ex-related-head', labels.related), ...rows] : []));
@@ -183,27 +187,29 @@ if (main) {
     driving = false;
   };
 
-  function select(key, { drive = true } = {}) {
+  function select(key, { drive = true, announce = true } = {}) {
     const level = current;
     const next = key != null && level.nodes.has(key) ? key : null;
     const moved = next !== sel;
+    const was = sel;
     sel = next;
     if (drive) driveSteps(level, next == null ? -1 : level.stepOf.get(next) ?? -1);
     paint();
     if (!moved) return;
     layout.scrollTop = 0;
-    if (next != null) {
-      level.canvas.reveal(level.nodes.get(next));
-      const step = level.stepOf.get(next);
-      live.textContent = fill(labels.selected, { name: step == null ? next : `${step + 1}. ${next}` });
-    }
+    if (next != null) level.canvas.reveal(level.nodes.get(next));
+    if (!announce) return;
+    const quiet = (next ?? was) != null && level.stepOf.has(next ?? was);
+    if (next != null) live.textContent = quiet ? '' : fill(labels.selected, { name: next });
+    else live.textContent = quiet ? '' : labels.cleared;
   }
 
   function openLevel(level) {
     if (level === current) return;
     stopPlay();
     current.panel.classList.remove('am-ex-current');
-    select(null);
+    select(null, { announce: false });
+    live.textContent = '';
     current = level;
     sel = null;
     level.panel.classList.add('am-ex-current');
@@ -228,8 +234,10 @@ if (main) {
       select(node.dataset.key);
     });
     level.back.addEventListener('click', () => {
+      const step = sel == null ? undefined : level.stepOf.get(sel);
       select(null);
       layout.scrollTop = 0;
+      (step == null ? level.listHead : level.entries[step]).focus({ preventScroll: true });
     });
     new MutationObserver(() => {
       if (level !== current) return;
@@ -352,12 +360,12 @@ if (main) {
 
   const measure = () => {
     const bar = toolbar.getBoundingClientRect();
-    root.style.setProperty('--ex-head-h', `${Math.ceil(head.getBoundingClientRect().height)}px`);
     root.style.setProperty('--ex-bar-w', `${Math.ceil(bar.width)}px`);
     root.style.setProperty('--ex-bar-h', `${Math.ceil(bar.height)}px`);
+    root.style.setProperty('--ex-head-h', `${Math.ceil(head.getBoundingClientRect().height)}px`);
   };
   const sizes = new ResizeObserver(measure);
-  sizes.observe(head);
+  sizes.observe(head, { box: 'border-box' });
   sizes.observe(toolbar);
 
   current.panel.classList.add('am-ex-current');

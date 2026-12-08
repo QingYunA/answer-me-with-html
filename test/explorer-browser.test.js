@@ -314,6 +314,27 @@ Four: Fourth.
 \`\`\`
 `;
 
+const CHANGES = `---
+template: explorer
+lang: en
+style: off
+---
+## A Changes
+
+\`\`\`flow LR
+A -> B
++ B -> C
+- C -> D
+\`\`\`
+
+\`\`\`steps
+A: First.
+B: Second.
+C: Third.
+D: Fourth.
+\`\`\`
+`;
+
 let browser;
 const pages = {};
 const send = (method, params) => browser.page(method, params);
@@ -323,7 +344,7 @@ const q = (sel) => JSON.stringify(sel);
 
 before(async () => {
   if (SKIP) return;
-  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS };
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES };
   for (const [name, source] of Object.entries(sources)) {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
@@ -402,7 +423,6 @@ test('a click on a node selects it: it and its neighbours stay lit, the rest dim
   assert.equal(await text('.am-ex-current .am-ex-sub'), 'cards and wallets');
   assert.equal(await text('.am-ex-current .am-ex-cur .am-steps-text'), 'Authorizes the card and returns a payment ID.');
   assert.deepEqual(await ev(RELATED), [['Checkout API', 'both', '↔ two-way']]);
-  assert.match(await text('main.am-explorer > [aria-live="polite"]'), /3\. Payments/);
   await click(node('Checkout API'));
   assert.deepEqual(await ev(NODES), { Shopper: 'dim', Storefront: 'on', 'Checkout API': 'sel', Payments: 'on', Fulfilment: 'on', 'Orders DB': 'on' });
   assert.deepEqual(await ev(EDGES), { lit: 4, dim: 1, total: 5 });
@@ -673,4 +693,163 @@ test('a right-to-left page puts the sidebar on the left', { skip: SKIP, timeout:
   assert.equal(sides.sideLeft, 0);
   assert.equal(sides.canvasRight, 1440);
   assert.equal(sides.canvasLeft, sides.sideRight);
+});
+
+// The fix round of #493: what the review found.
+test('in the Document view the wheel over a diagram scrolls the page and leaves the hidden canvas alone', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { height: 600 });
+  await click('[data-am="view"]');
+  await ev('window.scrollTo(0, 0)');
+  const frame = 'section[data-level="A"] .am-steps-diagram';
+  const scale = () => ev("document.querySelector('section[data-level=\"A\"] .am-steps-diagram > figure').style.getPropertyValue('--ex-s')");
+  const before = await scale();
+  const p = await center(frame);
+  assert.ok(p.y > 0 && p.y < 600, 'the diagram is in the window');
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY: 300 });
+  for (const until = Date.now() + 3000; (await ev('window.scrollY')) !== 300 && Date.now() < until; await wait(50));
+  assert.equal(await ev('window.scrollY'), 300, 'the page scrolled by the wheel');
+  assert.equal(await scale(), before, 'and the canvas kept its zoom');
+  await mouse('mousePressed', p.x, 400);
+  await mouse('mouseMoved', p.x + 80, 420, { buttons: 1 });
+  await mouse('mouseReleased', p.x + 80, 420);
+  assert.equal(await scale(), before, 'a drag in the Document view does not pan the canvas either');
+});
+
+const GAP = `(() => { const h = document.querySelector('.am-head').getBoundingClientRect(); const c = document.querySelector('.am-ex-current .am-steps-diagram').getBoundingClientRect(); return { head: Math.round(h.bottom), canvas: Math.round(c.top) }; })()`;
+const resize = async (width, height) => {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await wait(400);
+};
+
+test('the header never covers the top of the canvas after the window shrinks from 1440 to 390 px', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await resize(390, 844);
+  const gap = await ev(GAP);
+  assert.ok(gap.canvas >= gap.head - 1, `canvas top ${gap.canvas} against header bottom ${gap.head}`);
+});
+
+test('the header never covers the top of the canvas when a phone turns 390x844, 844x390, 390x844', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { width: 390, height: 844 });
+  for (const [width, height] of [[844, 390], [390, 844]]) {
+    await resize(width, height);
+    const gap = await ev(GAP);
+    assert.ok(gap.canvas >= gap.head - 1, `${width}x${height}: canvas top ${gap.canvas} against header bottom ${gap.head}`);
+  }
+});
+
+test('tabbing to a node outside the canvas pans it into view and does not scroll the frame', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { width: 390, height: 800 });
+  const frame = '.am-ex-current .am-steps-diagram';
+  const onNode = "document.activeElement?.closest?.('g.am-node')?.dataset.key ?? null";
+  let reached = null;
+  for (let n = 0; n < 60 && reached !== 'Orders DB'; n++) {
+    await key('Tab', 9);
+    reached = await ev(onNode);
+    const scrolled = await ev(`(() => { const f = document.querySelector(${q(frame)}); return [f.scrollLeft, f.scrollTop]; })()`);
+    assert.deepEqual(scrolled, [0, 0], `the frame did not scroll at ${reached}`);
+  }
+  assert.equal(reached, 'Orders DB', 'Tab reached the last node');
+  assert.ok(await ev(`(() => { const f = document.querySelector(${q(frame)}).getBoundingClientRect(); const r = document.querySelector(${q(node('Orders DB'))}).getBoundingClientRect();
+    return r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1; })()`), 'the node is inside the canvas');
+  assert.ok(await shown('.am-ex-current [data-ex="fit"]'));
+  const corner = await ev(`(() => { const f = document.querySelector(${q(frame)}).getBoundingClientRect(); const b = document.querySelector('.am-ex-current .am-ex-zoom').getBoundingClientRect(); return b.right <= f.right + 1 && b.bottom <= f.bottom + 1 && b.left >= f.left; })()`);
+  assert.ok(corner, 'the zoom buttons stay in the corner');
+});
+
+test('after Enter on a related node focus is on the selected node\'s heading, and after Back it is on the list entry', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const active = "(() => { const a = document.activeElement; return { tag: a.tagName, cls: a.className, text: a.textContent.trim().slice(0, 40) }; })()";
+  await click(node('Orders DB'));
+  await ev("document.querySelector('.am-ex-current .am-ex-rel').focus()");
+  await ENTER();
+  assert.equal(await ev(SELECTED), 'Checkout API');
+  const heading = await ev(active);
+  assert.match(heading.cls, /am-ex-name/);
+  assert.match(heading.text, /Checkout API/);
+  assert.equal(await ev('document.activeElement.tabIndex'), -1);
+
+  await click(node('Payments'));
+  await ev("document.querySelector('.am-ex-current .am-ex-back').focus()");
+  await ENTER();
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await ev("document.activeElement.matches('li[data-item=\"Payments\"] .am-steps-entry')"), true, 'focus is on the entry of the step that was selected');
+
+  await click(node('Orders DB'));
+  await ev("document.querySelector('.am-ex-current .am-ex-back').focus()");
+  await ENTER();
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await ev("document.activeElement.classList.contains('am-ex-list-head')"), true, 'a node that is not a step returns focus to the list heading');
+});
+
+test('a lit edge with a change marker keeps its arrowhead', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('changes');
+  const heads = `(() => [...document.querySelectorAll('.am-ex-current g.am-ex-lit > .am-edge')].flatMap((p) => ['marker-start', 'marker-end'].map((a) => p.getAttribute(a)).filter(Boolean).map((v) => ({ v, found: !!document.getElementById(v.match(/#([^)]+)\\)/)[1]) }))))()`;
+  for (const name of ['B', 'C']) {
+    await click(node(name));
+    const found = await ev(heads);
+    assert.ok(found.length >= 2, `${name}: lit edges have arrowheads`);
+    assert.deepEqual(found.filter((h) => !h.found), [], `${name}: every lit arrowhead exists`);
+  }
+  assert.ok((await ev(heads)).some((h) => /added|removed/.test(h.v)), 'one of them is a change marker');
+});
+
+test('the lit arrowheads belong to the explorer view: the Document view keeps the plain ones', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await click(node('Checkout API'));
+  const fills = `(() => [...document.querySelectorAll('.am-ex-current defs marker[id$="-lit"]')].map((m) => [getComputedStyle(m.querySelector('path')).fill, getComputedStyle(document.getElementById(m.id.replace(/-lit$/, '')).querySelector('path')).fill]))()`;
+  const inExplorer = await ev(fills);
+  assert.ok(inExplorer.length > 0 && inExplorer.every(([lit, plain]) => lit !== plain), 'the lit head is the accent in the explorer view');
+  await click('[data-am="view"]');
+  const inDocument = await ev(fills);
+  assert.ok(inDocument.length > 0 && inDocument.every(([lit, plain]) => lit === plain), `the Document view shows the plain head: ${JSON.stringify(inDocument)}`);
+});
+
+const CAPTURE_EXPORT = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const root = document.documentElement;
+  const btn = document.querySelector('[data-am="export"]');
+  const heads = () => [...document.querySelectorAll('.am-ex-current defs marker[id$="-lit"]')].map((m) => [getComputedStyle(m.querySelector('path')).fill, getComputedStyle(document.getElementById(m.id.replace(/-lit$/, '')).querySelector('path')).fill]);
+  let seen = null;
+  const origSrc = Object.getOwnPropertyDescriptor(Image.prototype, 'src');
+  Object.defineProperty(Image.prototype, 'src', {
+    set(val) { if (!seen && typeof val === 'string' && val.startsWith('data:image/svg+xml')) seen = { ex: root.classList.contains('am-ex'), busy: btn.hasAttribute('aria-busy'), heads: heads(), svg: decodeURIComponent(val.split(',')[1]) }; origSrc.set.call(this, val); },
+    get() { return origSrc.get.call(this); },
+    configurable: true,
+  });
+  document.querySelector('[data-export="copy"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  for (let i = 0; i < 200 && !seen; i++) await sleep(50);
+  Object.defineProperty(Image.prototype, 'src', origSrc);
+  for (let i = 0; i < 200 && btn.hasAttribute('aria-busy'); i++) await sleep(50);
+  await sleep(700);
+  return { seen, exAfter: root.classList.contains('am-ex'), busyAfter: btn.hasAttribute('aria-busy'), selectedAfter: document.querySelectorAll('.am-ex-current g.am-node.am-ex-sel').length };
+})()`;
+
+test('Copy as image draws the Document view with no lit styling, then returns to the explorer view', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
+  await click(node('Checkout API'));
+  const r = await ev(CAPTURE_EXPORT);
+  assert.ok(r.seen, 'the page was drawn to an SVG image');
+  assert.equal(r.seen.ex, false, 'the explorer view was off while it was drawn');
+  assert.equal(r.seen.busy, true, 'the export was running');
+  assert.ok(r.seen.heads.length > 0 && r.seen.heads.every(([lit, plain]) => lit === plain), 'no lit arrowhead in the picture');
+  assert.ok(!r.seen.svg.includes('am-ex-zoom') && !r.seen.svg.includes('am-ex-play'), 'no explorer controls in the picture');
+  assert.equal(r.busyAfter, false);
+  assert.equal(r.exAfter, true, 'the explorer view is back when the export is done');
+  assert.equal(r.selectedAfter, 1, 'with the same node selected');
+});
+
+test('the live region says what was selected for a node that is not a step, says the selection was cleared, and stays quiet for a step', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const live = () => text('main.am-explorer > [aria-live="polite"]');
+  await click(node('Orders DB'));
+  assert.equal(await live(), 'Selected: Orders DB');
+  await ESC();
+  assert.equal(await live(), 'Selection cleared');
+  await click(node('Payments'));
+  assert.equal(await live(), '', 'the steps block announces a step itself');
+  assert.match(await text('.am-ex-current .am-steps-bar [aria-live="polite"]'), /Step 3 of 4/);
+  await click(node('Orders DB'));
+  await click(node('Payments'));
+  assert.equal(await live(), '', 'a stale message is cleared');
 });

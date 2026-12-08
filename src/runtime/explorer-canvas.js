@@ -4,6 +4,7 @@ const REVEAL_INSET = { left: 24, top: 24, right: 24, bottom: 64 };
 const ZOOM_STEP = 1.25;
 const DRAG_PX = 4;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const inExplorer = () => document.documentElement.classList.contains('am-ex');
 
 const icon = (paths) => {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -112,6 +113,7 @@ function createCanvas(frame, { labels, reduced, rtl, onSide }) {
   frame.append(bar);
 
   frame.addEventListener('wheel', (e) => {
+    if (!inExplorer()) return;
     e.preventDefault();
     const rect = frame.getBoundingClientRect();
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -130,7 +132,7 @@ function createCanvas(frame, { labels, reduced, rtl, onSide }) {
     return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   };
   frame.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('.am-ex-zoom')) return;
+    if (!inExplorer() || e.button !== 0 || e.target.closest('.am-ex-zoom')) return;
     pointers.set(e.pointerId, at(e));
     if (pointers.size === 1) {
       drag = { id: e.pointerId, from: at(e), view, moving: false };
@@ -173,9 +175,13 @@ function createCanvas(frame, { labels, reduced, rtl, onSide }) {
   frame.addEventListener('pointerup', release);
   frame.addEventListener('pointercancel', release);
   frame.addEventListener('dblclick', (e) => {
-    if (!e.target.closest('.am-node, .am-ex-zoom')) fit();
+    if (inExplorer() && !e.target.closest('.am-node, .am-ex-zoom')) fit();
+  });
+  frame.addEventListener('focusin', (e) => {
+    const target = e.target.closest?.('g.am-node');
+    if (target && inExplorer() && e.target.matches(':focus-visible')) reveal(target);
   });
 
-  new ResizeObserver(() => { if (fitted) fit(); }).observe(frame);
+  new ResizeObserver(() => { if (fitted && inExplorer()) fit(); }).observe(frame);
   return { fit, reveal, zoomBy, scale: () => view.scale, buttons };
 }
