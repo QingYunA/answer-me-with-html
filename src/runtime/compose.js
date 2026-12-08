@@ -13,3 +13,7 @@ export function composeRuntime(read) {
   // math-text.js is read by the reply script and by the remark script, so it sits around both.
   return `(() => {\n${unexport(read('math-text.js'))}\n${scripts}})();\n`;
 }
+
+// The explorer page script: the keys inside a step's details, then the explorer view (explorer-math.js, explorer-canvas.js and explorer-view.js
+// share one function scope). The page loads it after the steps script, whose controls it drives.
+export const composeExplorer = (read) => `${read('explorer.js')}(() => {\n${unexport(read('explorer-math.js'))}\n${read('explorer-canvas.js')}\n${read('explorer-view.js')}})();\n`;

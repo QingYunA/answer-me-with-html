@@ -1,0 +1,152 @@
+/* Explorer pages (src/explorer.js). The Document view: each level stacks its diagram, at the full width of the column, above the numbered
+   list of its steps, at any width; each entry's details follow its lead line and line up with its text. */
+.am-explorer .am-steps-pair,
+.am-explorer .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: minmax(0, 1fr); }
+.am-level-text { margin: 0 0 14px; }
+.am-explorer .am-doc-lead { margin: -8px 0 20px; }
+.am-steps-list--explain > li { margin: 6px 0; }
+.am-steps-details { margin: 2px 0 10px; padding-inline-start: 13px; font-size: var(--am-fs-text); }
+.am-steps-details > :first-child { margin-top: 0; }
+.am-steps-details > :last-child { margin-bottom: 0; }
+
+/* What the explorer view adds to the page (src/runtime/explorer-view.js) shows only in that view. */
+.am-ex-tabs, .am-ex-play, .am-ex-nodehead, .am-ex-list-head, .am-ex-related, .am-ex-group, .am-ex-resizer, .am-ex-zoom { display: none; }
+
+/* The explorer view: the page is a header, a canvas and a sidebar, laid out from the elements of the Document view. On screen only, so print,
+   an export and a page without script keep the Document view. The header height (--ex-head-h) and the toolbar size are measured by the script. */
+@media screen {
+  html.am-ex { --ex-side: 340px; --ex-canvas-h: calc((100vh - var(--ex-head-h, 56px)) / 2); overflow: hidden; }
+  @supports (height: 100dvh) { html.am-ex { --ex-canvas-h: calc((100dvh - var(--ex-head-h, 56px)) / 2); } }
+  html.am-ex.am-ex-collapsed { --ex-side: 0px !important; }
+  html.am-ex body { overflow: hidden; }
+  .am-ex .am-doc.am-explorer { max-width: none; margin: 0; padding: 0; }
+
+  /* Header: the title, a tab for each level, Play. The toolbar floats over its end; the header keeps clear of it. */
+  .am-ex .am-head {
+    position: fixed; top: 0; inset-inline: 0; z-index: 8; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    padding-block: 10px; padding-inline: 16px calc(var(--ex-bar-w, 300px) + 24px); background: var(--paper); border-bottom: 1px solid var(--line);
+  }
+  .am-ex .am-head::before, .am-ex .am-colophon, .am-ex .am-sub, .am-ex .am-head-meta { display: none; }
+  .am-ex .am-head h1 { order: 0; font-size: var(--am-fs-heading); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+  .am-ex .am-ex-tabs { order: 1; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .am-ex .am-ex-play { order: 2; display: block; }
+  .am-ex-tab {
+    display: inline-flex; align-items: center; gap: 6px; font: var(--am-fs-small)/1 var(--font-sans); padding: 7px 10px; color: var(--ink-2);
+    background: transparent; border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer; white-space: nowrap;
+  }
+  .am-ex-tab:hover { border-color: var(--ink-3); color: var(--ink); }
+  .am-ex-tab:focus-visible, .am-ex-rel:focus-visible, .am-ex-back:focus-visible, .am-ex-resizer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .am-ex-tab[aria-current="page"] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent); font-weight: 600; }
+  .am-ex-tab-id { font-family: var(--font-mono); font-size: var(--am-fs-label); color: var(--ink-3); }
+  .am-ex-tab[aria-current="page"] .am-ex-tab-id { color: inherit; }
+  .am-ex .am-toolbar :is([data-am="scale-down"], [data-am="scale-up"], [data-am="copy"], .am-btn--reply, .am-btn--remark) { display: none; }
+
+  /* Canvas: the current level's diagram. */
+  .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-diagram-expand { display: none; }
+  .am-ex .am-steps { container-type: normal; margin: 0; }
+  .am-ex .am-steps-diagram {
+    position: fixed; z-index: 1; top: var(--ex-head-h, 56px); bottom: 0; inset-inline: 0 var(--ex-side); overflow: hidden; overflow: clip; background: var(--bg);
+    touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+  }
+  .am-ex .am-steps-diagram.am-ex-panning { cursor: grabbing; }
+  .am-ex .am-steps-diagram > figure {
+    position: absolute; top: 0; left: 0; margin: 0; overflow: visible; text-align: start; width: calc(var(--ex-vw, 600) * 1px); height: calc(var(--ex-vh, 400) * 1px);
+    transform-origin: 0 0; transform: translate(var(--ex-x, 0px), var(--ex-y, 0px)) scale(var(--ex-s, 1));
+  }
+  .am-ex .am-steps-diagram > figure > svg { display: block; width: calc(var(--ex-vw, 600) * 1px); height: calc(var(--ex-vh, 400) * 1px); max-width: none; min-width: 0 !important; }
+  .am-ex .am-ex-zoom { display: flex; gap: 6px; position: absolute; bottom: 12px; inset-inline-end: 12px; z-index: 2; cursor: default; }
+  .am-ex-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0; }
+  .am-ex-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+  html[dir="rtl"] .am-ex-btn[data-ex="side"] svg { transform: scaleX(-1); }
+
+  /* Nodes: a click selects. The selected node and its neighbours stay at full strength, the rest dims; a dimmed node returns while hovered or focused. */
+  .am-ex .am-node { cursor: pointer; outline: none; }
+  .am-ex .am-node:focus-visible .am-node-shape { stroke: var(--accent); stroke-width: 3; }
+  .am-ex .am-node:hover .am-node-shape { stroke: var(--accent); }
+  .am-ex .am-node.am-ex-sel .am-node-shape { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }
+  .am-ex .am-node.am-ex-sel .am-node-text { fill: var(--accent); font-weight: 600; }
+  .am-ex g.am-ex-dim { opacity: .2; }
+  .am-ex .am-node.am-ex-dim:is(:hover, :focus) { opacity: 1; }
+  .am-ex g.am-ex-lit > .am-edge { stroke: var(--accent); stroke-width: 2; }
+  .am-ex .am-edge.am-step-edge { stroke-dasharray: none; stroke: inherit; animation: none; }
+  .am-ex g.am-ex-lit > .am-edge.am-step-edge { stroke: var(--accent); }
+  .am-ex .am-arrow--lit { fill: var(--accent); }
+
+  /* Sidebar. */
+  .am-ex .am-doc-layout {
+    position: fixed; z-index: 3; top: var(--ex-head-h, 56px); bottom: 0; inset-inline-end: 0; width: var(--ex-side); overflow-y: auto; padding: 14px 16px 28px;
+    background: var(--paper); border-inline-start: 1px solid var(--line);
+  }
+  .am-ex.am-ex-collapsed .am-ex-resizer { display: none; }
+  .am-ex.am-ex-collapsed .am-doc-layout { width: 0; padding: 0; border: 0; overflow: hidden; visibility: hidden; }
+  .am-ex.am-ex-collapsed .am-steps-diagram { visibility: visible; }
+  .am-ex .am-panel { background: none; border: 0; box-shadow: none; overflow: visible; }
+  .am-ex .am-panel-body { padding: 0; }
+  .am-ex .am-doc-body > .am-panel + .am-panel { margin-top: 0; }
+  .am-ex .am-doc-lead { margin: 0 0 14px; }
+  .am-ex .am-ex-has-sel .am-doc-lead, .am-ex .am-ex-has-sel .am-level-text { display: none; }
+  .am-ex .am-doc-lead { display: none; }
+  .am-ex .am-ex-first:not(.am-ex-has-sel) .am-doc-lead { display: block; }
+  .am-ex .am-steps-hint { display: none; }
+  .am-ex .am-steps--live .am-steps-bar { position: sticky; top: -14px; z-index: 1; margin: 0 -16px 10px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .am-ex .am-steps-pair { display: block; }
+  .am-ex .am-steps-list--explain { display: flex; flex-direction: column; }
+  .am-ex .am-ex-list-head, .am-ex .am-ex-related-head { margin: 4px 0 6px; font: 600 var(--am-fs-small)/1.3 var(--font-sans); color: var(--ink-2); }
+  .am-ex .am-ex-list-head { display: block; }
+  .am-ex .am-ex-group { display: block; margin: 10px 0 2px; font: var(--am-fs-label)/1.3 var(--font-mono); color: var(--ink-3); text-transform: none; }
+  .am-ex .am-ex-split { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+
+  .am-ex .am-ex-has-sel .am-ex-list-head, .am-ex .am-ex-has-sel .am-ex-group, .am-ex .am-ex-has-sel .am-steps-list > li:not(.am-ex-cur) { display: none; }
+  .am-ex .am-steps-details { display: none; margin-top: 8px; padding-inline-start: 0; }
+  .am-ex .am-steps-list > li.am-ex-cur .am-steps-details { display: block; }
+  .am-ex .am-ex-has-sel .am-ex-nodehead { display: block; }
+  .am-ex .am-ex-has-sel .am-ex-related:not(:empty) { display: block; margin-top: 16px; }
+  .am-ex .am-ex-has-sel .am-steps-list > li.am-ex-cur .am-steps-lead { display: none; }
+  .am-ex .am-ex-has-sel .am-steps--live .am-steps-entry { padding-inline: 0; border-inline-start-color: transparent; background: none; cursor: default; }
+  .am-ex .am-ex-has-sel .am-steps-list > li.am-ex-cur { margin: 0 0 8px; }
+  .am-ex-back {
+    font: var(--am-fs-small)/1 var(--font-sans); padding: 5px 9px; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer;
+  }
+  .am-ex-back:hover { border-color: var(--ink-3); color: var(--ink); }
+  .am-ex-name { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-size: var(--am-fs-heading); line-height: 1.3; overflow-wrap: anywhere; }
+  .am-ex-sub { margin: 0 0 8px; color: var(--ink-2); font-size: var(--am-fs-text); }
+  .am-ex-num {
+    display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 4px; margin-inline-end: 6px;
+    border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 var(--am-fs-label)/1 var(--font-sans);
+  }
+  .am-ex-name .am-ex-num { margin-inline-end: 0; }
+  .am-ex-rel {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin: 0 0 4px; padding: 6px 10px; text-align: start;
+    font: var(--am-fs-text)/1.35 var(--font-sans); color: var(--ink); background: transparent; border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer;
+  }
+  .am-ex-rel:hover { border-color: var(--accent); background: var(--accent-bg); }
+  .am-ex-rel-name { display: flex; align-items: center; font-weight: 600; overflow-wrap: anywhere; }
+  .am-ex-rel-dir { font-size: var(--am-fs-small); color: var(--ink-2); overflow-wrap: anywhere; }
+
+  /* The edge of the sidebar: drag to resize, double-click to reset. */
+  .am-ex .am-ex-resizer { display: block; position: fixed; z-index: 4; top: var(--ex-head-h, 56px); bottom: 0; inset-inline-end: calc(var(--ex-side) - 4px); width: 8px; cursor: col-resize; touch-action: none; }
+  .am-ex-resizer:hover, .am-ex-resizer.am-ex-dragging { background: var(--accent-bg); }
+
+  /* A phone: the canvas above the sidebar, the tabs on their own row and scrolling sideways, the toolbar wrapping above the header. */
+  @media (max-width: 760px) {
+    .am-ex .am-toolbar { flex-wrap: wrap; overflow: visible; }
+    .am-ex .am-head { padding: calc(var(--ex-bar-h, 30px) + 24px) 12px 8px; gap: 6px 10px; }
+    .am-ex .am-head h1 { flex: 1 1 0; }
+    .am-ex .am-ex-play { order: 1; }
+    .am-ex .am-ex-tabs { order: 2; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .am-ex .am-ex-tabs::-webkit-scrollbar { display: none; }
+    .am-ex .am-steps-diagram { inset-inline: 0; bottom: auto; height: var(--ex-canvas-h); }
+    .am-ex.am-ex-collapsed .am-steps-diagram { bottom: 0; height: auto; }
+    .am-ex .am-doc-layout { top: calc(var(--ex-head-h, 56px) + var(--ex-canvas-h)); inset-inline: 0; width: auto; border-inline-start: 0; border-top: 1px solid var(--line); padding-inline: 12px; }
+    .am-ex .am-ex-resizer { display: none; }
+    .am-ex .am-steps--live .am-steps-bar { margin-inline: -12px; padding-inline: 12px; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .am-ex .am-steps-diagram > figure.am-ex-glide { transition: transform .28s ease; }
+    .am-ex .am-node, .am-ex g.am-ex-dim, .am-ex g.am-ex-lit > .am-edge { transition: opacity .15s ease; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .am-ex *, .am-ex *::before, .am-ex *::after { transition: none !important; animation: none !important; }
+  }
+}

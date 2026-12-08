@@ -34,6 +34,7 @@ import { readEmbeddedImages } from './images.js';
 import { readEmbeddedCode, MAX_CODE_LINES, LONG_CODE_LINES } from './code.js';
 import { languageIds } from './languages/registry.js';
 import { runServe, serveLink, DEFAULT_PORT } from './serve.js';
+import { EXPLORER_HELP } from './explorer.js';
 
 const MAX_LISTED_WARNINGS = 20;
 
@@ -77,7 +78,7 @@ file: tcp-handshake    # optional: the file name, ASCII letters and digits; use 
 cols: 3                # number of sheet grid columns, default 3
 style: 80              # STE check strictness: off | 80 (default, warn only) | strict (no page if it fails)
 mode: auto             # auto follows the system | light | dark
-source: asd-ste100.org # any other key shows in the page header meta line
+source: asd-ste100.org # any other key shows in the page header meta line, unless its value is a hex color with a letter (#1d4ed8)
 ---
 Intro (optional, shown below the title)
 
@@ -112,6 +113,7 @@ const IMAGE_HELP = `Images: a screenshot, photo or render that already exists as
 - Put the image alone on its line; the alt text becomes its caption, so write what the picture shows (the STE check reads it).
 - Use the absolute path. A relative path is read from the draft file's folder, or from the current folder when the draft comes from stdin. A space in the path is fine.
 - PNG, JPG, GIF, WebP, AVIF and SVG files up to 5 MB. The file is embedded in the page, which stays one file that opens offline.
+- Click an image, or focus it and press Enter / Space, to open it at full size. Esc or a click closes it. An image inside a link follows the link instead.
 - Remote images do not load: the page blocks every remote request, so an http(s) or // URL shows nothing and the render warns about it. Save the image and use its local path. data: URIs work.
 - The page keeps the path of each image. am patch embeds the image again from the file, or from the page when the file is gone.
 - Images are for things a diagram cannot show, such as a real screen. Do not generate or invent images.`;
@@ -1240,10 +1242,11 @@ function cmdHelp(name, { print, fail }) {
   if (name === 'export') return print(EXPORT_HELP), 0;
   if (name === 'patch') return print(PATCH_HELP), 0;
   if (name === 'theme') return print(THEME_HELP), 0;
+  if (name === 'explorer') return print(EXPLORER_HELP), 0;
   if (name === 'html' || name === 'svg') return print(RAW_HELP.replace(/LANG/g, name)), 0;
   const comp = COMPONENTS.get(name);
   if (!comp) {
-    fail(`✗ No component named "${name}". Available: ${[...COMPONENTS.keys()].join(', ')}, html, svg, format, code, image, video, export, patch, theme`);
+    fail(`✗ No component named "${name}". Available: ${[...COMPONENTS.keys()].join(', ')}, html, svg, format, code, image, video, export, patch, theme, explorer`);
     return 2;
   }
   print(`${comp.name} — ${comp.summary}\n\n${comp.syntax}\n\nExample:\n${comp.specimen ?? comp.example}`);

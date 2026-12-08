@@ -41,13 +41,14 @@ export default {
     },
     closeAfter: { closing: 'הלשונית תיסגר בעוד {n} שניות', keep: 'להשאיר פתוחה', closeFailed: 'התגובה הועתקה. אפשר לסגור את הלשונית.' },
     toc: 'תוכן העניינים', flow: 'תרשים זרימה', state: 'תרשים מצבים', sequence: 'תרשים רצף', er: 'תרשים ישויות וקשרים', class: 'תרשים מחלקות', colon: ': ', sep: ', ',
-    expand: 'הגדלת התרשים', close: 'סגירה', diagram: 'מציג התרשים',
+    expand: 'הגדלת התרשים', close: 'סגירה', diagram: 'מציג התרשים', image: { open: 'פתיחת התמונה', close: 'סגירת התמונה' },
     delta: { added: 'נוסף', removed: 'הוסר', changed: 'שונה', view: 'תצוגה', before: 'לפני', changes: 'שינויים', after: 'אחרי' },
     generated: 'נוצר באמצעות', limits: { value: '{value} מתוך {limit}', limit: 'עד {limit}' },
     chart: { name: 'תרשים', data: 'נתונים', value: 'ערך', share: 'חלק' },
     api: { path: 'פרמטרים בנתיב', query: 'פרמטרים בשאילתה', headers: 'כותרות', request: 'בקשה', response: 'תגובה', field: 'שדה', type: 'טיפוס', description: 'תיאור', requirement: 'דרישה', required: 'חובה', optional: 'רשות' },
     table: { filter: 'סינון הטבלה' },
     steps: { prev: '→ הקודם', next: 'הבא ←', count: 'שלב {n} מתוך {m}: {item}', hint: 'לחצו על פריט או על מספר שורה; ← → למעבר, Esc לביטול', hintExplain: 'לחצו על פריט או על שלב; ← → למעבר, Esc לביטול', bar: 'בקרת שלבים', idle: '{m} שלבים', node: 'שלב {n}: {item}', list: 'שלבים', line: 'שורה {n}', lines: 'שורות {from}-{to}' },
+    explorer: { play: 'הפעלה', stop: 'עצירה', documentView: 'תצוגת מסמך', explorerView: 'תצוגת סייר', related: 'צמתים קשורים', items: 'פריטים', back: 'חזרה לרשימה', incoming: 'נכנס', outgoing: 'יוצא', twoWay: 'דו-כיווני', zoomIn: 'הגדלה', zoomOut: 'הקטנה', fit: 'התאמה למסך', collapse: 'כיווץ סרגל הצד', expand: 'הרחבת סרגל הצד', resize: 'שינוי רוחב סרגל הצד', selected: 'נבחר: {name}', cleared: 'הבחירה נוקתה' },
   },
   // Names for the frontmatter keys an agent writes most (`author: …`), shown under the title. Other keys show as written.
   metaKeys: {

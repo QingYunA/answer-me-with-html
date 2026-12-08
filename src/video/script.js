@@ -1,6 +1,6 @@
 // Video draft: reuses parseDoc's panel splitting. One "## " panel = one scene; lines starting with > in a panel are narration,
 // each narration line is one beat; [name] in narration focuses the camera on the same-named element. Everything else (components, Markdown) is visuals.
-import { parseDoc, ParseError } from '../parse.js';
+import { parseDoc, ParseError, frontmatterLine } from '../parse.js';
 import { isCJK, countWords } from '../svg/text.js';
 import { themeNames } from '../themes/registry.js';
 
@@ -13,6 +13,7 @@ export const VIDEO_THEMES = Object.freeze(themeNames('video'));
 // themeChoices: the theme names a draft may give (the CLI adds the user's themes).
 export function parseVideo(source, { defaults = {}, themeChoices = VIDEO_THEMES } = {}) {
   const doc = parseDoc(source, { defaults: { ...defaults, template: 'video' }, choices: { theme: themeChoices } });
+  if (doc.meta.template === 'explorer') throw new ParseError('template: explorer is a page draft; render it with am render', frontmatterLine(source, 'template'));
   const intro = splitNarration(doc.intro);
   const scenes = doc.panels.map((p) => {
     const { blocks, beats } = splitNarration(p.blocks);
