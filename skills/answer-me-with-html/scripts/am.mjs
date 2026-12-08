@@ -895,6 +895,7 @@ var DELTA_CSS = `/* Change markers (only on pages that have one). Only the Chang
 `;
 var RTL_CSS = '/* Right-to-left pages (html[dir="rtl"]: Hebrew, Arabic, Persian, Urdu, Yiddish). base.css uses logical properties, so the layout\n   mirrors by itself; this file holds only what logical properties cannot say. A left-to-right page never carries it. */\n\n/* Code, diffs and paths read left to right in every language. Inline code is isolated, so the text around it keeps its order. */\nhtml[dir="rtl"] .am-codeblock, html[dir="rtl"] .am-code, html[dir="rtl"] pre { direction: ltr; text-align: left; }\nhtml[dir="rtl"] :not(pre) > code { direction: ltr; unicode-bidi: isolate; }\n\n/* Small labels use the monospace font. No common monospace font has Hebrew or Arabic letters, so the browser borrows a fixed-width\n   fallback that spaces the letters apart; letter spacing and capitals also break these scripts. Labels use the sans font instead. */\nhtml[dir="rtl"] .am-md th, html[dir="rtl"] .am-kv dt, html[dir="rtl"] .am-head-meta b, html[dir="rtl"] .am-panel-meta,\nhtml[dir="rtl"] .am-annot-meta, html[dir="rtl"] .am-tree-tag, html[dir="rtl"] .am-timeline--v .am-tl-when,\nhtml[dir="rtl"] .am-diagram .am-cluster-label, html[dir="rtl"] .am-delta-bar, html[dir="rtl"] .am-lim-val,\nhtml[dir="rtl"] .am-colophon, html[dir="rtl"] .am-reply textarea {\n  font-family: var(--font-sans); letter-spacing: normal; text-transform: none;\n}\nhtml[dir="rtl"] .am-head h1 { letter-spacing: normal; }\n/* The annotated sentence is set in the sans font too; src/components/annot.js measures the placement of its notes in that font. */\nhtml[dir="rtl"] .am-annot-line { font-family: var(--font-sans); }\n\n/* Diagram text: the drawing is already mirrored (src/components/flow.js, sequence.js); the text inside reads right to left. */\nhtml[dir="rtl"] .am-diagram svg { direction: rtl; }\n\n/* Limits scale: the ticks are placed from the right (src/components/limits.js), so each one centres on its point from that side. */\nhtml[dir="rtl"] .am-lim-ticks span { transform: translateX(50%); }\nhtml[dir="rtl"] .am-lim-ticks span:first-child { transform: none; }\n\n/* The limits value is written in the page language (src/languages/he.js: "420 of 1000 KB" in Hebrew words), so it reads right to left\n   like the label. The label, its note and the value are isolated from each other: "Redis" at the end of a label and "70%" at the\n   start of its note would otherwise run together as one left-to-right piece. */\nhtml[dir="rtl"] .am-lim-head > span, html[dir="rtl"] .am-lim-note, html[dir="rtl"] .am-lim-val { unicode-bidi: isolate; }\n\n/* Horizontal timeline: a date written the Hebrew way (15.11.2026) is wider than a year, and in a narrow panel the dates of\n   neighbouring items ran into each other ("1.12.202615.11.2026"). The date shrinks to fit its column, never above its usual 15px. */\nhtml[dir="rtl"] .am-timeline--h .am-tl-when { font-size: min(var(--am-fs-heading), calc(100cqi / var(--n, 1) / 6.2)); white-space: nowrap; }\n@container (max-width: 560px) {\n  html[dir="rtl"] .am-timeline--h .am-tl-when { font-size: var(--am-fs-heading); }\n}\n\n/* Video player (src/video/render.js): the scenes lay out right to left like a page, and what video.css places with left / right mirrors here.\n   A theme mirrors its own placements with video.rtlCss. The controls row stays left to right, as in common video players: the play\n   button on the left, then the clock, the progress bar with its chapter ticks, the speed and the export button. */\nhtml[dir="rtl"][data-video] .amv-ruler--top span + span, html[dir="rtl"][data-video] .amv-ruler--bottom span + span { border-left: 0; border-right: 1px solid var(--line); }\nhtml[dir="rtl"][data-video] .amv-titleblock { text-align: right; }\n/* The title block labels and the scene header numbers use the monospace font in video.css: sans here, as for the small page labels above. */\nhtml[dir="rtl"][data-video] .amv-titleblock b, html[dir="rtl"][data-video] .amv-scene-meta { font-family: var(--font-sans); letter-spacing: normal; }\nhtml[dir="rtl"][data-video] .amv-titleblock div + div { border-left: 0; border-right: 1px solid var(--line); }\nhtml[dir="rtl"][data-video] .amv-controls { direction: ltr; }\n\n/* Remark mode: a note inside a code block reads in the page direction, not in the left-to-right direction of the code. */\nhtml[dir="rtl"] pre .am-mark-note { direction: rtl; }\n/* A code block reads left to right, so its inline start is its left edge; the mark bar goes to the right like the other marks. */\nhtml[dir="rtl"] pre.am-mark { border-inline-start: 0; padding-inline-start: 0; border-inline-end: 3px solid var(--mark); }\n';
 var CHART_CSS = '/* Charts (src/components/chart.js). Only a page with a chart carries this file, the way only a page with math carries the math styles.\n   Series colors are the diagram tokens --series-1 to --series-6 (docs/reference.md, "Diagram tokens"): a theme that sets one wins, and\n   the fallbacks are the fixed palette below (Tableau 10 style), a set for light and a set for dark. Bars carry their value, the legend names\n   the series and the data table holds the numbers, so a color is never the only way to read a bar. The axis, grid and labels read the usual\n   tokens, so a theme that sets nothing still gets a chart in its own colors. */\nhtml {\n  --am-ch-1: #4e79a7; --am-ch-2: #f28e2b; --am-ch-3: #e15759; --am-ch-4: #76b7b2; --am-ch-5: #59a14f; --am-ch-6: #b07aa1;\n}\nhtml[data-mode="dark"] {\n  --am-ch-1: #7aa6d6; --am-ch-2: #f5a55a; --am-ch-3: #ef7f80; --am-ch-4: #8fd0cb; --am-ch-5: #7cc472; --am-ch-6: #c99bbd;\n}\n@media (prefers-color-scheme: dark) {\n  html[data-mode="auto"] {\n    --am-ch-1: #7aa6d6; --am-ch-2: #f5a55a; --am-ch-3: #ef7f80; --am-ch-4: #8fd0cb; --am-ch-5: #7cc472; --am-ch-6: #c99bbd;\n  }\n}\n\n.am-ch-s1 { fill: var(--series-1, var(--am-ch-1)); }\n.am-ch-s2 { fill: var(--series-2, var(--am-ch-2)); }\n.am-ch-s3 { fill: var(--series-3, var(--am-ch-3)); }\n.am-ch-s4 { fill: var(--series-4, var(--am-ch-4)); }\n.am-ch-s5 { fill: var(--series-5, var(--am-ch-5)); }\n.am-ch-s6 { fill: var(--series-6, var(--am-ch-6)); }\n/* A highlighted row of a single series takes the accent color; in a chart with a highlight the other rows are gray (a line is never gray). */\n.am-ch-hi { fill: var(--accent, #1d5fbf); }\n.am-ch-row.is-dim .am-ch-bar, .am-ch-row.is-dim .am-ch-slice, .am-ch-row.is-dim .am-ch-sw { fill: var(--line-2, #d6dae1); fill: color-mix(in oklch, var(--ink-3, #8b929e) 40%, var(--paper, #ffffff)); }\n\n/* A line: a stroke in the series color, a dot on each point; the dot has an outline in the paper color where lines cross. A pie slice has\n   the same outline, which is the gap between slices. */\n.am-ch-line { fill: none; stroke-width: 2.5; stroke-linecap: round; }\n.am-ch-line.am-ch-s1 { stroke: var(--series-1, var(--am-ch-1)); }\n.am-ch-line.am-ch-s2 { stroke: var(--series-2, var(--am-ch-2)); }\n.am-ch-line.am-ch-s3 { stroke: var(--series-3, var(--am-ch-3)); }\n.am-ch-line.am-ch-s4 { stroke: var(--series-4, var(--am-ch-4)); }\n.am-ch-line.am-ch-s5 { stroke: var(--series-5, var(--am-ch-5)); }\n.am-ch-line.am-ch-s6 { stroke: var(--series-6, var(--am-ch-6)); }\n.am-ch-dot, .am-ch-slice { stroke: var(--paper, #ffffff); stroke-width: 1.5; }\n.am-ch-slice { stroke-width: 2; stroke-linejoin: round; }\n.am-ch-guide { stroke: var(--ink-3, #8b929e); stroke-width: 1; stroke-dasharray: 3 3; }\n\n.am-ch-grid { stroke: var(--line-2, #d6dae1); stroke-width: 1; }\n.am-ch-zero { stroke: var(--ink-3, #8b929e); stroke-width: 1; }\n.am-diagram .am-ch-cat, .am-diagram .am-ch-leg { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartCat); }\n.am-diagram .am-ch-tick, .am-diagram .am-ch-val { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartTick); }\n/* The value labels of a highlighted row in a chart with several series take the color of their series, in a heavier weight to read on it. */\n.am-diagram .am-ch-val.am-ch-s1, .am-diagram .am-ch-val.am-ch-s2, .am-diagram .am-ch-val.am-ch-s3, .am-diagram .am-ch-val.am-ch-s4, .am-diagram .am-ch-val.am-ch-s5, .am-diagram .am-ch-val.am-ch-s6 { font-weight: 600; }\n.am-diagram .am-ch-val.am-ch-s1 { fill: var(--series-1, var(--am-ch-1)); }\n.am-diagram .am-ch-val.am-ch-s2 { fill: var(--series-2, var(--am-ch-2)); }\n.am-diagram .am-ch-val.am-ch-s3 { fill: var(--series-3, var(--am-ch-3)); }\n.am-diagram .am-ch-val.am-ch-s4 { fill: var(--series-4, var(--am-ch-4)); }\n.am-diagram .am-ch-val.am-ch-s5 { fill: var(--series-5, var(--am-ch-5)); }\n.am-diagram .am-ch-val.am-ch-s6 { fill: var(--series-6, var(--am-ch-6)); }\n/* A value label may sit over a line or a guide: a halo in the paper color keeps it readable. */\n.am-diagram .am-ch-val { paint-order: stroke; stroke: var(--paper, #ffffff); stroke-width: 3px; stroke-linejoin: round; }\n.am-diagram .am-ch-num { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartCat); font-variant-numeric: tabular-nums; }\n.am-diagram .am-ch-total { fill: var(--ink, #1a1d23); font-weight: 600; }\n\n/* The data table under the chart: collapsed, for a screen reader and for a reader who wants the numbers. It looks like a Markdown table. */\n.am-ch-data { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-2); text-align: start; font-size: var(--am-fs-text); }\n.am-ch-data summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font: var(--am-fs-label)/1.3 var(--font-mono); color: var(--ink-3); letter-spacing: .04em; }\n.am-ch-data summary::-webkit-details-marker { display: none; }\n.am-ch-data summary::before { content: ""; width: 0; height: 0; border-block: 4px solid transparent; border-inline-start: 6px solid currentColor; transition: transform .15s; }\n.am-ch-data[open] summary::before { transform: rotate(90deg); }\n/* The triangle points to the end side, which is the left on a right-to-left page: it turns the other way to point down. */\nhtml[dir="rtl"] .am-ch-data[open] summary::before { transform: rotate(-90deg); }\n@media (prefers-reduced-motion: reduce) { .am-ch-data summary::before { transition: none; } }\n.am-ch-data summary:hover { color: var(--ink); }\n.am-ch-data table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: var(--am-fs-text); }\n.am-ch-data thead th { font: var(--am-fs-label)/1.3 var(--font-mono); color: var(--ink-2); font-weight: 400; padding: 6px 10px; border-bottom: 1px solid var(--line); }\n.am-ch-data thead th::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 6px; }\n.am-ch-data thead th:nth-child(2)::before { background: var(--series-1, var(--am-ch-1)); }\n.am-ch-data thead th:nth-child(3)::before { background: var(--series-2, var(--am-ch-2)); }\n.am-ch-data thead th:nth-child(4)::before { background: var(--series-3, var(--am-ch-3)); }\n.am-ch-data thead th:nth-child(5)::before { background: var(--series-4, var(--am-ch-4)); }\n.am-ch-data thead th:nth-child(6)::before { background: var(--series-5, var(--am-ch-5)); }\n.am-ch-data thead th:nth-child(7)::before { background: var(--series-6, var(--am-ch-6)); }\n.am-ch-data--pie thead th::before { content: none; }\n.am-ch-data th, .am-ch-data td { padding: 7px 10px; font-variant-numeric: tabular-nums; }\n.am-ch-data th[scope="row"] { text-align: start; font-weight: 400; }\n/* Numbers read left to right in every language and line up on their right edge, under the series name. */\n.am-ch-data td, .am-ch-data thead th { text-align: right; }\n.am-ch-data tbody tr:nth-child(even) > * { background: var(--fill); }\n';
+var SUBTITLE_CSS = '/* Node subtitles (flow, "Name | subtitle"). Only a page with one carries this file, the way only a page with a chart carries the chart styles.\n   The subtitle reads the usual tokens, so every theme and mode works. */\n.am-diagram .am-node-sub { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-edge); font-weight: 400; }\n.am-diagram .am-node--hi .am-node-sub { fill: var(--hi-text, var(--accent, #1d5fbf)); }\n';
 var IMAGE_LIGHTBOX_CSS = "/* Image pages only: click an image to open it at full size. */\n.am-md img, .am-intro img, .am-panel-body img {\n  max-width: 100%; max-height: 70vh; height: auto; cursor: zoom-in;\n}\n.am-md img:focus-visible, .am-intro img:focus-visible, .am-panel-body img:focus-visible {\n  outline: 2px solid var(--accent); outline-offset: 3px;\n}\n\n/* \u2500\u2500 Image Lightbox \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.am-image-lightbox[hidden] { display: none !important; }\n.am-image-lightbox {\n  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;\n  padding: clamp(16px, 4vw, 48px); background: rgba(0, 0, 0, 0.78);\n  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);\n}\n.am-image-lightbox img {\n  display: block; width: auto; max-width: 100%; max-height: calc(100vh - 2 * clamp(16px, 4vw, 48px));\n  max-height: calc(100dvh - 2 * clamp(16px, 4vw, 48px)); height: auto;\n  object-fit: contain; cursor: zoom-out; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35);\n}\n.am-image-lightbox-close {\n  position: absolute; top: 14px; inset-inline-end: 14px; width: 36px; height: 36px; padding: 0;\n  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 50%; background: rgba(0, 0, 0, 0.35);\n  color: #fff; font: var(--am-fs-heading)/1 var(--font-sans); cursor: pointer;\n}\n.am-image-lightbox-close:hover { background: rgba(0, 0, 0, 0.6); }\n.am-image-lightbox-close:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }\nbody.am-image-lightbox-open { overflow: hidden; }\n@media print { .am-image-lightbox { display: none !important; } }\n";
 var MATH_CSS = `
 
@@ -7992,7 +7993,7 @@ var OTHER = { LR: "TB", RL: "TB", TB: "LR", BT: "LR" };
 var around = ({ x, y: y2 }, { width, height }) => [x - width / 2, y2 - height / 2, x + width / 2, y2 + height / 2];
 var inset = ([x0, y0, x1, y1], d2) => [x0 + d2, y0 + d2, x1 - d2, y1 - d2];
 var runsThrough = (curve, box) => curve.slice(1).some((p, k) => segmentHits(curve[k], p, box));
-var name = (e) => `${e.from} -> ${e.to}`;
+var name = (e) => `${e.from} ${e.both ? "<->" : "->"} ${e.to}`;
 function crossings({ g, key, sizes, labels: labels2 }, { nodes, edges }) {
   const drawn = edges.map((e, i) => g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` }));
   const nodeBoxes = [...nodes.keys()].map((id) => [id, inset(around(g.node(key.get(id)), sizes.get(id)), NODE_INSET)]);
@@ -8023,6 +8024,7 @@ function crossingWarnings(model, rankdir, run2, relayout) {
 // src/components/flow.js
 var FS2 = DRAWING.node;
 var LH2 = 17;
+var SUB_LH = 14;
 var TEXT_MAX = 150;
 var EDGE_MAX = 240;
 var EDGE_FS = DRAWING.edge;
@@ -8036,7 +8038,8 @@ var BRACKETS = [
   { open: "(", close: ")", shape: "round" },
   { open: "{", close: "}", shape: "diamond" }
 ];
-var ARROW = /^\s*(-->|->)\s*/;
+var ARROW = /^\s*(<->|-->|->)\s*/;
+var SUBTITLE = /^(.*?)\s+\|\s+(.*)$/;
 var MERMAID_ID = /^([A-Za-z_][\w-]*)([\[({]+[^\])}].*)$/;
 var MERMAID_SHAPES = [
   { open: "([", close: "])", write: (text2) => `(${text2})` },
@@ -8057,13 +8060,16 @@ var flow_default = {
 A -> B: label                 \u2190 solid line; text after the colon is the edge label
 A -> B: first\\nsecond line    \u2190 a literal \\n in a node or edge label forces a line break
 A --> C                       \u2190 dashed line
+A <-> B                       \u2190 arrowhead at both ends; takes a label, markers, chains and fan-out like ->
 A -> B -> C                   \u2190 chain
 A -> B & C                    \u2190 fan-out
 (Start)  {Valid?}  [(Database)]  [text with: a colon]   \u2190 rounded / diamond / cylinder / rectangle
 *Key node                     \u2190 * prefix highlights
+Name | subtitle               \u2190 a smaller second line under the name; the name alone is the node's identity
 group Group name: B, C        \u2190 draw a group box around nodes
 \`\`\`
 - The text inside the brackets is the node's identity; later lines can refer to the node by that text alone. The default direction is TB (top to bottom).
+- A subtitle works with every shape and with *. A subtitle that holds : or & goes in brackets: [Cache | TTL: 60 s]. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
 - Mermaid node IDs are not accepted: write the text alone, [Start] rather than A[Start], and refer to it later as Start.
 - When an edge would run through another node or through another edge's label, \`am render\` warns with the draft line; the page is still written. Follow the fix in the warning: usually the other direction, or a split diagram.
 - Change markers show what a plan adds, removes and changes. A line can start with + (added), - (removed) or ~ (changed), followed by a space:
@@ -8080,25 +8086,30 @@ Client -> Gateway
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, \u2212 or ~ badge. A count row and a Before / Changes / After switch sit under the diagram: Before and After show the diagram as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a node ("A -> + B"), is an error: write it at the start, "+ A -> B". To keep a node name that starts with "- ", write it in brackets: [- Gateway].`,
   example: "```flow LR\n(User) -> Gateway: HTTPS\nGateway -> Auth & *Service\nService -> [(Database)]\ngroup Backend: Auth, Service\n```",
-  render(text2, { args, uid, ui, warn, video, link, dir: pageDir = "ltr" }) {
-    const model = parseFlow(text2);
+  render(text2, { args, uid, ui, warn, video, link, line, dir: pageDir = "ltr" }) {
+    const model = parseFlow(text2, line);
     model.warnings.forEach((w2) => warn?.(w2));
     const flowDir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? "TB").toUpperCase();
     const html = `<figure class="am-diagram am-flow">${layout2(model, DIRS.has(flowDir) ? flowDir : "TB", uid(), ui, pageDir, video ? void 0 : warn, link)}</figure>`;
     return withDelta(html, [...model.nodes.values(), ...model.edges, ...model.groups].map((x) => x.state ?? null), { ui, video });
   }
 };
-function parseFlow(text2) {
+function parseFlow(text2, base) {
   const nodes = /* @__PURE__ */ new Map();
   const edges = [];
   const groups = [];
+  const subtitleWarnings = [];
   const upsert = (spec, line, mark) => {
     const prev = nodes.get(spec.id);
     const seen = { before: mark !== "+", after: mark !== "-", tilde: mark === "~" };
-    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line });
+    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line, ...spec.sub && { subLine: line } });
     else {
       const merged = { before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde };
-      nodes.set(spec.id, { ...prev, ...merged, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
+      if (prev.sub && spec.sub && prev.sub !== spec.sub) {
+        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on ${base === void 0 ? "an earlier line" : `line ${base + prev.subLine}`}; the first one stays` });
+      }
+      const subtitle = !prev.sub && spec.sub ? { sub: spec.sub, subLine: line } : {};
+      nodes.set(spec.id, { ...prev, ...merged, ...subtitle, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
     }
     return spec.id;
   };
@@ -8108,7 +8119,7 @@ function parseFlow(text2) {
     if (g) {
       if (mark === "~") throw new ComponentError("flow: ~ marks a node, not a group. Use + group or - group to add or remove a group box", line);
       const state = markState(mark);
-      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...state && { state } });
+      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => unbar(s.trim())).filter(Boolean), line, ...state && { state } });
       continue;
     }
     const { chain, label } = parseChain(t, line);
@@ -8123,7 +8134,7 @@ function parseFlow(text2) {
       for (const from of ids[k - 1].ids) {
         for (const to of ids[k].ids) {
           const state = markState(mark);
-          edges.push({ from, to, dashed: ids[k].arrow === "-->", label: isLast ? label : "", line, ...state && { state } });
+          edges.push({ from, to, dashed: ids[k].arrow === "-->", ...ids[k].arrow === "<->" && { both: true }, label: isLast ? label : "", line, ...state && { state } });
         }
       }
     }
@@ -8139,7 +8150,7 @@ function parseFlow(text2) {
     const state = nodeState(n);
     return [id, state ? { ...n, state } : n];
   }));
-  return { nodes: settled, edges, groups, warnings: [...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
+  return { nodes: settled, edges, groups, warnings: [...subtitleWarnings, ...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
 }
 function checkMermaidIds(nodes) {
   for (const n of nodes.values()) {
@@ -8225,12 +8236,18 @@ function parseNode(t, start, line) {
     label = t.slice(pos + bracket.open.length, close).trim();
     end = close + bracket.close.length;
   } else {
-    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:-->|->|&|[:：]|$))/);
+    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:<->|-->|->|&|[:：]|$))/);
     label = m[1].trim();
     end = pos + m[0].length;
   }
   if (!label) throw new ComponentError(`flow has an empty node: "${t}"`, line);
-  return { node: { id: label, label, shape: bracket?.shape ?? "rect", explicit: Boolean(bracket), hi }, end };
+  const [name2, sub] = splitSubtitle(label);
+  return { node: { id: name2, label: name2, ...sub && { sub }, shape: bracket?.shape ?? "rect", explicit: Boolean(bracket), hi }, end };
+}
+var unbar = (text2) => text2.replaceAll("\\|", "|");
+function splitSubtitle(label) {
+  const m = label.match(SUBTITLE);
+  return m ? [unbar(m[1]), unbar(m[2])] : [unbar(label)];
 }
 function labelLines(label, maxWidth, size) {
   return String(label).split(FORCED_BREAK).flatMap((part) => wrap(part, maxWidth, size));
@@ -8247,8 +8264,9 @@ function edgeText(label) {
 function nodeSize(node) {
   if (node.size) return { lines: [], width: node.size[0], height: node.size[1] };
   const lines = labelLines(node.label, TEXT_MAX, FS2);
-  const tw = Math.max(...lines.map((l3) => measure(l3, FS2)));
-  const th = lines.length * LH2;
+  const subLines = node.sub ? labelLines(node.sub, TEXT_MAX, EDGE_FS) : [];
+  const tw = Math.max(...lines.map((l3) => measure(l3, FS2)), ...subLines.map((l3) => measure(l3, EDGE_FS)));
+  const th = lines.length * LH2 + subLines.length * SUB_LH;
   const w2 = Math.max(tw + 28, 64);
   const h = th + 18;
   const size = {
@@ -8257,7 +8275,7 @@ function nodeSize(node) {
     diamond: [(tw + 28) * 1.5, h * 1.6],
     db: [w2, h + 14]
   }[node.shape];
-  return { lines, width: size[0], height: size[1] };
+  return { lines, subLines, width: size[0], height: size[1] };
 }
 var nodeKey = (i) => `n${i}`;
 var gkey = (i) => `g${i}`;
@@ -8428,7 +8446,7 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
     const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
     const pts = clipEnds(data.points, g.node(key.get(e.from)), nodes.get(e.from).shape, g.node(key.get(e.to)), nodes.get(e.to).shape);
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
-    const path = `<path class="am-edge${e.dashed ? " am-edge--dashed" : ""}" d="${smoothPath(pts)}" marker-end="url(#${head})"/>`;
+    const path = `<path class="am-edge${e.dashed ? " am-edge--dashed" : ""}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ""} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : "";
     const open = `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
     if (!e.label) return `${open}${path}</g>`;
@@ -8437,11 +8455,13 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
   });
   const nodeSvg = [...nodes.values()].map((n) => {
     const { x, y: y2 } = g.node(key.get(n.id));
-    const { width: w2, height: h, lines } = sizes.get(n.id);
+    const { width: w2, height: h, lines, subLines = [] } = sizes.get(n.id);
     const badge = badgeSvg(n.state, ...badgePoint(n.shape, x, y2, w2, h, rtl));
     const step = link?.node(n.label);
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y2, w2, h, !rtl)) : "";
-    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}>${shapeSvg(n.shape, x, y2, w2, h)}${textLines(lines, x, y2 + (n.shape === "db" ? 4 : 0), LH2, ' class="am-node-text"', pageDir)}${badge}${number}</g>`;
+    const cy = y2 + (n.shape === "db" ? 4 : 0);
+    const sub = subLines.length ? textLines(subLines, x, cy + lines.length * LH2 / 2, SUB_LH, ' class="am-node-sub"', pageDir) : "";
+    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}>${shapeSvg(n.shape, x, y2, w2, h)}${textLines(lines, x, cy - subLines.length * SUB_LH / 2, LH2, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
   const { width, height } = g.graph();
   const label = diagramLabel(ui, "flow", [...nodes.keys()].slice(0, 8));
@@ -10597,19 +10617,19 @@ var videoSel = (t) => `html[data-video][data-theme="${t.name}"]`;
 var scoped = (css, sel) => css.replace(/&/g, sel);
 var languageFontCss = () => fontLanguages().map((l3) => block(langSelector(l3, "html", "[data-theme][data-mode]"), { "--font-sans": l3.fonts.sans }));
 var ownLanguageFont = (t) => fontLanguages().map((l3) => block(langSelector(l3, "html", `[data-theme="${t.name}"][data-mode]`), { "--font-sans": t.tokens.common["--font-sans"] }));
-function pageCss(list2 = themes("page"), { diff = false, delta = false, rtl = false, math: math2 = false, chart = false, steps: steps2 = false, image = false, table = false, update: update2 = false, closeAfter = false, fonts = true, scale = 1 } = {}) {
+function pageCss(list2 = themes("page"), { diff = false, delta = false, rtl = false, math: math2 = false, chart = false, subtitle = false, steps: steps2 = false, image = false, table = false, update: update2 = false, closeAfter = false, fonts = true, scale = 1 } = {}) {
   const decorations = list2.filter((t) => t.css).map((t) => scoped(t.css, pageSel(t)));
   const fontFaces = fonts ? [...new Set(list2.map((t) => t.font).filter((f2) => f2 && FONT_CSS[f2]))].map((f2) => FONT_CSS[f2]) : [];
   const ownFonts = list2.filter((t) => t.ownFont).flatMap(ownLanguageFont);
-  return [list2.map((t) => tokenCss(pageSel(t), t.tokens, t.mode)).join("\n\n"), ...languageFontCss(), ...ownFonts, typeScaleCss(), ...scale === 1 ? [] : [`html { --am-scale: ${scale}; }`], BASE_CSS, ...math2 ? [MATH_CSS] : [], ...chart ? [CHART_CSS] : [], ...table ? [TABLE_CSS] : [], ...diff ? [DIFF_CSS] : [], ...delta ? [DELTA_CSS] : [], ...steps2 ? [STEPS_CSS] : [], ...image ? [IMAGE_LIGHTBOX_CSS] : [], ...update2 ? [UPDATE_CSS] : [], ...closeAfter ? [CLOSE_AFTER_CSS] : [], ...rtl ? [RTL_CSS] : [], ...fontFaces, ...decorations].join("\n\n");
+  return [list2.map((t) => tokenCss(pageSel(t), t.tokens, t.mode)).join("\n\n"), ...languageFontCss(), ...ownFonts, typeScaleCss(), ...scale === 1 ? [] : [`html { --am-scale: ${scale}; }`], BASE_CSS, ...math2 ? [MATH_CSS] : [], ...chart ? [CHART_CSS] : [], ...subtitle ? [SUBTITLE_CSS] : [], ...table ? [TABLE_CSS] : [], ...diff ? [DIFF_CSS] : [], ...delta ? [DELTA_CSS] : [], ...steps2 ? [STEPS_CSS] : [], ...image ? [IMAGE_LIGHTBOX_CSS] : [], ...update2 ? [UPDATE_CSS] : [], ...closeAfter ? [CLOSE_AFTER_CSS] : [], ...rtl ? [RTL_CSS] : [], ...fontFaces, ...decorations].join("\n\n");
 }
-function videoCss(list2 = themes("video"), { diff = false, delta = false, rtl = false, chart = false } = {}) {
+function videoCss(list2 = themes("video"), { diff = false, delta = false, rtl = false, chart = false, subtitle = false } = {}) {
   const parts = list2.filter((t) => t.video).flatMap((t) => [
     t.video.tokens ? tokenCss(videoSel(t), t.video.tokens, t.mode) : "",
     t.video.css ? scoped(t.video.css, videoSel(t)) : "",
     rtl && t.video.rtlCss ? scoped(t.video.rtlCss, videoSel(t)) : ""
   ]).filter(Boolean);
-  return [pageCss(list2.filter((t) => t.scope.includes("page")), { diff, delta, rtl, chart, fonts: false }), VIDEO_CSS, ...parts].join("\n\n");
+  return [pageCss(list2.filter((t) => t.scope.includes("page")), { diff, delta, rtl, chart, subtitle, fonts: false }), VIDEO_CSS, ...parts].join("\n\n");
 }
 
 // src/lint/wordlist.en.js
@@ -11856,6 +11876,7 @@ var hasSteps = (html) => html.includes('class="am-steps"');
 var TAG_OR_COMMENT = /<!--[\s\S]*?-->|<([a-z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 var hasImageTag = (html) => [...html.matchAll(TAG_OR_COMMENT)].some((m) => m[1]?.toLowerCase() === "img");
 var hasChart = (html) => html.includes('class="am-diagram am-chart"');
+var hasSubtitle = (html) => html.includes('class="am-node-sub"');
 function lightboxShell(ui, hasDiagrams) {
   if (!hasDiagrams) return "";
   return `<div class="am-lightbox" hidden aria-modal="true" role="dialog" aria-label="${esc(ui.diagram)}" data-expand="${esc(ui.expand)}">
@@ -11901,7 +11922,7 @@ ${cspMeta([script], { live: true })}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || "Answer me with HTML")}</title>
 <style>
-${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === "rtl", math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), image: hasImages, table: interactiveTable, update: Boolean(update2), closeAfter, scale })}
+${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === "rtl", math: hasMath(body), chart: hasChart(body), subtitle: hasSubtitle(body), steps: hasSteps(body), image: hasImages, table: interactiveTable, update: Boolean(update2), closeAfter, scale })}
 </style>
 </head>
 <body>
@@ -13327,7 +13348,7 @@ ${cspMeta([MUX_SCRIPT, EXPORT_SCRIPT, PLAYER_SCRIPT])}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || "Answer me with HTML")}</title>
 <style>
-${videoCss(embedded, { diff: scenesHtml.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(scenesHtml), rtl: language.dir === "rtl", chart: hasChart(scenesHtml) })}
+${videoCss(embedded, { diff: scenesHtml.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(scenesHtml), rtl: language.dir === "rtl", chart: hasChart(scenesHtml), subtitle: hasSubtitle(scenesHtml) })}
 </style>
 </head>
 <body>

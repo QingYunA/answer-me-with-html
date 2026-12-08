@@ -11,7 +11,7 @@ const OTHER = { LR: 'TB', RL: 'TB', TB: 'LR', BT: 'LR' };
 const around = ({ x, y }, { width, height }) => [x - width / 2, y - height / 2, x + width / 2, y + height / 2];
 const inset = ([x0, y0, x1, y1], d) => [x0 + d, y0 + d, x1 - d, y1 - d];
 const runsThrough = (curve, box) => curve.slice(1).some((p, k) => segmentHits(curve[k], p, box));
-const name = (e) => `${e.from} -> ${e.to}`;
+const name = (e) => `${e.from} ${e.both ? '<->' : '->'} ${e.to}`;
 
 // Where a drawn edge runs through something: { edge, kind: 'node', other: node id } for a node that is not its end, and
 // { edge, kind: 'label', other: edge } for the label of another edge. Each edge is reported once for each kind.
