@@ -34,6 +34,7 @@ import { readEmbeddedImages } from './images.js';
 import { readEmbeddedCode, MAX_CODE_LINES, LONG_CODE_LINES } from './code.js';
 import { languageIds } from './languages/registry.js';
 import { runServe, serveLink, DEFAULT_PORT } from './serve.js';
+import { EXPLORER_HELP } from './explorer.js';
 
 const MAX_LISTED_WARNINGS = 20;
 
@@ -1240,10 +1241,11 @@ function cmdHelp(name, { print, fail }) {
   if (name === 'export') return print(EXPORT_HELP), 0;
   if (name === 'patch') return print(PATCH_HELP), 0;
   if (name === 'theme') return print(THEME_HELP), 0;
+  if (name === 'explorer') return print(EXPLORER_HELP), 0;
   if (name === 'html' || name === 'svg') return print(RAW_HELP.replace(/LANG/g, name)), 0;
   const comp = COMPONENTS.get(name);
   if (!comp) {
-    fail(`✗ No component named "${name}". Available: ${[...COMPONENTS.keys()].join(', ')}, html, svg, format, code, image, video, export, patch, theme`);
+    fail(`✗ No component named "${name}". Available: ${[...COMPONENTS.keys()].join(', ')}, html, svg, format, code, image, video, export, patch, theme, explorer`);
     return 2;
   }
   print(`${comp.name} — ${comp.summary}\n\n${comp.syntax}\n\nExample:\n${comp.specimen ?? comp.example}`);

@@ -34,7 +34,7 @@ export function raiseAll(errors) {
 }
 
 export const CHOICES = Object.freeze({
-  template: ['sheet', 'doc', 'video'],
+  template: ['sheet', 'doc', 'video', 'explorer'],
   theme: [AUTO, ...themeNames('page')],
   style: ['off', '80', 'strict'],
   mode: ['auto', 'light', 'dark'],
@@ -71,7 +71,7 @@ const COLON_OPEN = /^ {0,3}(:{3,})\s*([A-Za-z][\w-]*)(?:\s+(.*?))?\s*$/;
 const COLON_CLOSE = /^ {0,3}(:{3,})\s*$/;
 // A fence indented by one to three spaces is still code in Markdown, though only a fence at column 0 opens a block here; a `:::`
 // line inside one stays text.
-const INDENTED_FENCE = /^ {1,3}(`{3,}|~{3,})/;
+export const INDENTED_FENCE = /^ {1,3}(`{3,}|~{3,})/;
 const PANEL_HEADING = /^##\s+(.+?)\s*$/;
 const ATTR_BLOCK = /\s*\{([^{}]*)\}\s*$/;
 // A leading capital is an ID only when the title after it does not start with a lowercase letter: "## A miss goes…" and
@@ -122,6 +122,14 @@ export function frontmatterValue(source, key) {
     if (m?.[1] === key) value = unquote(m[2]);
   }
   return value;
+}
+
+// The draft line of a front matter key (the last entry wins, like frontmatterValue), or 0 when the draft does not set it.
+export function frontmatterLine(source, key) {
+  const lines = sourceLines(source);
+  const end = lines[0]?.trim() === '---' ? lines.findIndex((l, i) => i > 0 && l.trim() === '---') : -1;
+  const found = lines.slice(1, end === -1 ? 1 : end).map((l, i) => (stripLineComment(l).trim().match(FRONT_ENTRY)?.[1] === key ? i + 2 : 0)).filter(Boolean);
+  return found.at(-1) ?? 0;
 }
 
 // The front matter keys the parser reads itself; any other key is shown in the meta row, unless its value is a hex color. A value with no
