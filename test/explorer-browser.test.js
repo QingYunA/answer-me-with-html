@@ -1,5 +1,6 @@
-// Browser seam for the explorer template (#488), Document view: in print media, in a PNG export and on a page without JavaScript every level
+// Browser seam for the explorer template (#488). Document view: in print media, in a PNG export and on a page without JavaScript every level
 // title, diagram, step and details section is visible; each level stacks its diagram above its list at every width.
+// Explorer view (the second half of the file): selecting, dimming, Play, the tabs, zoom and pan, the sidebar, the phone layout and RTL.
 // Needs Chrome, so it runs only with AM_E2E=1 like test/steps-export.test.js.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -103,7 +104,7 @@ const LOOK = `(() => {
     id: level.dataset.level,
     title: shown(level.querySelector('h2')),
     diagram: shown(level.querySelector('.am-steps-diagram figure > svg')),
-    steps: [...level.querySelectorAll('.am-steps-list > li')].map((li) => shown(li.querySelector('.am-steps-entry'))),
+    steps: [...level.querySelectorAll('.am-steps-list > li[data-item]')].map((li) => shown(li.querySelector('.am-steps-entry'))),
     details: [...level.querySelectorAll('.am-steps-details')].map((d) => shown(d) && d.textContent.trim().length > 0),
     badges: [...level.querySelectorAll('.am-step-badge')].filter((b) => getComputedStyle(b).display !== 'none').length,
   }));
@@ -154,6 +155,9 @@ test('no JavaScript: every level title, diagram, step and details section is sho
   }
 });
 
+// The page opens in the explorer view; these checks read the Document view.
+const DOCUMENT_VIEW = "document.querySelector('[data-am=\"view\"]').click()";
+
 // A level is one column at every width: the diagram sits above its list, both start at the same edge, and nothing but the diagram's own
 // scroll area is wider than the window.
 const STACKED = `(() => [...document.querySelectorAll('[data-level]')].map((level) => {
@@ -166,6 +170,7 @@ for (const width of [1440, 900, 390]) {
   test(`the diagram of each level is stacked above its steps at ${width}px`, { skip: SKIP, timeout: 120000 }, async () => {
     const chrome = await openPage(pathToFileURL(file).href, { width, height: 900 });
     try {
+      await chrome.evaluate(DOCUMENT_VIEW);
       const levels = await chrome.evaluate(STACKED);
       assert.deepEqual(levels.map((l) => l.id), ['A', 'B', 'C']);
       for (const level of levels) {
@@ -216,6 +221,7 @@ test('keys inside a step\'s details do not move the steps of the level', { skip:
   };
   const current = () => chrome.evaluate("document.querySelectorAll('.am-steps-entry.am-step-current').length");
   try {
+    await chrome.evaluate(DOCUMENT_VIEW);
     for (const target of ['.am-steps-details a', '.am-steps-details input']) {
       await chrome.evaluate(`document.querySelector(${JSON.stringify(target)}).focus()`);
       await key('ArrowRight', 39);
@@ -230,4 +236,441 @@ test('keys inside a step\'s details do not move the steps of the level', { skip:
   } finally {
     await chrome.close();
   }
+});
+
+// The explorer view: what the reader does with the page in a window.
+const EXAMPLE = `---
+template: explorer
+title: Checkout service
+subtitle: How an order goes from the cart to a parcel
+lang: en
+style: off
+---
+Every order in the web shop goes through the checkout service. Select a node to see what it does.
+
+## A Order path
+
+The path of one order, from the cart to the parcel.
+
+\`\`\`flow LR
+(Shopper) -> Storefront | web app -> *Checkout API | order rules
+Checkout API <-> Payments | cards and wallets
+Checkout API -> Fulfilment | pick, pack, ship
+Checkout API --> [(Orders DB)]: write
+group Edge: Shopper, Storefront
+group Core: Checkout API, Payments, Orders DB
+\`\`\`
+
+\`\`\`steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Checks the stock, prices the order, and asks for the payment.
+Payments: Authorizes the card and returns a payment ID.
+Fulfilment: Picks, packs, and ships the parcel.
+\`\`\`
+
+### Checkout API
+
+\`\`\`kv
+Input: cart, shipping address
+Output: order ID, payment ID
+Timeout: 10 s for each call to Payments
+\`\`\`
+
+## B Fulfilment
+
+\`\`\`flow TB
+Pick list -> Pick -> Pack -> Label -> Ship
+Scanner <-> Pack: scan
+Ship --> Pick list: next order
+\`\`\`
+
+\`\`\`steps
+Pick list: The warehouse prints the items of one order.
+Pick: A picker collects the items.
+Pack: The packer checks the items and boxes them.
+Label: The carrier label goes on the box.
+Ship: The carrier collects the box.
+\`\`\`
+`;
+
+const GROUPS = `---
+template: explorer
+lang: en
+style: off
+---
+## A Parts
+
+\`\`\`flow LR
+One -> Two -> Three -> Four
+group Back: One, Three
+group Front: Two
+\`\`\`
+
+\`\`\`steps
+One: First.
+Two: Second.
+Three: Third.
+Four: Fourth.
+\`\`\`
+`;
+
+let browser;
+const pages = {};
+const send = (method, params) => browser.page(method, params);
+const ev = (expression) => browser.evaluate(expression);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const q = (sel) => JSON.stringify(sel);
+
+before(async () => {
+  if (SKIP) return;
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS };
+  for (const [name, source] of Object.entries(sources)) {
+    pages[name] = join(tmp, `${name}.html`);
+    writeFileSync(pages[name], renderDoc(source, {}, {}).html);
+  }
+  browser = await openPage('about:blank', { width: 1440, height: 900 });
+});
+after(async () => { await browser?.close(); });
+
+async function load(name, { width = 1440, height = 900, reduced = true } = {}) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+  await ev('window.amOld = true');
+  await send('Page.navigate', { url: pathToFileURL(pages[name]).href });
+  const ready = "window.amOld !== true && document.readyState === 'complete' && document.documentElement.classList.contains('am-ex')";
+  for (const until = Date.now() + 10000; !(await ev(ready).catch(() => false)); await wait(50)) {
+    assert.ok(Date.now() < until, 'the explorer page loaded within 10 s');
+  }
+  await wait(100);
+}
+
+const mouse = (type, x, y, extra = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, ...extra });
+const center = (sel) => ev(`(() => { const r = document.querySelector(${q(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+async function click(sel, clicks = 1) {
+  const p = await center(sel);
+  await mouse('mouseMoved', p.x, p.y, { clickCount: 0 });
+  for (let n = 1; n <= clicks; n++) {
+    await mouse('mousePressed', p.x, p.y, { clickCount: n });
+    await mouse('mouseReleased', p.x, p.y, { clickCount: n });
+  }
+}
+async function key(name, code, text) {
+  await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+}
+const ESC = () => key('Escape', 27);
+const RIGHT = () => key('ArrowRight', 39);
+const LEFT = () => key('ArrowLeft', 37);
+const ENTER = () => key('Enter', 13, '\r');
+
+const node = (name) => `.am-ex-current g.am-node[data-key=${q(name)}]`;
+const SELECTED = "(() => document.querySelector('.am-ex-current g.am-node.am-ex-sel')?.dataset.key ?? null)()";
+const NODES = `(() => Object.fromEntries([...document.querySelectorAll('.am-ex-current g.am-node[data-key]')].map((g) => [g.dataset.key, g.classList.contains('am-ex-sel') ? 'sel' : g.classList.contains('am-ex-dim') ? 'dim' : 'on'])))()`;
+const EDGES = `(() => { const e = [...document.querySelectorAll('.am-ex-current g[data-from]')]; return { lit: e.filter((g) => g.classList.contains('am-ex-lit')).length, dim: e.filter((g) => g.classList.contains('am-ex-dim')).length, total: e.length }; })()`;
+const SCALE = "parseFloat(document.querySelector('.am-ex-current .am-steps-diagram > figure').style.getPropertyValue('--ex-s'))";
+const RELATED = "[...document.querySelectorAll('.am-ex-current .am-ex-rel')].map((b) => [b.dataset.key, b.dataset.dir, b.querySelector('.am-ex-rel-dir').textContent])";
+const shown = (sel) => ev(`(() => { const el = document.querySelector(${q(sel)}); return !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0; })()`);
+const text = (sel) => ev(`document.querySelector(${q(sel)})?.textContent.trim() ?? null`);
+
+test('the page opens in the explorer view with a header, a tab for each level, Play and a trimmed toolbar', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const state = await ev(`(() => ({
+    title: document.querySelector('.am-head h1').textContent,
+    tabs: [...document.querySelectorAll('nav.am-ex-tabs > button')].map((b) => [b.textContent, b.getAttribute('aria-current')]),
+    play: document.querySelector('.am-ex-play').textContent,
+    toolbar: [...document.querySelectorAll('.am-toolbar > *')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.am ?? e.className.trim()),
+    panels: [...document.querySelectorAll('.am-panel')].map((p) => getComputedStyle(p).display !== 'none'),
+  }))()`);
+  assert.equal(state.title, 'Checkout service');
+  assert.deepEqual(state.tabs, [['AOrder path', 'page'], ['BFulfilment', null]]);
+  assert.equal(state.play, 'Play');
+  assert.deepEqual(state.panels, [true, false], 'only the current level is shown');
+  for (const gone of ['reply', 'remark']) assert.ok(!state.toolbar.includes(gone), `${gone} stays in the Document view`);
+  for (const kept of ['export', 'view']) assert.ok(state.toolbar.includes(kept), `${kept} is in the toolbar`);
+  assert.equal(await text('[data-am="view"]'), 'Document view');
+});
+
+test('a click on a node selects it: it and its neighbours stay lit, the rest dims, the sidebar shows its details and related nodes', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  assert.deepEqual(await ev(NODES), { Shopper: 'on', Storefront: 'on', 'Checkout API': 'on', Payments: 'on', Fulfilment: 'on', 'Orders DB': 'on' });
+  await click(node('Payments'));
+  assert.equal(await ev(SELECTED), 'Payments');
+  assert.deepEqual(await ev(NODES), { Shopper: 'dim', Storefront: 'dim', 'Checkout API': 'on', Payments: 'sel', Fulfilment: 'dim', 'Orders DB': 'dim' });
+  assert.deepEqual(await ev(EDGES), { lit: 1, dim: 4, total: 5 });
+  assert.match(await ev("document.querySelector('.am-ex-current g.am-ex-lit .am-edge').getAttribute('marker-end')"), /-lit\)$/, 'a lit edge has accent arrowheads');
+  assert.equal(await text('.am-ex-current .am-ex-name'), '3Payments');
+  assert.equal(await text('.am-ex-current .am-ex-sub'), 'cards and wallets');
+  assert.equal(await text('.am-ex-current .am-ex-cur .am-steps-text'), 'Authorizes the card and returns a payment ID.');
+  assert.deepEqual(await ev(RELATED), [['Checkout API', 'both', '↔ two-way']]);
+  assert.match(await text('main.am-explorer > [aria-live="polite"]'), /3\. Payments/);
+  await click(node('Checkout API'));
+  assert.deepEqual(await ev(NODES), { Shopper: 'dim', Storefront: 'on', 'Checkout API': 'sel', Payments: 'on', Fulfilment: 'on', 'Orders DB': 'on' });
+  assert.deepEqual(await ev(EDGES), { lit: 4, dim: 1, total: 5 });
+  assert.ok(await shown('.am-ex-current .am-ex-cur .am-steps-details'), 'the details of the step show');
+  assert.deepEqual(await ev(RELATED), [['Storefront', 'in', '← incoming'], ['Payments', 'both', '↔ two-way'], ['Fulfilment', 'out', '→ outgoing'], ['Orders DB', 'out', '→ outgoing · write']]);
+  assert.equal(await shown('.am-ex-current .am-steps-list > li:not(.am-ex-cur)'), false, 'the item list gives way to the node');
+});
+
+test('a node that is not a step shows its name and its related nodes, and any related node can be selected', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await click(node('Orders DB'));
+  assert.equal(await ev(SELECTED), 'Orders DB');
+  assert.equal(await text('.am-ex-current .am-ex-name'), 'Orders DB');
+  assert.equal(await shown('.am-ex-current .am-ex-sub'), false, 'no subtitle, no line');
+  assert.deepEqual(await ev(RELATED), [['Checkout API', 'in', '← incoming · write']]);
+  assert.equal(await ev("document.querySelectorAll('.am-steps-entry.am-step-current').length"), 0, 'no step is current');
+  await click('.am-ex-current .am-ex-rel');
+  assert.equal(await ev(SELECTED), 'Checkout API');
+  assert.equal(await ev("document.querySelectorAll('.am-steps-entry.am-step-current').length"), 1, 'the steps block follows');
+  await click(node('Storefront'));
+  await click('.am-ex-current .am-ex-rel[data-dir="in"]');
+  assert.equal(await ev(SELECTED), 'Shopper', 'a neighbour that is not a step can be selected');
+});
+
+test('Enter and Space on a focused node, a click on an entry of the item list, and the back control select and clear', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await ev(`document.querySelector(${q(node('Fulfilment'))}).focus()`);
+  await ENTER();
+  assert.equal(await ev(SELECTED), 'Fulfilment');
+  await ev(`document.querySelector(${q(node('Shopper'))}).focus()`);
+  await key(' ', 32, ' ');
+  assert.equal(await ev(SELECTED), 'Shopper', 'a node outside the steps takes the keys too');
+  await click('.am-ex-current .am-ex-back');
+  assert.equal(await ev(SELECTED), null, 'back to the list clears the selection');
+  assert.ok(await shown('.am-ex-current .am-ex-list-head'));
+  await click('.am-ex-current .am-steps-list > li[data-item="Payments"] .am-steps-entry');
+  assert.equal(await ev(SELECTED), 'Payments');
+});
+
+test('a dimmed node returns to full strength while hovered or focused', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await click(node('Payments'));
+  const opacity = () => ev(`getComputedStyle(document.querySelector(${q(node('Fulfilment'))})).opacity`);
+  assert.equal(await opacity(), '0.2');
+  const p = await center(node('Fulfilment'));
+  await mouse('mouseMoved', p.x, p.y, { clickCount: 0 });
+  assert.equal(await opacity(), '1', 'hovered');
+  await mouse('mouseMoved', 5, 5, { clickCount: 0 });
+  assert.equal(await opacity(), '0.2');
+  await ev(`document.querySelector(${q(node('Fulfilment'))}).focus()`);
+  assert.equal(await opacity(), '1', 'focused');
+});
+
+test('the arrow keys and Previous and Next walk the steps in order; Esc clears the selection', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const order = [];
+  for (let n = 0; n < 4; n++) {
+    await RIGHT();
+    order.push(await ev(SELECTED));
+  }
+  assert.deepEqual(order, ['Storefront', 'Checkout API', 'Payments', 'Fulfilment']);
+  await LEFT();
+  assert.equal(await ev(SELECTED), 'Payments');
+  await click('.am-ex-current .am-steps-bar [data-steps="next"]');
+  assert.equal(await ev(SELECTED), 'Fulfilment');
+  await click('.am-ex-current .am-steps-bar [data-steps="prev"]');
+  assert.equal(await ev(SELECTED), 'Payments');
+  await ESC();
+  assert.equal(await ev(SELECTED), null);
+  const edges = await ev(EDGES);
+  assert.equal(edges.dim + edges.lit, 0, 'nothing dims');
+  assert.ok(await shown('.am-ex-current .am-ex-list-head'), 'the item list is back');
+});
+
+test('Play selects each step in turn every 1.6 seconds, and a click or a key press stops it', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const seen = [];
+  const started = Date.now();
+  await click('.am-ex-play');
+  assert.equal(await text('.am-ex-play'), 'Stop');
+  let last = null;
+  while (Date.now() - started < 5800) {
+    const now = await ev(SELECTED);
+    if (now !== last) seen.push([now, Date.now() - started]);
+    last = now;
+    await wait(40);
+  }
+  assert.deepEqual(seen.map((s) => s[0]).slice(0, 4), ['Storefront', 'Checkout API', 'Payments', 'Fulfilment']);
+  for (let n = 1; n < 4; n++) {
+    const gap = seen[n][1] - seen[n - 1][1];
+    assert.ok(gap > 1400 && gap < 1900, `step ${n + 1} came ${gap} ms after the one before`);
+  }
+  assert.equal(await text('.am-ex-play'), 'Play', 'the button reads Play again at the end');
+
+  await click('.am-ex-play');
+  await wait(1900);
+  assert.equal(await ev(SELECTED), 'Checkout API');
+  await mouse('mousePressed', 300, 700);
+  await mouse('mouseReleased', 300, 700);
+  assert.equal(await text('.am-ex-play'), 'Play');
+  await wait(2000);
+  assert.equal(await ev(SELECTED), 'Checkout API', 'a click stopped it');
+
+  await click('.am-ex-play');
+  await wait(300);
+  await ev('document.activeElement.blur()');
+  await key('Shift', 16);
+  assert.equal(await text('.am-ex-play'), 'Play');
+  await wait(2000);
+  assert.equal(await ev(SELECTED), 'Storefront', 'a key press stopped it');
+});
+
+test('a tab opens its level: its diagram and sidebar replace the other level\'s, and the intro belongs to the overview', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  assert.ok(await shown('.am-doc-lead'), 'the page intro shows on the overview');
+  await click(node('Payments'));
+  assert.equal(await shown('.am-doc-lead'), false, 'a selection hides it');
+  await click('.am-ex-tabs button:nth-child(2)');
+  assert.deepEqual(await ev("[...document.querySelectorAll('.am-ex-tabs button')].map((b) => b.getAttribute('aria-current'))"), [null, 'page']);
+  assert.equal(await ev("document.querySelector('.am-ex-current').dataset.level"), 'B');
+  assert.equal(await ev(SELECTED), null, 'the selection of the other level is gone');
+  assert.equal(await shown('.am-doc-lead'), false, 'the intro is for the first level only');
+  assert.deepEqual(await ev("[...document.querySelectorAll('.am-ex-current .am-steps-list > li[data-item]')].map((l) => l.dataset.item)"), ['Pick list', 'Pick', 'Pack', 'Label', 'Ship']);
+  assert.ok(await shown('.am-ex-current .am-steps-diagram figure > svg'));
+  assert.equal(await shown('section[data-level="A"] .am-steps-diagram'), false);
+  assert.ok(await ev(`${SCALE} > 0`), 'the new diagram was fitted');
+  await click(node('Pack'));
+  assert.equal(await ev(SELECTED), 'Pack');
+});
+
+test('the item list has a heading for each group, in the order of each group\'s first step, and no heading repeats', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('groups');
+  const rows = await ev(`(() => [...document.querySelectorAll('.am-steps-list > li')].map((li) => ({ item: li.querySelector('.am-steps-text')?.textContent ?? null, group: li.classList.contains('am-ex-group') ? li.textContent : null, top: li.getBoundingClientRect().top })).sort((a, b) => a.top - b.top).map((r) => r.group ? 'heading ' + r.group : r.item))()`);
+  assert.deepEqual(rows, ['heading Back', 'First.', 'Third.', 'heading Front', 'Second.', 'Fourth.']);
+});
+
+test('the wheel, the buttons and Fit zoom between 0.2 and 6, a double-click on empty canvas fits, a drag pans', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const fitted = await ev(SCALE);
+  const p = await center('.am-ex-current .am-steps-diagram');
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY: -150 });
+  assert.ok(await ev(`${SCALE} > ${fitted}`), 'the wheel zooms in');
+  for (let n = 0; n < 30; n++) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY: -200 });
+  assert.equal(await ev(SCALE), 6);
+  for (let n = 0; n < 60; n++) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY: 200 });
+  assert.equal(await ev(SCALE), 0.2);
+  await click('.am-ex-current [data-ex="fit"]');
+  assert.equal(await ev(SCALE), fitted, 'Fit shows the whole diagram again');
+  for (let n = 0; n < 20; n++) await click('.am-ex-current [data-ex="in"]');
+  assert.equal(await ev(SCALE), 6);
+  assert.equal(await ev("document.querySelector('.am-ex-current [data-ex=\"in\"]').getAttribute('aria-disabled')"), 'true');
+  for (let n = 0; n < 30; n++) await click('.am-ex-current [data-ex="out"]');
+  assert.equal(await ev(SCALE), 0.2);
+  await mouse('mousePressed', p.x, 150, { clickCount: 1 });
+  await mouse('mouseReleased', p.x, 150, { clickCount: 1 });
+  await mouse('mousePressed', p.x, 150, { clickCount: 2 });
+  await mouse('mouseReleased', p.x, 150, { clickCount: 2 });
+  assert.equal(await ev(SCALE), fitted, 'a double-click on an empty part fits');
+  const left = () => ev("document.querySelector('.am-ex-current .am-steps-diagram > figure').getBoundingClientRect().left");
+  const before = await left();
+  await mouse('mousePressed', 300, 150);
+  await mouse('mouseMoved', 340, 170, { buttons: 1 });
+  await mouse('mouseMoved', 400, 190, { buttons: 1 });
+  await mouse('mouseReleased', 400, 190);
+  const after = await left();
+  assert.ok(Math.abs(after - before - 100) < 2, `dragging pans the diagram (${before} -> ${after})`);
+});
+
+test('the fit never scales node text below about 11 CSS px: a larger diagram opens at that scale', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { width: 390, height: 800 });
+  const px = await ev(`(() => parseFloat(getComputedStyle(document.querySelector('.am-ex-current .am-node-text')).fontSize) * ${SCALE})()`);
+  assert.ok(px >= 10.9 && px < 12, `node text is ${px} px`);
+});
+
+test('the sidebar resizes by its edge, resets on a double-click and collapses', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const width = () => ev("document.querySelector('.am-doc-layout').getBoundingClientRect().width");
+  const canvasRight = () => ev("document.querySelector('.am-ex-current .am-steps-diagram').getBoundingClientRect().right");
+  const start = await width();
+  const p = await center('.am-ex-resizer');
+  await mouse('mousePressed', p.x, p.y);
+  await mouse('mouseMoved', p.x - 60, p.y, { buttons: 1 });
+  await mouse('mouseMoved', p.x - 120, p.y, { buttons: 1 });
+  await mouse('mouseReleased', p.x - 120, p.y);
+  assert.ok(Math.abs((await width()) - (start + 120)) < 3, 'dragging the edge left makes the sidebar wider');
+  assert.ok(Math.abs((await canvasRight()) - (1440 - (await width()))) < 2, 'and the canvas narrower');
+  await click('.am-ex-resizer', 2);
+  assert.equal(await width(), start, 'a double-click resets the width');
+  await click('.am-ex-current [data-ex="side"]');
+  assert.equal(await width(), 0, 'the button collapses the sidebar');
+  assert.equal(await ev("getComputedStyle(document.querySelector('.am-doc-layout')).visibility"), 'hidden');
+  assert.equal(await ev("getComputedStyle(document.querySelector('.am-ex-current .am-steps-diagram')).visibility"), 'visible');
+  assert.equal(await canvasRight(), 1440, 'the canvas takes the room');
+  assert.equal(await ev("document.querySelector('.am-ex-current [data-ex=\"side\"]').getAttribute('aria-expanded')"), 'false');
+  await click('.am-ex-current [data-ex="side"]');
+  assert.equal(await width(), start, 'and the same button brings it back');
+});
+
+for (const width of [1440, 900, 390]) {
+  test(`a selected node is inside the canvas, and nothing overflows or hides behind the header at ${width}px`, { skip: SKIP, timeout: 120000 }, async () => {
+    await load('example', { width });
+    const inside = (name) => ev(`(() => { const f = document.querySelector('.am-ex-current .am-steps-diagram').getBoundingClientRect(); const r = document.querySelector(${q(node(name))}).getBoundingClientRect();
+      return r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1; })()`);
+    const pick = (name) => ev(`document.querySelector(${q(node(name))}).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    for (const name of ['Storefront', 'Checkout API', 'Payments', 'Fulfilment', 'Orders DB', 'Shopper']) {
+      await pick(name);
+      assert.ok(await inside(name), `${name} is inside the canvas`);
+    }
+    for (let n = 0; n < 4; n++) await click('.am-ex-current [data-ex="in"]');
+    await ev("document.querySelector('.am-ex-tabs button:nth-child(2)').click()");
+    for (const name of ['Pick list', 'Ship', 'Pack', 'Scanner']) {
+      await pick(name);
+      assert.ok(await inside(name), `${name} is inside the canvas`);
+    }
+    const layout = await ev(`(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const head = box(document.querySelector('.am-head'));
+      const canvas = box(document.querySelector('.am-ex-current .am-steps-diagram'));
+      const side = box(document.querySelector('.am-doc-layout'));
+      const wide = [...document.querySelectorAll('.am-head *, .am-doc-layout *')].filter((el) => box(el).width > 0 && (box(el).right > innerWidth + 1 || box(el).left < -1)).map((el) => el.className.toString() || el.tagName);
+      return { page: document.documentElement.scrollWidth - innerWidth, headClearsCanvas: head.bottom <= canvas.top + 1, headClearsSide: head.bottom <= side.top + 1, canvasBeforeSide: canvas.bottom <= side.top + 1, wide, tabs: getComputedStyle(document.querySelector('.am-ex-tabs')).overflowX, viewport: innerHeight, sideBottom: side.bottom };
+    })()`);
+    assert.ok(layout.page <= 0, `the page does not scroll sideways (${layout.page})`);
+    assert.deepEqual(layout.wide, [], 'nothing leaves the window');
+    assert.ok(layout.headClearsCanvas && layout.headClearsSide, 'the header covers neither the canvas nor the sidebar');
+    assert.equal(layout.sideBottom, layout.viewport, 'the sidebar reaches the bottom of the window');
+    if (width < 760) {
+      assert.ok(layout.canvasBeforeSide, 'the canvas sits above the sidebar');
+      assert.equal(layout.tabs, 'auto', 'the tabs scroll sideways');
+    } else {
+      assert.equal(layout.canvasBeforeSide, false, 'the sidebar sits beside the canvas');
+    }
+  });
+}
+
+test('Document view and Explorer view switch with a class and copy no element', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const census = "(() => ({ levels: document.querySelectorAll('[data-level]').length, diagrams: document.querySelectorAll('.am-steps-diagram svg').length, entries: document.querySelectorAll('.am-steps-entry').length, nodes: document.querySelectorAll('g.am-node').length, unique: new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size, ids: document.querySelectorAll('[id]').length }))()";
+  const before = await ev(census);
+  assert.equal(before.unique, before.ids, 'ids are unique');
+  await click('[data-am="view"]');
+  assert.equal(await ev("document.documentElement.classList.contains('am-ex')"), false);
+  assert.equal(await text('[data-am="view"]'), 'Explorer view');
+  assert.deepEqual(await ev("[...document.querySelectorAll('.am-panel')].map((p) => getComputedStyle(p).display !== 'none' && p.getBoundingClientRect().height > 0)"), [true, true], 'every level shows');
+  assert.deepEqual(await ev(census), before);
+  assert.ok(await shown('.am-toolbar [data-am="reply"]'), 'Reply is back');
+  assert.ok(await shown('.am-toolbar [data-am="remark"]'), 'and Remark');
+  await click('[data-am="view"]');
+  assert.equal(await ev("document.documentElement.classList.contains('am-ex')"), true);
+  assert.deepEqual(await ev(census), before);
+  assert.equal(await text('[data-am="view"]'), 'Document view');
+});
+
+test('with reduced motion nothing transitions; without it the page does', { skip: SKIP, timeout: 120000 }, async () => {
+  const moving = "[...document.querySelectorAll('.am-ex *')].filter((el) => getComputedStyle(el).transitionDuration.split(',').some((d) => parseFloat(d) > 0)).length";
+  await load('example', { reduced: true });
+  await click(node('Payments'));
+  assert.equal(await ev(moving), 0, 'no element has a transition');
+  assert.equal(await ev("document.querySelector('.am-ex-current .am-steps-diagram > figure').classList.contains('am-ex-glide')"), false, 'and the pan does not glide');
+  await load('example', { reduced: false });
+  assert.ok(await ev(moving) > 0, 'the dimming eases without the setting');
+});
+
+test('a right-to-left page puts the sidebar on the left', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('hebrew');
+  assert.equal(await ev('document.documentElement.dir'), 'rtl');
+  const sides = await ev("(() => { const s = document.querySelector('.am-doc-layout').getBoundingClientRect(); const c = document.querySelector('.am-ex-current .am-steps-diagram').getBoundingClientRect(); return { sideLeft: s.left, sideRight: s.right, canvasLeft: c.left, canvasRight: c.right }; })()");
+  assert.equal(sides.sideLeft, 0);
+  assert.equal(sides.canvasRight, 1440);
+  assert.equal(sides.canvasLeft, sides.sideRight);
 });

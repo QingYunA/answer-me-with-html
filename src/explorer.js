@@ -144,7 +144,7 @@ export function renderLevel(level, ctx, host, problem) {
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
 
-  const link = makeLink(level.steps, ctx.ui);
+  const link = makeLink(level.steps, ctx.ui, { names: true });
   let diagram;
   try {
     diagram = renderBlock({ ...level.flow, link }, ctx);
