@@ -13,7 +13,7 @@ subtitle: 一句话说明
 file: tcp-handshake    # 文件名；标题里没有或只有很少 ASCII 字母时使用（见输出）
 cols: 3                # sheet 的列数（整数）
 outline: right         # doc 且有 3 个及以上章节时，大纲条在正文的哪一侧：left 或 right（默认 right）
-source: RFC 9293       # 其他任意字段会显示在标题下方，值是十六进制颜色的除外：草稿用 theme: 选颜色
+source: RFC 9293       # 其他任意字段会显示在标题下方，值是带字母的十六进制颜色（如 #1d4ed8）的除外：草稿用 theme: 选颜色
 ---
 导语，写一两句核心结论。
 

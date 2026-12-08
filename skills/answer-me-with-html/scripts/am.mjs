@@ -10185,7 +10185,7 @@ function frontmatterValue(source, key) {
   return value;
 }
 var KNOWN_KEYS = /* @__PURE__ */ new Set([...Object.keys(DEFAULT_META), "subtitle", "lang", "file"]);
-var HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+var HEX_COLOR = /^#(?=[0-9]*[a-f])(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 function parseFrontmatter(lines, base, allowed, notes) {
   if (lines[0]?.trim() !== "---") return { meta: { ...base }, bodyStart: 0 };
   const end = lines.findIndex((l3, i) => i > 0 && l3.trim() === "---");
@@ -10404,15 +10404,17 @@ function dropLeadLabel(intro) {
   return text2.trim() ? [{ ...first, text: text2 }, ...rest] : rest;
 }
 function dropLeadWrapper(intro) {
-  const [first, ...rest] = intro;
+  const [first] = intro;
   if (first?.type !== "md") return { intro, line: null };
   const lines = first.text.split("\n");
   const open = lines.findIndex((l3) => l3.trim());
   const colon = lines[open]?.match(COLON_OPEN);
-  if (colon?.[2].toLowerCase() !== "lead" || colon[3] !== void 0) return { intro, line: null };
-  const close = findColonClose(lines, open, colon[1], "lead");
-  const text2 = lines.map((l3, k) => k === open || k === close ? "" : l3).join("\n");
-  return { intro: text2.trim() ? [{ ...first, text: text2 }, ...rest] : rest, line: first.line + open };
+  if (colon?.[2].toLowerCase() !== "lead" || colon[3]?.trim()) return { intro, line: null };
+  const spots = intro.flatMap((b2, at3) => b2.type === "md" ? b2.text.split("\n").map((text2, row) => ({ at: at3, row, text: text2 })) : []);
+  const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], "lead")];
+  const blank = (at3, row) => at3 === 0 && row === open || at3 === close?.at && row === close?.row;
+  const blocks = intro.map((b2, at3) => b2.type === "md" ? { ...b2, text: b2.text.split("\n").map((l3, row) => blank(at3, row) ? "" : l3).join("\n") } : b2);
+  return { intro: blocks.filter((b2) => b2.type !== "md" || b2.text.trim()), line: first.line + open };
 }
 function assignIds(panels) {
   const used = /* @__PURE__ */ new Set();
@@ -14818,7 +14820,7 @@ file: tcp-handshake    # optional: the file name, ASCII letters and digits; use 
 cols: 3                # number of sheet grid columns, default 3
 style: 80              # STE check strictness: off | 80 (default, warn only) | strict (no page if it fails)
 mode: auto             # auto follows the system | light | dark
-source: asd-ste100.org # any other key shows in the page header meta line
+source: asd-ste100.org # any other key shows in the page header meta line, unless its value is a hex color with a letter (#1d4ed8)
 ---
 Intro (optional, shown below the title)
 

@@ -777,7 +777,7 @@ test('render: file: is not shown in the page header meta line', () => {
 });
 
 test('render: a front matter field whose value is a hex color stays out of the meta line and warns with its line', () => {
-  const src = "---\ntitle: T\naccent: '#1d4ed8'\nauthor: Cyan\nfill: '#fff'\nbg: '#11223344'\nrev: '#abc'\n---\n## A one\nText.\n";
+  const src = "---\ntitle: T\naccent: '#1d4ed8'\nauthor: Cyan\nfill: '#fff'\nbg: '#1122334a'\nrev: '#abc'\n---\n## A one\nText.\n";
   const { html, stats } = renderDoc(src);
   const head = html.match(/<header class="am-head">[\s\S]*?<\/header>/)[0];
   assert.match(head, /<b>author<\/b>Cyan/);
@@ -785,13 +785,13 @@ test('render: a front matter field whose value is a hex color stays out of the m
   assert.deepEqual(stats.htmlWarnings, [
     { line: 3, message: "`accent: '#1d4ed8'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
     { line: 5, message: "`fill: '#fff'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
-    { line: 6, message: "`bg: '#11223344'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
+    { line: 6, message: "`bg: '#1122334a'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
     { line: 7, message: "`rev: '#abc'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
   ]);
 });
 
 test('render: front matter keys that are not colors, and the keys the page reads, behave as before', () => {
-  const src = "---\ntitle: '#1'\nline: 3\nok: yes\nsource: '#12'\nref: '#abcde'\nid: '#gggggg'\n---\n## A one\nText.\n";
+  const src = "---\ntitle: '#1'\nline: 3\nok: yes\nsource: '#12'\nref: '#abcde'\nid: '#gggggg'\nissue: '#318'\npr: '#4900'\n---\n## A one\nText.\n";
   const { html, stats } = renderDoc(src);
   const head = html.match(/<header class="am-head">[\s\S]*?<\/header>/)[0];
   assert.match(head, /<b>line<\/b>3/);
@@ -799,6 +799,8 @@ test('render: front matter keys that are not colors, and the keys the page reads
   assert.match(head, /<b>source<\/b>#12/);
   assert.match(head, /<b>ref<\/b>#abcde/);
   assert.match(head, /<b>id<\/b>#gggggg/);
+  assert.match(head, /<b>issue<\/b>#318/);
+  assert.match(head, /<b>pr<\/b>#4900/);
   assert.deepEqual(stats.htmlWarnings, []);
 });
 

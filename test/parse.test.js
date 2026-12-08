@@ -400,6 +400,7 @@ test('a :::lead wrapper at the start of the intro is dropped, so the page shows 
     ['::::lead\n结论在这里。\n::::\n\n## A\nx', '结论在这里。'],
     [':::lead\nLead: 结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
     [':::lead\n结论在这里。\n\n## A\nx', '结论在这里。'],
+    [':::lead  \t\n结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
   ]) {
     assert.equal(parseDoc(source).intro[0].text.trim(), text, source);
   }
@@ -409,6 +410,17 @@ test('a :::lead wrapper keeps the draft lines of its text, and an empty one goes
   const [lead] = parseDoc('---\ntitle: T\n---\n:::lead\n结论。\n:::\n\n## A\nx').intro;
   assert.equal(lead.line + lead.text.split('\n').indexOf('结论。'), 5);
   assert.equal(parseDoc(':::lead\n:::\n\n## A\nx').intro.length, 0);
+});
+
+test('a :::lead wrapper around a code block or a component drops its closing line too', () => {
+  for (const source of [
+    ':::lead\n结论。\n\n```js\nconst x = 1;\n```\n:::\n\n## A\nx',
+    ':::lead\n结论。\n\n:::flow\nA -> B\n:::\n:::\n\n## A\nx',
+  ]) {
+    const { intro } = parseDoc(source);
+    assert.deepEqual(intro.map((b) => b.type), ['md', 'fence'], source);
+    assert.equal(intro[0].text.trim(), '结论。', source);
+  }
 });
 
 test('a :::lead line is dropped only at the very start of the first intro block', () => {

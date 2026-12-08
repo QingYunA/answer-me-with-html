@@ -124,9 +124,10 @@ export function frontmatterValue(source, key) {
   return value;
 }
 
-// The front matter keys the parser reads itself; any other key is shown in the meta row, unless its value is a hex color.
+// The front matter keys the parser reads itself; any other key is shown in the meta row, unless its value is a hex color. A value with no
+// letter is an issue or PR number ("#318") more often than a color, so it stays.
 const KNOWN_KEYS = new Set([...Object.keys(DEFAULT_META), 'subtitle', 'lang', 'file']);
-const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const HEX_COLOR = /^#(?=[0-9]*[a-f])(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 function parseFrontmatter(lines, base, allowed, notes) {
   if (lines[0]?.trim() !== '---') return { meta: { ...base }, bodyStart: 0 };
@@ -385,17 +386,20 @@ function dropLeadLabel(intro) {
 
 // Agents also write the lead as a ":::lead" block, since the skill shows ":::flow" blocks. As with the label, a ":::lead" line (no arguments)
 // at the very start of the first intro block is dropped with its closing ":::" line; without a closing line only the opening one goes. Both
-// lines turn blank, so the text keeps its line numbers. Returns the intro and the draft line of the dropped opener, or null.
+// lines turn blank, so the text keeps its line numbers. Returns the intro and the draft line of the dropped opener, or null. A code block or
+// a component inside the wrapper splits the intro into several blocks, so the closing line is looked for in the text of all of them.
 function dropLeadWrapper(intro) {
-  const [first, ...rest] = intro;
+  const [first] = intro;
   if (first?.type !== 'md') return { intro, line: null };
   const lines = first.text.split('\n');
   const open = lines.findIndex((l) => l.trim());
   const colon = lines[open]?.match(COLON_OPEN);
-  if (colon?.[2].toLowerCase() !== 'lead' || colon[3] !== undefined) return { intro, line: null };
-  const close = findColonClose(lines, open, colon[1], 'lead');
-  const text = lines.map((l, k) => (k === open || k === close ? '' : l)).join('\n');
-  return { intro: text.trim() ? [{ ...first, text }, ...rest] : rest, line: first.line + open };
+  if (colon?.[2].toLowerCase() !== 'lead' || colon[3]?.trim()) return { intro, line: null };
+  const spots = intro.flatMap((b, at) => (b.type === 'md' ? b.text.split('\n').map((text, row) => ({ at, row, text })) : []));
+  const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], 'lead')];
+  const blank = (at, row) => (at === 0 && row === open) || (at === close?.at && row === close?.row);
+  const blocks = intro.map((b, at) => (b.type === 'md' ? { ...b, text: b.text.split('\n').map((l, row) => (blank(at, row) ? '' : l)).join('\n') } : b));
+  return { intro: blocks.filter((b) => b.type !== 'md' || b.text.trim()), line: first.line + open };
 }
 
 function assignIds(panels) {

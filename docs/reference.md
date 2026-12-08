@@ -13,7 +13,7 @@ subtitle: One line
 file: tcp-handshake    # the file name, when the title has few or no ASCII letters (see Output)
 cols: 3                # columns for sheet (a whole number)
 outline: right         # doc with 3 or more sections: the side of the outline rail, left or right (default right)
-source: RFC 9293       # any other field shows under the title, unless its value is a hex color: a draft picks colors with theme:
+source: RFC 9293       # any other field shows under the title, unless its value is a hex color with a letter (#1d4ed8): a draft picks colors with theme:
 ---
 A sentence or two with the main point.
 
