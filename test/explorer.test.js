@@ -75,7 +75,7 @@ const warningsOf = (text) => renderDoc(text, {}, {}).stats.componentWarnings;
 
 // The markup of one level, from its opening tag to the next level (or the end of the page).
 const levelHtml = (html, id) => {
-  const start = html.indexOf(`<section class="am-panel" id="panel-${id}" data-level="${id}">`);
+  const start = html.indexOf(`<section class="am-panel" id="panel-${id}" data-level="${id}"`);
   assert.notEqual(start, -1, `level ${id} is on the page`);
   const next = html.indexOf('<section class="am-panel"', start + 1);
   return html.slice(start, next === -1 ? undefined : next);
@@ -370,4 +370,23 @@ test('explorer view: its styles use only color, font and size tokens the page al
   const known = new Set([...used(readCss('base.css')), ...used(readCss('steps.css'))]);
   const unknown = [...used(readCss('explorer.css'))].filter((t) => !known.has(t));
   assert.deepEqual(unknown, []);
+});
+
+const rowsOf = (html) => Object.fromEntries([...html.matchAll(/<g class="am-node[^>]*data-key="([^"]+)"[^>]*>(?:<[^>]*am-node-stack[^>]*>)*<(?:rect|path|polygon) class="am-node-shape" (?:x="[\d.-]+" y="([\d.-]+)"|d="M[\d.-]+,([\d.-]+))/g)].map((m) => [m[1], Number(m[2] ?? m[3])]));
+const FLOW_B = 'Pick list -> Pick -> Pack -> Label -> Ship\nScanner -> Pack: scan\nShip --> Pick list: next order';
+
+test('explorer: a loop keeps the chain that is written first in reading order, and a sheet page lays the same flow out as before', () => {
+  const rows = rowsOf(levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'B'));
+  const chain = ['Pick list', 'Pick', 'Pack', 'Label', 'Ship'].map((k) => rows[k]);
+  assert.ok(chain.every((y, i) => i === 0 || y > chain[i - 1]), `top to bottom: ${chain}`);
+  const sheet = rowsOf(renderDoc(`---\ntemplate: sheet\nlang: en\nstyle: off\n---\n## A One\n\n\`\`\`flow TB\n${FLOW_B}\n\`\`\`\n`, {}, {}).html);
+  assert.ok(sheet['Pick list'] > sheet.Ship, 'sheet: the loop turns the chain upside down');
+});
+
+test('explorer: a loop edge is drawn from its start to its end, against the direction of the diagram', () => {
+  const b = levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'B');
+  const edge = b.match(/data-from="Ship" data-to="Pick list"[^>]*><path class="am-edge[^"]*" d="M([\d.-]+),([\d.-]+)/);
+  assert.ok(edge, 'the Ship to Pick list edge is drawn');
+  const rows = rowsOf(b);
+  assert.ok(Math.abs(Number(edge[2]) - rows.Ship) < Math.abs(Number(edge[2]) - rows['Pick list']), 'it starts nearer Ship');
 });
