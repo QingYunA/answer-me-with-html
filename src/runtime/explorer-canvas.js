@@ -143,6 +143,10 @@ function createCanvas(frame, { labels, reduced, rtl, onSide }) {
   });
   frame.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+      release(e);
+      return;
+    }
     pointers.set(e.pointerId, at(e));
     if (pinch && pointers.size === 2) {
       const now = spread();

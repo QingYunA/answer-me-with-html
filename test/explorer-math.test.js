@@ -2,7 +2,7 @@
 // neighbours of a node. Plain functions; test/explorer-browser.test.js runs the same code in a page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ZOOM_MIN, ZOOM_MAX, TEXT_MIN, clampZoom, fitView, zoomAt, panInto, listOrder, neighbours, litNodes } from '../src/runtime/explorer-math.js';
+import { ZOOM_MIN, ZOOM_MAX, TEXT_MIN, clampZoom, fitView, zoomAt, panInto, listOrder, neighbours, litNodes, joinLines } from '../src/runtime/explorer-math.js';
 
 test('zoom stays between 0.2 and 6', () => {
   assert.equal(ZOOM_MIN, 0.2);
@@ -93,4 +93,14 @@ test('litNodes: the node and its neighbours', () => {
   assert.deepEqual([...litNodes(EDGES, 'B')].sort(), ['A', 'B', 'C', 'D']);
   assert.deepEqual([...litNodes(EDGES, 'A')].sort(), ['A', 'B']);
   assert.deepEqual([...litNodes(EDGES, 'Z')], ['Z']);
+});
+
+test('joinLines: wrapped lines come back as one label, with a space at a space break and none next to Han or Kana', () => {
+  assert.equal(joinLines(['a rather long', 'subtitle that wraps']), 'a rather long subtitle that wraps');
+  assert.equal(joinLines(['这是一个相当长的副标题', '需要换成好几行']), '这是一个相当长的副标题需要换成好几行');
+  assert.equal(joinLines(['これは長い', 'サブタイトルです']), 'これは長いサブタイトルです');
+  assert.equal(joinLines(['API', '网关']), 'API网关');
+  assert.equal(joinLines(['网关', 'API gateway']), '网关API gateway');
+  assert.equal(joinLines(['one line']), 'one line');
+  assert.equal(joinLines([]), '');
 });

@@ -314,6 +314,27 @@ Four: Fourth.
 \`\`\`
 `;
 
+const ENGLISH_SUB = 'a rather long subtitle that has to wrap over several lines of the node box';
+const CHINESE_SUB = '这是一个相当长的副标题需要在节点框里换成好几行才能够完整放下';
+const LABELS = `---
+template: explorer
+lang: en
+style: off
+---
+## A Labels
+
+\`\`\`flow LR
+Alpha | ${ENGLISH_SUB} -> Beta | ${CHINESE_SUB}
+Beta -> Gamma: first\\nsecond
+\`\`\`
+
+\`\`\`steps
+Alpha: First.
+Beta: Second.
+Gamma: Third.
+\`\`\`
+`;
+
 const CHANGES = `---
 template: explorer
 lang: en
@@ -344,7 +365,7 @@ const q = (sel) => JSON.stringify(sel);
 
 before(async () => {
   if (SKIP) return;
-  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES };
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS };
   for (const [name, source] of Object.entries(sources)) {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
@@ -852,4 +873,61 @@ test('the live region says what was selected for a node that is not a step, says
   await click(node('Orders DB'));
   await click(node('Payments'));
   assert.equal(await live(), '', 'a stale message is cleared');
+});
+
+test('a press that ends outside the canvas leaves no stale pointer: moving back in with no button pans nothing, and a node click still selects', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  const frame = '.am-ex-current .am-steps-diagram';
+  const view = () => ev(`(() => { const s = document.querySelector(${q(frame)} + ' > figure').style; return ['--ex-x', '--ex-y', '--ex-s'].map((k) => s.getPropertyValue(k)).join(' '); })()`);
+  const before = await view();
+  const top = await ev(`document.querySelector(${q(frame)}).getBoundingClientRect().top`);
+  await mouse('mouseMoved', 400, top + 1, { clickCount: 0 });
+  await mouse('mousePressed', 400, top + 1);
+  await mouse('mouseMoved', 400, top - 1, { buttons: 1 });
+  await mouse('mouseReleased', 400, top - 1);
+  await mouse('mouseMoved', 700, top + 300, { clickCount: 0, button: 'none' });
+  await mouse('mouseMoved', 720, top + 320, { clickCount: 0, button: 'none' });
+  assert.equal(await view(), before, 'the view did not move');
+  assert.equal(await ev("document.querySelector('.am-ex-current .am-steps-diagram').classList.contains('am-ex-panning')"), false);
+  await click(node('Payments'));
+  assert.equal(await ev(SELECTED), 'Payments', 'a click on a node selects');
+});
+
+test('the related row and its aria-label carry every line of an edge label', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('labels');
+  assert.equal(await ev("document.querySelectorAll('.am-ex-current g[data-from=\"Beta\"] .am-edge-label text').length"), 2, 'the label is drawn on two lines');
+  await click(node('Beta'));
+  assert.deepEqual(await ev("[...document.querySelectorAll('.am-ex-current .am-ex-rel')].map((b) => [b.dataset.key, b.querySelector('.am-ex-rel-dir').textContent, b.getAttribute('aria-label')])"), [
+    ['Alpha', '← incoming', 'Alpha, incoming'],
+    ['Gamma', '→ outgoing · first second', 'Gamma, outgoing: first second'],
+  ]);
+});
+
+test('a subtitle that wraps over several lines shows whole in the sidebar, English with its spaces and Chinese without any', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('labels');
+  for (const [name, expected] of [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB]]) {
+    assert.ok(await ev(`document.querySelectorAll(${q(node(name))} + ' .am-node-sub').length`) > 1, `${name}: the subtitle wraps`);
+    await click(node(name));
+    assert.equal(await text('.am-ex-current .am-ex-sub'), expected);
+  }
+});
+
+test('opening a level adopts the step its steps block already holds', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  await ev("document.querySelector('section[data-level=\"B\"] .am-steps-list > li[data-item=\"Pack\"] .am-steps-entry').click()");
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  await click('.am-ex-tabs button:nth-child(2)');
+  assert.equal(await ev(SELECTED), 'Pack', 'the node is selected');
+  assert.equal(await text('.am-ex-current .am-ex-name'), '3Pack', 'the sidebar shows it');
+  assert.equal(await ev("document.querySelector('.am-ex-current .am-steps-list > li.am-ex-cur')?.dataset.item"), 'Pack');
+  const stepped = () => ev("document.querySelector('.am-ex-current .am-steps-entry.am-step-current .am-steps-text')?.textContent.trim() ?? null");
+  await RIGHT();
+  assert.equal(await ev(SELECTED), 'Label');
+  assert.equal(await text('.am-ex-current .am-ex-name'), '4Label');
+  assert.equal(await stepped(), 'The carrier label goes on the box.');
+  await ESC();
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await stepped(), null, 'the steps block is clear too');
+  assert.ok(await shown('.am-ex-current .am-ex-list-head'));
 });

@@ -61,3 +61,10 @@ export function neighbours(edges, key) {
 
 // The nodes that stay at full strength with `key` selected: the node and its neighbours.
 export const litNodes = (edges, key) => new Set([key, ...neighbours(edges, key).map((n) => n.key)]);
+
+// Same class as HAN_KANA in src/svg/text.js, which wraps Han and Kana between characters and other text at a space.
+const HAN_KANA = /[⺀-鿿豈-﫿︰-﹏＀-￯　-〿]/;
+export const joinLines = (lines) => lines
+  .map((line) => line.trim())
+  .filter(Boolean)
+  .reduce((out, line) => (!out ? line : HAN_KANA.test(out.at(-1)) || HAN_KANA.test(line[0]) ? out + line : `${out} ${line}`), '');

@@ -33,7 +33,7 @@ if (main) {
       from: el.dataset.from,
       to: el.dataset.to,
       both: el.querySelector('.am-edge')?.hasAttribute('marker-start') ?? false,
-      label: el.querySelector('.am-edge-label text')?.textContent ?? '',
+      label: joinLines([...el.querySelectorAll('.am-edge-label text')].map((line) => line.textContent)),
     }));
     const items = [...list.querySelectorAll(':scope > li[data-item]')];
     const keys = items.map((_, i) => svg.querySelector(`g.am-node[data-link="${i}"]`)?.dataset.key);
@@ -154,7 +154,7 @@ if (main) {
     level.nameEl.replaceChildren();
     if (step >= 0) level.nameEl.append(make('span', 'am-ex-num', String(step + 1)));
     level.nameEl.append(sel);
-    const sub = node.querySelector('.am-node-sub')?.textContent ?? '';
+    const sub = joinLines([...node.querySelectorAll('.am-node-sub')].map((line) => line.textContent));
     level.subEl.textContent = sub;
     level.subEl.hidden = !sub;
     const near = neighbours(level.edges, sel);
@@ -211,7 +211,7 @@ if (main) {
     select(null, { announce: false });
     live.textContent = '';
     current = level;
-    sel = null;
+    sel = level.keys[level.currentStep()] ?? null;
     level.panel.classList.add('am-ex-current');
     for (const l of levels) {
       if (l === level) l.tab.setAttribute('aria-current', 'page');
@@ -220,6 +220,7 @@ if (main) {
     paint();
     layout.scrollTop = 0;
     level.canvas.fit();
+    if (sel != null) level.canvas.reveal(level.nodes.get(sel));
   }
 
   for (const level of levels) {
