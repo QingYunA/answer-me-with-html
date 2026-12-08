@@ -390,3 +390,43 @@ test('"Lead:" is dropped only at the very start of the first intro block, and th
   assert.equal(parseDoc('Lead:\n\n## A\nx').intro.length, 0);
   assert.match(parseDoc('Lead\n\n: Important\n\n## A\nx').intro[0].text, /^Lead\n\n: Important/, 'the label does not cross a blank line');
 });
+
+test('a :::lead wrapper at the start of the intro is dropped, so the page shows the lead only', () => {
+  for (const [source, text] of [
+    [':::lead\n结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
+    [':::Lead\n结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
+    ['\n  :::lead\n结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
+    ['# 标题\n:::lead\n第一段。\n\n第二段。\n:::\n## A\nx', '第一段。\n\n第二段。'],
+    ['::::lead\n结论在这里。\n::::\n\n## A\nx', '结论在这里。'],
+    [':::lead\nLead: 结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
+    [':::lead\n结论在这里。\n\n## A\nx', '结论在这里。'],
+    [':::lead  \t\n结论在这里。\n:::\n\n## A\nx', '结论在这里。'],
+  ]) {
+    assert.equal(parseDoc(source).intro[0].text.trim(), text, source);
+  }
+});
+
+test('a :::lead wrapper keeps the draft lines of its text, and an empty one goes away', () => {
+  const [lead] = parseDoc('---\ntitle: T\n---\n:::lead\n结论。\n:::\n\n## A\nx').intro;
+  assert.equal(lead.line + lead.text.split('\n').indexOf('结论。'), 5);
+  assert.equal(parseDoc(':::lead\n:::\n\n## A\nx').intro.length, 0);
+});
+
+test('a :::lead wrapper around a code block or a component drops its closing line too', () => {
+  for (const source of [
+    ':::lead\n结论。\n\n```js\nconst x = 1;\n```\n:::\n\n## A\nx',
+    ':::lead\n结论。\n\n:::flow\nA -> B\n:::\n:::\n\n## A\nx',
+  ]) {
+    const { intro } = parseDoc(source);
+    assert.deepEqual(intro.map((b) => b.type), ['md', 'fence'], source);
+    assert.equal(intro[0].text.trim(), '结论。', source);
+  }
+});
+
+test('a :::lead line is dropped only at the very start of the first intro block', () => {
+  const later = parseDoc('第一段。\n\n:::lead\n不是开头。\n:::\n\n## A\nx');
+  assert.match(later.intro[0].text, /:::lead\n不是开头。\n:::/);
+  assert.match(parseDoc('## A\n:::lead\n面板里的。\n:::').panels[0].blocks[0].text, /^:::lead\n面板里的。\n:::/);
+  assert.match(parseDoc(':::lead extra words\n结论。\n:::\n\n## A\nx').intro[0].text, /^:::lead extra words/);
+  assert.match(parseDoc(':::leader\n结论。\n:::\n\n## A\nx').intro[0].text, /^:::leader/);
+});
