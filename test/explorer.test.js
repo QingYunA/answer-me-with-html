@@ -376,6 +376,38 @@ const nodeTag = (html, name) => html.match(new RegExp(`<g class="am-node[^"]*" d
 const parentsOf = (text) => Object.fromEntries([...renderDoc(text, {}, {}).html.matchAll(/<section class="am-panel" id="panel-(\w)" data-level="\w"( data-parent="(\w)")?>/g)].map((m) => [m[1], m[3] ?? null]));
 const levelDraft = (id, title, nodes) => `## ${id} ${title}\n\n\`\`\`flow\n${nodes.join(' -> ')}\n\`\`\`\n\n\`\`\`steps\n${nodes[0]}: first\n\`\`\`\n`;
 
+test('explorer: a node named like another level opens it, a node never opens its own level, and a sheet page marks nothing', () => {
+  const { html } = renderDoc(EXAMPLE, {}, {});
+  const a = levelHtml(html, 'A');
+  assert.match(nodeTag(a, 'Fulfilment'), / data-drill="B"/);
+  assert.equal(a.match(/data-drill=/g).length, 1);
+  assert.match(a, /<g class="am-node am-node--rect" data-key="Fulfilment"[^>]*><rect class="am-node-stack"/);
+  assert.doesNotMatch(levelHtml(html, 'B'), /data-drill=|am-node-stack/);
+  const own = renderDoc(EXAMPLE.replace('Ship --> Pick list: next order', 'Ship --> Fulfilment'), {}, {}).html;
+  assert.doesNotMatch(levelHtml(own, 'B'), /data-drill=/);
+  const sheet = renderDoc(EXAMPLE.replace('template: explorer', 'template: sheet'), {}, {}).html;
+  assert.doesNotMatch(sheet, /data-drill=|am-node-stack/);
+});
+
+test('explorer: a level is opened from the level the walk over the drill links reaches it from first; a cycle and an unlinked level keep the tree', () => {
+  const draft = [
+    HEAD,
+    levelDraft('A', 'Overview', ['Start', 'Billing', 'Shipping']),
+    levelDraft('B', 'Billing', ['Invoice', 'Ledger']),
+    levelDraft('C', 'Shipping', ['Parcel', 'Ledger', 'Billing']),
+    levelDraft('D', 'Ledger', ['Entry', 'Billing', 'Overview']),
+    levelDraft('E', 'Elsewhere', ['Nothing']),
+  ].join('\n');
+  assert.deepEqual(parentsOf(draft), { A: null, B: 'A', C: 'A', D: 'B', E: 'A' });
+  const loop = [HEAD, levelDraft('A', 'One', ['Go', 'Two']), levelDraft('B', 'Two', ['Back', 'One'])].join('\n');
+  assert.deepEqual(parentsOf(loop), { A: null, B: 'A' });
+});
+
+test('explorer: a node opens a level only when its name is the title', () => {
+  const draft = [HEAD, levelDraft('A', 'One', ['Go', 'two']), levelDraft('B', 'Two', ['Here', 'There'])].join('\n');
+  assert.doesNotMatch(renderDoc(draft, {}, {}).html, /data-drill=/);
+});
+
 test('explorer: the diagram keeps the source text of its subtitles and edge labels, and a sheet page does not', () => {
   const text = `${HEAD}## A One\n\n\`\`\`flow LR\nAPI | 网关 and the 缓存 layer -> Store | one line\\ntwo lines: 写入 to disk\nStore --> Disk: slow\n\`\`\`\n\n\`\`\`steps\nAPI: first\n\`\`\`\n`;
   const { html } = renderDoc(text, {}, {});

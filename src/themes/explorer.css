@@ -8,6 +8,7 @@
 .am-steps-details { margin: 2px 0 10px; padding-inline-start: 13px; font-size: var(--am-fs-text); }
 .am-steps-details > :first-child { margin-top: 0; }
 .am-steps-details > :last-child { margin-bottom: 0; }
+.am-node-stack { display: none; }
 
 /* What the explorer view adds to the page (src/runtime/explorer-view.js) shows only in that view. */
 .am-ex-tabs, .am-ex-play, .am-ex-nodehead, .am-ex-list-head, .am-ex-related, .am-ex-group, .am-ex-resizer, .am-ex-zoom { display: none; }
@@ -65,6 +66,8 @@
   .am-ex .am-node:hover .am-node-shape { stroke: var(--accent); }
   .am-ex .am-node.am-ex-sel .am-node-shape { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }
   .am-ex .am-node.am-ex-sel .am-node-text { fill: var(--accent); font-weight: 600; }
+  .am-ex .am-node-stack { display: inline; fill: var(--node-fill, var(--paper)); stroke: var(--node-stroke, var(--line)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+  .am-ex .am-node:hover .am-node-stack, .am-ex .am-node.am-ex-sel .am-node-stack { stroke: var(--accent); }
   .am-ex g.am-ex-dim { opacity: .2; }
   .am-ex .am-node.am-ex-dim:is(:hover, :focus) { opacity: 1; }
   .am-ex g.am-ex-lit > .am-edge { stroke: var(--accent); stroke-width: 2; }

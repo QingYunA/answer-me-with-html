@@ -13,6 +13,7 @@ import { stepBadgeSvg } from '../steps.js';
 const FS = DRAWING.node;
 const LH = 17;
 const SUB_LH = 14;
+const STACK = 5;
 const TEXT_MAX = 150;
 const EDGE_MAX = 240;
 const EDGE_FS = DRAWING.edge;
@@ -556,9 +557,11 @@ function layout(plain, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     // The step number takes the corner opposite the change badge.
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y, w, h, !rtl)) : '';
     const cy = y + (n.shape === 'db' ? 4 : 0);
-    const attrs = link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : '';
+    const drill = link?.drill(n.label);
+    const stack = drill ? shapeSvg(n.shape, x + (rtl ? -STACK : STACK), y + STACK, w, h).replaceAll('am-node-shape', 'am-node-stack') : '';
+    const attrs = `${drill ? ` data-drill="${esc(drill)}"` : ''}${link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : ''}`;
     const sub = subLines.length ? textLines(subLines, x, cy + (lines.length * LH) / 2, SUB_LH, ' class="am-node-sub"', pageDir) : '';
-    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}${attrs}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
+    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}${attrs}>${stack}${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
 
   const { width, height } = g.graph();

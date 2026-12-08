@@ -65,7 +65,7 @@ const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, key) => (key in va
 // What a diagram asks while it draws. node(label) answers for one drawn item: null when no step names it, else the attributes that
 // make it a button and the step number for its badge; it also counts the matches, so the caller can tell an item that is not in the
 // diagram (0) from one that matches several (2 or more), and keeps every label it was asked about. ends(from, to) marks an edge with the steps at its two ends.
-// explorer: the level of an explorer page. Its edges carry their node names (data-from, data-to) for the explorer view.
+// explorer ({ drills }): the level of an explorer page. Its edges carry their node names (data-from, data-to) for the explorer view, and drill(label) answers the level a node opens.
 export function makeLink(steps, ui, { explorer = null } = {}) {
   const t = labels(ui);
   const keys = steps.map((s) => normalize(s.item));
@@ -76,6 +76,7 @@ export function makeLink(steps, ui, { explorer = null } = {}) {
     matches,
     seen,
     explorer: explorer !== null,
+    drill: (label) => explorer?.drills.get(label),
     node(label) {
       seen.push(label);
       const i = index(label);

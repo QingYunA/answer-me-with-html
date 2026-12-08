@@ -56,8 +56,9 @@ function splitDetails(blocks) {
   return { own, sections };
 }
 
-// The record of a draft: { intro, levels }. A level is { id, title, line, attrs, text, flow, steps, details }: text is its blocks outside
-// its flow, steps block and ### sections; steps is the parsed list ({ item, note, line }); details maps each step's item to its blocks.
+// The record of a draft: { intro, levels }. A level is { id, title, line, attrs, text, flow, steps, details, drills, parent }: text is its blocks outside
+// its flow, steps block and ### sections; steps is the parsed list ({ item, note, line }); details maps each step's item to its blocks;
+// drills maps the name of each node that opens another level to that level's ID; parent is the ID of the level the page leaves for (null at the overview).
 // problem(message, line) reports one error; the level then keeps what it has, so one run finds every error of the draft.
 export function parseExplorer({ intro, panels }, problem) {
   const first = new Map();
@@ -113,9 +114,41 @@ export function parseExplorer({ intro, panels }, problem) {
       }
     }
     const text = own.filter((b) => b !== flow && b !== stepsFence && !moreFlows.includes(b) && !moreSteps.includes(b));
-    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text, flow: flow ?? null, steps, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps] };
+    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text, flow: flow ?? null, steps, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps], drills: new Map(), parent: null };
   });
+  linkLevels(levels);
   return { intro, levels };
+}
+
+function linkLevels(levels) {
+  const byTitle = new Map();
+  for (const level of levels) if (!byTitle.has(normalize(level.title))) byTitle.set(normalize(level.title), level);
+  for (const level of levels) {
+    if (!level.flow) continue;
+    let model;
+    try {
+      model = parseFlow(level.flow.text);
+    } catch (err) {
+      if (!(err instanceof ComponentError)) throw err;
+      continue;
+    }
+    for (const node of model.nodes.values()) {
+      const target = byTitle.get(normalize(node.label));
+      if (target && target !== level) level.drills.set(node.label, target.id);
+    }
+  }
+  if (!levels.length) return;
+  const reached = new Set([levels[0]]);
+  const queue = [levels[0]];
+  for (const level of queue) {
+    const next = levels.filter((l) => !reached.has(l) && [...level.drills.values()].includes(l.id));
+    for (const child of next) {
+      child.parent = level.id;
+      reached.add(child);
+      queue.push(child);
+    }
+  }
+  for (const level of levels) if (!reached.has(level)) level.parent = levels[0].id;
 }
 
 // An explorer page is one column of levels, so the settings that shape a grid of panels do nothing. The draft keeps working, and each
@@ -144,7 +177,7 @@ export function renderLevel(level, ctx, host, problem) {
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
 
-  const link = makeLink(level.steps, ctx.ui, { explorer: {} });
+  const link = makeLink(level.steps, ctx.ui, { explorer: { drills: level.drills } });
   let diagram;
   try {
     diagram = renderBlock({ ...level.flow, link }, ctx);
