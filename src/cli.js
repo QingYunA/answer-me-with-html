@@ -77,7 +77,7 @@ file: tcp-handshake    # optional: the file name, ASCII letters and digits; use 
 cols: 3                # number of sheet grid columns, default 3
 style: 80              # STE check strictness: off | 80 (default, warn only) | strict (no page if it fails)
 mode: auto             # auto follows the system | light | dark
-source: asd-ste100.org # any other key shows in the page header meta line
+source: asd-ste100.org # any other key shows in the page header meta line, unless its value is a hex color with a letter (#1d4ed8)
 ---
 Intro (optional, shown below the title)
 

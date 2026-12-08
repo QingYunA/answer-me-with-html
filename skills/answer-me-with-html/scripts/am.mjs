@@ -895,7 +895,7 @@ var DELTA_CSS = `/* Change markers (only on pages that have one). Only the Chang
 `;
 var RTL_CSS = '/* Right-to-left pages (html[dir="rtl"]: Hebrew, Arabic, Persian, Urdu, Yiddish). base.css uses logical properties, so the layout\n   mirrors by itself; this file holds only what logical properties cannot say. A left-to-right page never carries it. */\n\n/* Code, diffs and paths read left to right in every language. Inline code is isolated, so the text around it keeps its order. */\nhtml[dir="rtl"] .am-codeblock, html[dir="rtl"] .am-code, html[dir="rtl"] pre { direction: ltr; text-align: left; }\nhtml[dir="rtl"] :not(pre) > code { direction: ltr; unicode-bidi: isolate; }\n\n/* Small labels use the monospace font. No common monospace font has Hebrew or Arabic letters, so the browser borrows a fixed-width\n   fallback that spaces the letters apart; letter spacing and capitals also break these scripts. Labels use the sans font instead. */\nhtml[dir="rtl"] .am-md th, html[dir="rtl"] .am-kv dt, html[dir="rtl"] .am-head-meta b, html[dir="rtl"] .am-panel-meta,\nhtml[dir="rtl"] .am-annot-meta, html[dir="rtl"] .am-tree-tag, html[dir="rtl"] .am-timeline--v .am-tl-when,\nhtml[dir="rtl"] .am-diagram .am-cluster-label, html[dir="rtl"] .am-delta-bar, html[dir="rtl"] .am-lim-val,\nhtml[dir="rtl"] .am-colophon, html[dir="rtl"] .am-reply textarea {\n  font-family: var(--font-sans); letter-spacing: normal; text-transform: none;\n}\nhtml[dir="rtl"] .am-head h1 { letter-spacing: normal; }\n/* The annotated sentence is set in the sans font too; src/components/annot.js measures the placement of its notes in that font. */\nhtml[dir="rtl"] .am-annot-line { font-family: var(--font-sans); }\n\n/* Diagram text: the drawing is already mirrored (src/components/flow.js, sequence.js); the text inside reads right to left. */\nhtml[dir="rtl"] .am-diagram svg { direction: rtl; }\n\n/* Limits scale: the ticks are placed from the right (src/components/limits.js), so each one centres on its point from that side. */\nhtml[dir="rtl"] .am-lim-ticks span { transform: translateX(50%); }\nhtml[dir="rtl"] .am-lim-ticks span:first-child { transform: none; }\n\n/* The limits value is written in the page language (src/languages/he.js: "420 of 1000 KB" in Hebrew words), so it reads right to left\n   like the label. The label, its note and the value are isolated from each other: "Redis" at the end of a label and "70%" at the\n   start of its note would otherwise run together as one left-to-right piece. */\nhtml[dir="rtl"] .am-lim-head > span, html[dir="rtl"] .am-lim-note, html[dir="rtl"] .am-lim-val { unicode-bidi: isolate; }\n\n/* Horizontal timeline: a date written the Hebrew way (15.11.2026) is wider than a year, and in a narrow panel the dates of\n   neighbouring items ran into each other ("1.12.202615.11.2026"). The date shrinks to fit its column, never above its usual 15px. */\nhtml[dir="rtl"] .am-timeline--h .am-tl-when { font-size: min(var(--am-fs-heading), calc(100cqi / var(--n, 1) / 6.2)); white-space: nowrap; }\n@container (max-width: 560px) {\n  html[dir="rtl"] .am-timeline--h .am-tl-when { font-size: var(--am-fs-heading); }\n}\n\n/* Video player (src/video/render.js): the scenes lay out right to left like a page, and what video.css places with left / right mirrors here.\n   A theme mirrors its own placements with video.rtlCss. The controls row stays left to right, as in common video players: the play\n   button on the left, then the clock, the progress bar with its chapter ticks, the speed and the export button. */\nhtml[dir="rtl"][data-video] .amv-ruler--top span + span, html[dir="rtl"][data-video] .amv-ruler--bottom span + span { border-left: 0; border-right: 1px solid var(--line); }\nhtml[dir="rtl"][data-video] .amv-titleblock { text-align: right; }\n/* The title block labels and the scene header numbers use the monospace font in video.css: sans here, as for the small page labels above. */\nhtml[dir="rtl"][data-video] .amv-titleblock b, html[dir="rtl"][data-video] .amv-scene-meta { font-family: var(--font-sans); letter-spacing: normal; }\nhtml[dir="rtl"][data-video] .amv-titleblock div + div { border-left: 0; border-right: 1px solid var(--line); }\nhtml[dir="rtl"][data-video] .amv-controls { direction: ltr; }\n\n/* Remark mode: a note inside a code block reads in the page direction, not in the left-to-right direction of the code. */\nhtml[dir="rtl"] pre .am-mark-note { direction: rtl; }\n/* A code block reads left to right, so its inline start is its left edge; the mark bar goes to the right like the other marks. */\nhtml[dir="rtl"] pre.am-mark { border-inline-start: 0; padding-inline-start: 0; border-inline-end: 3px solid var(--mark); }\n';
 var CHART_CSS = '/* Charts (src/components/chart.js). Only a page with a chart carries this file, the way only a page with math carries the math styles.\n   Series colors are the diagram tokens --series-1 to --series-6 (docs/reference.md, "Diagram tokens"): a theme that sets one wins, and\n   the fallbacks are the fixed palette below (Tableau 10 style), a set for light and a set for dark. Bars carry their value, the legend names\n   the series and the data table holds the numbers, so a color is never the only way to read a bar. The axis, grid and labels read the usual\n   tokens, so a theme that sets nothing still gets a chart in its own colors. */\nhtml {\n  --am-ch-1: #4e79a7; --am-ch-2: #f28e2b; --am-ch-3: #e15759; --am-ch-4: #76b7b2; --am-ch-5: #59a14f; --am-ch-6: #b07aa1;\n}\nhtml[data-mode="dark"] {\n  --am-ch-1: #7aa6d6; --am-ch-2: #f5a55a; --am-ch-3: #ef7f80; --am-ch-4: #8fd0cb; --am-ch-5: #7cc472; --am-ch-6: #c99bbd;\n}\n@media (prefers-color-scheme: dark) {\n  html[data-mode="auto"] {\n    --am-ch-1: #7aa6d6; --am-ch-2: #f5a55a; --am-ch-3: #ef7f80; --am-ch-4: #8fd0cb; --am-ch-5: #7cc472; --am-ch-6: #c99bbd;\n  }\n}\n\n.am-ch-s1 { fill: var(--series-1, var(--am-ch-1)); }\n.am-ch-s2 { fill: var(--series-2, var(--am-ch-2)); }\n.am-ch-s3 { fill: var(--series-3, var(--am-ch-3)); }\n.am-ch-s4 { fill: var(--series-4, var(--am-ch-4)); }\n.am-ch-s5 { fill: var(--series-5, var(--am-ch-5)); }\n.am-ch-s6 { fill: var(--series-6, var(--am-ch-6)); }\n/* A highlighted row of a single series takes the accent color; in a chart with a highlight the other rows are gray (a line is never gray). */\n.am-ch-hi { fill: var(--accent, #1d5fbf); }\n.am-ch-row.is-dim .am-ch-bar, .am-ch-row.is-dim .am-ch-slice, .am-ch-row.is-dim .am-ch-sw { fill: var(--line-2, #d6dae1); fill: color-mix(in oklch, var(--ink-3, #8b929e) 40%, var(--paper, #ffffff)); }\n\n/* A line: a stroke in the series color, a dot on each point; the dot has an outline in the paper color where lines cross. A pie slice has\n   the same outline, which is the gap between slices. */\n.am-ch-line { fill: none; stroke-width: 2.5; stroke-linecap: round; }\n.am-ch-line.am-ch-s1 { stroke: var(--series-1, var(--am-ch-1)); }\n.am-ch-line.am-ch-s2 { stroke: var(--series-2, var(--am-ch-2)); }\n.am-ch-line.am-ch-s3 { stroke: var(--series-3, var(--am-ch-3)); }\n.am-ch-line.am-ch-s4 { stroke: var(--series-4, var(--am-ch-4)); }\n.am-ch-line.am-ch-s5 { stroke: var(--series-5, var(--am-ch-5)); }\n.am-ch-line.am-ch-s6 { stroke: var(--series-6, var(--am-ch-6)); }\n.am-ch-dot, .am-ch-slice { stroke: var(--paper, #ffffff); stroke-width: 1.5; }\n.am-ch-slice { stroke-width: 2; stroke-linejoin: round; }\n.am-ch-guide { stroke: var(--ink-3, #8b929e); stroke-width: 1; stroke-dasharray: 3 3; }\n\n.am-ch-grid { stroke: var(--line-2, #d6dae1); stroke-width: 1; }\n.am-ch-zero { stroke: var(--ink-3, #8b929e); stroke-width: 1; }\n.am-diagram .am-ch-cat, .am-diagram .am-ch-leg { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartCat); }\n.am-diagram .am-ch-tick, .am-diagram .am-ch-val { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartTick); }\n/* The value labels of a highlighted row in a chart with several series take the color of their series, in a heavier weight to read on it. */\n.am-diagram .am-ch-val.am-ch-s1, .am-diagram .am-ch-val.am-ch-s2, .am-diagram .am-ch-val.am-ch-s3, .am-diagram .am-ch-val.am-ch-s4, .am-diagram .am-ch-val.am-ch-s5, .am-diagram .am-ch-val.am-ch-s6 { font-weight: 600; }\n.am-diagram .am-ch-val.am-ch-s1 { fill: var(--series-1, var(--am-ch-1)); }\n.am-diagram .am-ch-val.am-ch-s2 { fill: var(--series-2, var(--am-ch-2)); }\n.am-diagram .am-ch-val.am-ch-s3 { fill: var(--series-3, var(--am-ch-3)); }\n.am-diagram .am-ch-val.am-ch-s4 { fill: var(--series-4, var(--am-ch-4)); }\n.am-diagram .am-ch-val.am-ch-s5 { fill: var(--series-5, var(--am-ch-5)); }\n.am-diagram .am-ch-val.am-ch-s6 { fill: var(--series-6, var(--am-ch-6)); }\n/* A value label may sit over a line or a guide: a halo in the paper color keeps it readable. */\n.am-diagram .am-ch-val { paint-order: stroke; stroke: var(--paper, #ffffff); stroke-width: 3px; stroke-linejoin: round; }\n.am-diagram .am-ch-num { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-chartCat); font-variant-numeric: tabular-nums; }\n.am-diagram .am-ch-total { fill: var(--ink, #1a1d23); font-weight: 600; }\n\n/* The data table under the chart: collapsed, for a screen reader and for a reader who wants the numbers. It looks like a Markdown table. */\n.am-ch-data { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-2); text-align: start; font-size: var(--am-fs-text); }\n.am-ch-data summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font: var(--am-fs-label)/1.3 var(--font-mono); color: var(--ink-3); letter-spacing: .04em; }\n.am-ch-data summary::-webkit-details-marker { display: none; }\n.am-ch-data summary::before { content: ""; width: 0; height: 0; border-block: 4px solid transparent; border-inline-start: 6px solid currentColor; transition: transform .15s; }\n.am-ch-data[open] summary::before { transform: rotate(90deg); }\n/* The triangle points to the end side, which is the left on a right-to-left page: it turns the other way to point down. */\nhtml[dir="rtl"] .am-ch-data[open] summary::before { transform: rotate(-90deg); }\n@media (prefers-reduced-motion: reduce) { .am-ch-data summary::before { transition: none; } }\n.am-ch-data summary:hover { color: var(--ink); }\n.am-ch-data table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: var(--am-fs-text); }\n.am-ch-data thead th { font: var(--am-fs-label)/1.3 var(--font-mono); color: var(--ink-2); font-weight: 400; padding: 6px 10px; border-bottom: 1px solid var(--line); }\n.am-ch-data thead th::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 6px; }\n.am-ch-data thead th:nth-child(2)::before { background: var(--series-1, var(--am-ch-1)); }\n.am-ch-data thead th:nth-child(3)::before { background: var(--series-2, var(--am-ch-2)); }\n.am-ch-data thead th:nth-child(4)::before { background: var(--series-3, var(--am-ch-3)); }\n.am-ch-data thead th:nth-child(5)::before { background: var(--series-4, var(--am-ch-4)); }\n.am-ch-data thead th:nth-child(6)::before { background: var(--series-5, var(--am-ch-5)); }\n.am-ch-data thead th:nth-child(7)::before { background: var(--series-6, var(--am-ch-6)); }\n.am-ch-data--pie thead th::before { content: none; }\n.am-ch-data th, .am-ch-data td { padding: 7px 10px; font-variant-numeric: tabular-nums; }\n.am-ch-data th[scope="row"] { text-align: start; font-weight: 400; }\n/* Numbers read left to right in every language and line up on their right edge, under the series name. */\n.am-ch-data td, .am-ch-data thead th { text-align: right; }\n.am-ch-data tbody tr:nth-child(even) > * { background: var(--fill); }\n';
-var SUBTITLE_CSS = '/* Node subtitles (flow, "Name | subtitle"). Only a page with one carries this file, the way only a page with a chart carries the chart styles.\n   The subtitle reads the usual tokens, so every theme and mode works. */\n.am-diagram .am-node-sub { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-edge); font-weight: 400; }\n.am-diagram .am-node--hi .am-node-sub { fill: var(--hi-text, var(--accent, #1d5fbf)); opacity: .85; }\n';
+var SUBTITLE_CSS = '/* Node subtitles (flow, "Name | subtitle"). Only a page with one carries this file, the way only a page with a chart carries the chart styles.\n   The subtitle reads the usual tokens, so every theme and mode works. */\n.am-diagram .am-node-sub { fill: var(--ink-2, #4b5260); font-size: var(--am-fs-d-edge); font-weight: 400; }\n.am-diagram .am-node--hi .am-node-sub { fill: var(--hi-text, var(--accent, #1d5fbf)); }\n';
 var IMAGE_LIGHTBOX_CSS = "/* Image pages only: click an image to open it at full size. */\n.am-md img, .am-intro img, .am-panel-body img {\n  max-width: 100%; max-height: 70vh; height: auto; cursor: zoom-in;\n}\n.am-md img:focus-visible, .am-intro img:focus-visible, .am-panel-body img:focus-visible {\n  outline: 2px solid var(--accent); outline-offset: 3px;\n}\n\n/* \u2500\u2500 Image Lightbox \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n.am-image-lightbox[hidden] { display: none !important; }\n.am-image-lightbox {\n  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;\n  padding: clamp(16px, 4vw, 48px); background: rgba(0, 0, 0, 0.78);\n  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);\n}\n.am-image-lightbox img {\n  display: block; width: auto; max-width: 100%; max-height: calc(100vh - 2 * clamp(16px, 4vw, 48px));\n  max-height: calc(100dvh - 2 * clamp(16px, 4vw, 48px)); height: auto;\n  object-fit: contain; cursor: zoom-out; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35);\n}\n.am-image-lightbox-close {\n  position: absolute; top: 14px; inset-inline-end: 14px; width: 36px; height: 36px; padding: 0;\n  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 50%; background: rgba(0, 0, 0, 0.35);\n  color: #fff; font: var(--am-fs-heading)/1 var(--font-sans); cursor: pointer;\n}\n.am-image-lightbox-close:hover { background: rgba(0, 0, 0, 0.6); }\n.am-image-lightbox-close:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }\nbody.am-image-lightbox-open { overflow: hidden; }\n@media print { .am-image-lightbox { display: none !important; } }\n";
 var MATH_CSS = `
 
@@ -8069,7 +8069,7 @@ Name | subtitle               \u2190 a smaller second line under the name; the n
 group Group name: B, C        \u2190 draw a group box around nodes
 \`\`\`
 - The text inside the brackets is the node's identity; later lines can refer to the node by that text alone. The default direction is TB (top to bottom).
-- A subtitle works with every shape and with *. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
+- A subtitle works with every shape and with *. A subtitle that holds : or & goes in brackets: [Cache | TTL: 60 s]. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
 - Mermaid node IDs are not accepted: write the text alone, [Start] rather than A[Start], and refer to it later as Start.
 - When an edge would run through another node or through another edge's label, \`am render\` warns with the draft line; the page is still written. Follow the fix in the warning: usually the other direction, or a split diagram.
 - Change markers show what a plan adds, removes and changes. A line can start with + (added), - (removed) or ~ (changed), followed by a space:
@@ -8086,15 +8086,15 @@ Client -> Gateway
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, \u2212 or ~ badge. A count row and a Before / Changes / After switch sit under the diagram: Before and After show the diagram as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a node ("A -> + B"), is an error: write it at the start, "+ A -> B". To keep a node name that starts with "- ", write it in brackets: [- Gateway].`,
   example: "```flow LR\n(User) -> Gateway: HTTPS\nGateway -> Auth & *Service\nService -> [(Database)]\ngroup Backend: Auth, Service\n```",
-  render(text2, { args, uid, ui, warn, video, link, dir: pageDir = "ltr" }) {
-    const model = parseFlow(text2);
+  render(text2, { args, uid, ui, warn, video, link, line, dir: pageDir = "ltr" }) {
+    const model = parseFlow(text2, line);
     model.warnings.forEach((w2) => warn?.(w2));
     const flowDir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? "TB").toUpperCase();
     const html = `<figure class="am-diagram am-flow">${layout2(model, DIRS.has(flowDir) ? flowDir : "TB", uid(), ui, pageDir, video ? void 0 : warn, link)}</figure>`;
     return withDelta(html, [...model.nodes.values(), ...model.edges, ...model.groups].map((x) => x.state ?? null), { ui, video });
   }
 };
-function parseFlow(text2) {
+function parseFlow(text2, base) {
   const nodes = /* @__PURE__ */ new Map();
   const edges = [];
   const groups = [];
@@ -8106,7 +8106,7 @@ function parseFlow(text2) {
     else {
       const merged = { before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde };
       if (prev.sub && spec.sub && prev.sub !== spec.sub) {
-        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on line ${prev.subLine}; the first one stays` });
+        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on ${base === void 0 ? "an earlier line" : `line ${base + prev.subLine}`}; the first one stays` });
       }
       const subtitle = !prev.sub && spec.sub ? { sub: spec.sub, subLine: line } : {};
       nodes.set(spec.id, { ...prev, ...merged, ...subtitle, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
@@ -8119,7 +8119,7 @@ function parseFlow(text2) {
     if (g) {
       if (mark === "~") throw new ComponentError("flow: ~ marks a node, not a group. Use + group or - group to add or remove a group box", line);
       const state = markState(mark);
-      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...state && { state } });
+      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => unbar(s.trim())).filter(Boolean), line, ...state && { state } });
       continue;
     }
     const { chain, label } = parseChain(t, line);
@@ -8244,10 +8244,10 @@ function parseNode(t, start, line) {
   const [name2, sub] = splitSubtitle(label);
   return { node: { id: name2, label: name2, ...sub && { sub }, shape: bracket?.shape ?? "rect", explicit: Boolean(bracket), hi }, end };
 }
+var unbar = (text2) => text2.replaceAll("\\|", "|");
 function splitSubtitle(label) {
-  const bar = (text2) => text2.replaceAll("\\|", "|");
   const m = label.match(SUBTITLE);
-  return m ? [bar(m[1]), bar(m[2])] : [bar(label)];
+  return m ? [unbar(m[1]), unbar(m[2])] : [unbar(label)];
 }
 function labelLines(label, maxWidth, size) {
   return String(label).split(FORCED_BREAK).flatMap((part) => wrap(part, maxWidth, size));
@@ -10181,12 +10181,14 @@ function parseDoc(source, options) {
 }
 function parseDocLoose(source, { defaults: defaults2 = {}, choices = {} } = {}) {
   const lines = sourceLines(source);
-  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults2 }, { ...CHOICES, ...choices });
+  const notes = [];
+  const { meta, bodyStart } = parseFrontmatter(lines, { ...DEFAULT_META, ...defaults2 }, { ...CHOICES, ...choices }, notes);
   const errors = [];
-  const sections = splitSections(lines, bodyStart, errors);
-  const intro = dropLeadLabel(extractTitle(sections.intro, meta));
+  const sections = splitSections(lines, bodyStart, errors, notes);
+  const wrapped = dropLeadWrapper(extractTitle(sections.intro, meta));
+  const intro = dropLeadLabel(wrapped.intro);
   const panels = assignIds(sections.panels);
-  return { doc: { meta, intro, panels }, errors };
+  return { doc: { meta, intro, panels }, errors, notes: notes.filter((n) => n.line !== wrapped.line) };
 }
 var sourceLines = (source) => String(source).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
 var FRONT_ENTRY = /^([\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_-]+)*)\s*:\s*(.*)$/u;
@@ -10202,7 +10204,9 @@ function frontmatterValue(source, key) {
   }
   return value;
 }
-function parseFrontmatter(lines, base, allowed) {
+var KNOWN_KEYS = /* @__PURE__ */ new Set([...Object.keys(DEFAULT_META), "subtitle", "lang", "file"]);
+var HEX_COLOR = /^#(?=[0-9]*[a-f])(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+function parseFrontmatter(lines, base, allowed, notes) {
   if (lines[0]?.trim() !== "---") return { meta: { ...base }, bodyStart: 0 };
   const end = lines.findIndex((l3, i) => i > 0 && l3.trim() === "---");
   if (end === -1) throw new ParseError("frontmatter is not closed: missing the closing --- line", 1);
@@ -10212,7 +10216,12 @@ function parseFrontmatter(lines, base, allowed) {
     if (!raw || raw.startsWith("#")) continue;
     const m = raw.match(FRONT_ENTRY);
     if (!m) throw new ParseError(`Cannot parse frontmatter line "${lines[i]}"; expected key: value`, i + 1);
-    entries[m[1]] = { value: coerce(m[1], unquote(m[2])), line: i + 1 };
+    const value = coerce(m[1], unquote(m[2]));
+    if (!KNOWN_KEYS.has(m[1]) && HEX_COLOR.test(value)) {
+      notes.push({ line: i + 1, message: `\`${raw}\` sets no color and is left out of the page. A draft picks its colors with \`theme:\`.` });
+      continue;
+    }
+    entries[m[1]] = { value, line: i + 1 };
   }
   const meta = { ...base };
   for (const [key, { value, line }] of Object.entries(entries)) {
@@ -10225,7 +10234,7 @@ function parseFrontmatter(lines, base, allowed) {
   }
   return { meta, bodyStart: end + 1 };
 }
-function splitSections(lines, start, errors) {
+function splitSections(lines, start, errors, notes) {
   const intro = [];
   const panels = [];
   let current = { blocks: intro };
@@ -10256,6 +10265,7 @@ function splitSections(lines, start, errors) {
       i = close;
       continue;
     }
+    if (colon) notes.push({ line: i + 1, message: `\`${colon[1]}${colon[2]}\` is not a component, so the page shows it as text. Remove the \`:::\` lines, or use a component name.` });
     const fence = line.match(FENCE_OPEN);
     if (fence) {
       flushMd();
@@ -10412,6 +10422,19 @@ function dropLeadLabel(intro) {
   if (first?.type !== "md" || !LEAD_LABEL.test(first.text)) return intro;
   const text2 = first.text.replace(LEAD_LABEL, "$1");
   return text2.trim() ? [{ ...first, text: text2 }, ...rest] : rest;
+}
+function dropLeadWrapper(intro) {
+  const [first] = intro;
+  if (first?.type !== "md") return { intro, line: null };
+  const lines = first.text.split("\n");
+  const open = lines.findIndex((l3) => l3.trim());
+  const colon = lines[open]?.match(COLON_OPEN);
+  if (colon?.[2].toLowerCase() !== "lead" || colon[3]?.trim()) return { intro, line: null };
+  const spots = intro.flatMap((b2, at3) => b2.type === "md" ? b2.text.split("\n").map((text2, row) => ({ at: at3, row, text: text2 })) : []);
+  const close = spots[findColonClose(spots.map((s) => s.text), open, colon[1], "lead")];
+  const blank = (at3, row) => at3 === 0 && row === open || at3 === close?.at && row === close?.row;
+  const blocks = intro.map((b2, at3) => b2.type === "md" ? { ...b2, text: b2.text.split("\n").map((l3, row) => blank(at3, row) ? "" : l3).join("\n") } : b2);
+  return { intro: blocks.filter((b2) => b2.type !== "md" || b2.text.trim()), line: first.line + open };
 }
 function assignIds(panels) {
   const used = /* @__PURE__ */ new Set();
@@ -11641,7 +11664,7 @@ var LintError = class extends Error {
 };
 function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = BUILTIN, previousLanguage, baseDir, codeDir, knownImages, knownCode, update: update2, closeAfter = false, colophon: colophon2 = true, scale = 1 } = {}) {
   const choices = { theme: themes2.choices("page") };
-  const { doc: parsed, errors } = parseDocLoose(source, { defaults: defaults2, choices });
+  const { doc: parsed, errors, notes } = parseDocLoose(source, { defaults: defaults2, choices });
   const meta = applyOverrides(parsed.meta, overrides, { ...CHOICES, ...choices });
   if (meta.template === "video") throw new ParseError("template: video is a video draft; render it with am video", 0);
   const problem = themes2.problem(meta.theme, "page");
@@ -11654,7 +11677,7 @@ function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = B
     throw new LintError(warnings);
   }
   const refWarnings = codeDir ? checkRefs([...doc2.intro, ...doc2.panels.flatMap((p) => p.blocks)], { baseDir: codeDir }) : [];
-  const stats = { panels: doc2.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [], mathWarnings: [] };
+  const stats = { panels: doc2.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [...notes], mathWarnings: [] };
   const ui = language.ui;
   const ctx = { seq: 0, stats, errors, ui, dir: language.dir, scale, images: { baseDir, known: knownImages }, code: { baseDir: codeDir, known: knownCode } };
   const loose = doc2.intro.filter((b2) => b2.type === "fence" && COMPONENTS.get(b2.lang)?.panelOnly);
@@ -14818,7 +14841,7 @@ file: tcp-handshake    # optional: the file name, ASCII letters and digits; use 
 cols: 3                # number of sheet grid columns, default 3
 style: 80              # STE check strictness: off | 80 (default, warn only) | strict (no page if it fails)
 mode: auto             # auto follows the system | light | dark
-source: asd-ste100.org # any other key shows in the page header meta line
+source: asd-ste100.org # any other key shows in the page header meta line, unless its value is a hex color with a letter (#1d4ed8)
 ---
 Intro (optional, shown below the title)
 

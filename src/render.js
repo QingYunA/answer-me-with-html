@@ -50,7 +50,7 @@ export class LintError extends Error {
 // scale: the reader's text size (src/themes/type-scale.js); 1 is the default, so it adds nothing to the page.
 export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUILTIN, previousLanguage, baseDir, codeDir, knownImages, knownCode, update, closeAfter = false, colophon = true, scale = 1 } = {}) {
   const choices = { theme: themes.choices('page') };
-  const { doc: parsed, errors } = parseDocLoose(source, { defaults, choices });
+  const { doc: parsed, errors, notes } = parseDocLoose(source, { defaults, choices });
   const meta = applyOverrides(parsed.meta, overrides, { ...CHOICES, ...choices });
   if (meta.template === 'video') throw new ParseError('template: video is a video draft; render it with am video', 0);
   const problem = themes.problem(meta.theme, 'page');
@@ -67,7 +67,7 @@ export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUIL
 
   // path:line spans in prose are checked against the folder code blocks read from, when the caller names one (am render, am patch).
   const refWarnings = codeDir ? checkRefs([...doc.intro, ...doc.panels.flatMap((p) => p.blocks)], { baseDir: codeDir }) : [];
-  const stats = { panels: doc.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [], mathWarnings: [] };
+  const stats = { panels: doc.panels.length, components: {}, code: [], codeWarnings: [], refWarnings, componentWarnings: [], htmlWarnings: [...notes], mathWarnings: [] };
   const ui = language.ui;
   const ctx = { seq: 0, stats, errors, ui, dir: language.dir, scale, images: { baseDir, known: knownImages }, code: { baseDir: codeDir, known: knownCode } };
   // A panel-only component in the intro is an error of its own, and the block renders nothing.
