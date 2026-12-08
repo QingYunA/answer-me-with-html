@@ -64,8 +64,9 @@ const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, key) => (key in va
 
 // What a diagram asks while it draws. node(label) answers for one drawn item: null when no step names it, else the attributes that
 // make it a button and the step number for its badge; it also counts the matches, so the caller can tell an item that is not in the
-// diagram (0) from one that matches several (2 or more), and keeps every label it was asked about. ends(from, to) marks an edge with the steps at its two ends.
-export function makeLink(steps, ui) {
+// diagram (0) from one that matches several (2 or more), and keeps every label it was asked about. ends(from, to) marks an edge with the steps at its two ends; with names it also writes the two node names (data-from, data-to),
+// which the explorer view reads to find the neighbours of a node.
+export function makeLink(steps, ui, { names = false } = {}) {
   const t = labels(ui);
   const keys = steps.map((s) => normalize(s.item));
   const matches = steps.map(() => 0);
@@ -84,7 +85,8 @@ export function makeLink(steps, ui) {
     },
     ends(from, to) {
       const [a, b] = [index(from), index(to)];
-      return a < 0 && b < 0 ? '' : ` data-ends="${a < 0 ? '-' : a} ${b < 0 ? '-' : b}"`;
+      const ends = a < 0 && b < 0 ? '' : ` data-ends="${a < 0 ? '-' : a} ${b < 0 ? '-' : b}"`;
+      return names ? `${ends} data-from="${esc(from)}" data-to="${esc(to)}"` : ends;
     },
   };
 }

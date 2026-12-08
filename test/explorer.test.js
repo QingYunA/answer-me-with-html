@@ -7,6 +7,8 @@ import { DraftErrors, ParseError } from '../src/parse.js';
 import { readPage } from '../src/page.js';
 import { renderVideo } from '../src/video/render.js';
 import { main } from '../src/cli.js';
+import { readFileSync } from 'node:fs';
+import { LANGUAGES } from '../src/languages/registry.js';
 
 const HEAD = '---\ntemplate: explorer\ntitle: Checkout service\nsubtitle: How an order goes from the cart to a parcel\nlang: en\nstyle: off\n---\n';
 const INTRO = 'Every order in the web shop goes through the checkout service.\n\n';
@@ -338,4 +340,34 @@ test('am help explorer prints the rules and an example that renders', async () =
   const example = text.match(/````md\n([\s\S]*?)\n````/)?.[1];
   assert.ok(example, 'the help shows an example draft in a ````md block');
   assert.deepEqual(errorsOf(example), []);
+});
+
+const readCss = (name) => readFileSync(new URL(`../src/themes/${name}`, import.meta.url), 'utf8');
+const SMALL = '---\ntemplate: explorer\nlang: en\nstyle: off\n---\n## A One\n\n```flow\nX -> Y | note\nY <-> Z\n```\n\n```steps\nX: first\nY: second\n```\n';
+
+test('explorer view: the script, its labels and the extra markup are in explorer pages only', () => {
+  const html = renderDoc(SMALL, {}, {}).html;
+  for (const part of ['am-ex-play', 'am-ex-tabs', 'am-ex-resizer', 'data-ex="', 'data-from="X" data-to="Y"', 'data-from="Y" data-to="Z"']) assert.ok(html.includes(part), part);
+  const labels = JSON.parse(/<main class="am-doc am-explorer"[^>]* data-ex="([^"]*)"/.exec(html)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  assert.equal(labels.play, 'Play');
+  assert.equal(typeof labels.levels, 'string');
+  const sheet = renderDoc('---\ntemplate: sheet\nlang: en\nstyle: off\n---\n## A\n\n```flow\nX -> Y\n```\n', {}, {}).html;
+  const doc = renderDoc(SMALL.replace('template: explorer', 'template: doc'), {}, {}).html;
+  for (const [name, page] of [['sheet', sheet], ['doc', doc]]) {
+    for (const part of ['am-ex-', 'data-ex=', 'data-from=']) assert.ok(!page.includes(part), `${name} page has ${part}`);
+  }
+});
+
+test('explorer view: every language has a non-empty label for each control, and the selection label takes the name', () => {
+  for (const entry of LANGUAGES) {
+    for (const [key, value] of Object.entries(entry.ui.explorer)) assert.ok(typeof value === 'string' && value.length > 0, `${entry.id}: ${key}`);
+    assert.ok(entry.ui.explorer.selected.includes('{name}'), `${entry.id}: selected`);
+  }
+});
+
+test('explorer view: its styles use only color, font and size tokens the page already has', () => {
+  const used = (css) => new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]).filter((t) => !t.startsWith('--ex-')));
+  const known = new Set([...used(readCss('base.css')), ...used(readCss('steps.css'))]);
+  const unknown = [...used(readCss('explorer.css'))].filter((t) => !known.has(t));
+  assert.deepEqual(unknown, []);
 });

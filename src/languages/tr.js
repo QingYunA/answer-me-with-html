@@ -35,6 +35,7 @@ export default {
     api: { path: 'Yol parametreleri', query: 'Sorgu parametreleri', headers: 'Başlıklar', request: 'İstek', response: 'Yanıt', field: 'Alan', type: 'Tür', description: 'Açıklama', requirement: 'Gereklilik', required: 'Zorunlu', optional: 'İsteğe bağlı' },
     table: { filter: 'Tabloyu filtrele' },
     steps: { prev: '← Önceki', next: 'Sonraki →', count: 'Adım {n} / {m}: {item}', hint: 'Bir öğeye veya satır numarasına tıklayın; ← → ile gezin, Esc ile temizleyin', hintExplain: 'Bir öğeye veya adıma tıklayın; ← → ile gezin, Esc ile temizleyin', bar: 'Adım denetimleri', idle: '{m} adım', node: 'Adım {n}: {item}', list: 'Adımlar', line: 'Satır {n}', lines: 'Satır {from}-{to}' },
+    explorer: { play: 'Oynat', stop: 'Durdur', documentView: 'Belge görünümü', explorerView: 'Gezgin görünümü', related: 'İlgili düğümler', items: 'Öğeler', back: 'Listeye dön', incoming: 'gelen', outgoing: 'giden', twoWay: 'çift yönlü', zoomIn: 'Yakınlaştır', zoomOut: 'Uzaklaştır', fit: 'Sığdır', collapse: 'Kenar çubuğunu daralt', expand: 'Kenar çubuğunu genişlet', resize: 'Kenar çubuğunu yeniden boyutlandır', selected: 'Seçildi: {name}', cleared: 'Seçim temizlendi' },
     export: {
       button: 'Dışa aktar', copy: 'Görsel olarak kopyala', download: 'PNG indir', pdf: 'PDF olarak kaydet',
       working: 'Hazırlanıyor…', copied: 'Kopyalandı ✓', saved: 'Kaydedildi ✓', failed: 'Dışa aktarılamadı',
