@@ -101,6 +101,8 @@ test('joinLines: wrapped lines come back as one label, with a space at a space b
   assert.equal(joinLines(['これは長い', 'サブタイトルです']), 'これは長いサブタイトルです');
   assert.equal(joinLines(['API', '网关']), 'API网关');
   assert.equal(joinLines(['网关', 'API gateway']), '网关API gateway');
+  assert.equal(joinLines(['한국어 부제목이', '여러 줄로 나뉩니다']), '한국어 부제목이 여러 줄로 나뉩니다', 'Korean keeps the space between its words');
+  assert.equal(joinLines(['\uF900', '\uF901']), '\uF900\uF901', 'compatibility ideographs join like Han');
   assert.equal(joinLines(['one line']), 'one line');
   assert.equal(joinLines([]), '');
 });

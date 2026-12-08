@@ -316,6 +316,7 @@ Four: Fourth.
 
 const ENGLISH_SUB = 'a rather long subtitle that has to wrap over several lines of the node box';
 const CHINESE_SUB = '这是一个相当长的副标题需要在节点框里换成好几行才能够完整放下';
+const KOREAN_SUB = '이 부제목은 노드 상자 안에서 여러 줄로 나뉘어야 할 만큼 꽤 길게 쓴 문장입니다';
 const LABELS = `---
 template: explorer
 lang: en
@@ -326,12 +327,14 @@ style: off
 \`\`\`flow LR
 Alpha | ${ENGLISH_SUB} -> Beta | ${CHINESE_SUB}
 Beta -> Gamma: first\\nsecond
+Gamma -> Delta | ${KOREAN_SUB}
 \`\`\`
 
 \`\`\`steps
 Alpha: First.
 Beta: Second.
 Gamma: Third.
+Delta: Fourth.
 \`\`\`
 `;
 
@@ -722,18 +725,20 @@ test('in the Document view the wheel over a diagram scrolls the page and leaves 
   await click('[data-am="view"]');
   await ev('window.scrollTo(0, 0)');
   const frame = 'section[data-level="A"] .am-steps-diagram';
-  const scale = () => ev("document.querySelector('section[data-level=\"A\"] .am-steps-diagram > figure').style.getPropertyValue('--ex-s')");
-  const before = await scale();
+  const view = () => ev(`(() => { const s = document.querySelector(${q(frame)} + ' > figure').style; return ['--ex-x', '--ex-y', '--ex-s'].map((k) => s.getPropertyValue(k)).join(' '); })()`);
+  const before = await view();
   const p = await center(frame);
   assert.ok(p.y > 0 && p.y < 600, 'the diagram is in the window');
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY: 300 });
   for (const until = Date.now() + 3000; (await ev('window.scrollY')) !== 300 && Date.now() < until; await wait(50));
   assert.equal(await ev('window.scrollY'), 300, 'the page scrolled by the wheel');
-  assert.equal(await scale(), before, 'and the canvas kept its zoom');
-  await mouse('mousePressed', p.x, 400);
-  await mouse('mouseMoved', p.x + 80, 420, { buttons: 1 });
-  await mouse('mouseReleased', p.x + 80, 420);
-  assert.equal(await scale(), before, 'a drag in the Document view does not pan the canvas either');
+  assert.equal(await view(), before, 'and the canvas kept its pan and zoom');
+  const inside = await ev(`(() => { const r = document.querySelector(${q(frame)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 }; })()`);
+  assert.ok(inside.y > 0 && inside.y < 600, 'the diagram is still in the window');
+  await mouse('mousePressed', inside.x, inside.y);
+  await mouse('mouseMoved', inside.x + 80, inside.y + 20, { buttons: 1 });
+  await mouse('mouseReleased', inside.x + 80, inside.y + 20);
+  assert.equal(await view(), before, 'a drag in the Document view does not pan the canvas either');
 });
 
 const GAP = `(() => { const h = document.querySelector('.am-head').getBoundingClientRect(); const c = document.querySelector('.am-ex-current .am-steps-diagram').getBoundingClientRect(); return { head: Math.round(h.bottom), canvas: Math.round(c.top) }; })()`;
@@ -903,9 +908,9 @@ test('the related row and its aria-label carry every line of an edge label', { s
   ]);
 });
 
-test('a subtitle that wraps over several lines shows whole in the sidebar, English with its spaces and Chinese without any', { skip: SKIP, timeout: 120000 }, async () => {
+test('a subtitle that wraps over several lines shows whole in the sidebar, English and Korean with their spaces and Chinese without any', { skip: SKIP, timeout: 120000 }, async () => {
   await load('labels');
-  for (const [name, expected] of [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB]]) {
+  for (const [name, expected] of [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB], ['Delta', KOREAN_SUB]]) {
     assert.ok(await ev(`document.querySelectorAll(${q(node(name))} + ' .am-node-sub').length`) > 1, `${name}: the subtitle wraps`);
     await click(node(name));
     assert.equal(await text('.am-ex-current .am-ex-sub'), expected);

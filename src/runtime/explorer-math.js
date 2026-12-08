@@ -63,7 +63,8 @@ export function neighbours(edges, key) {
 export const litNodes = (edges, key) => new Set([key, ...neighbours(edges, key).map((n) => n.key)]);
 
 // Same class as HAN_KANA in src/svg/text.js, which wraps Han and Kana between characters and other text at a space.
-const HAN_KANA = /[⺀-鿿豈-﫿︰-﹏＀-￯　-〿]/;
+// Written as code points: the compatibility ideograph U+F900 looks the same as U+8C48, which would take in Hangul.
+const HAN_KANA = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u3000-\u303F]/;
 export const joinLines = (lines) => lines
   .map((line) => line.trim())
   .filter(Boolean)
