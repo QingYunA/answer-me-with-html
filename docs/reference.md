@@ -6,7 +6,7 @@
 
 ````markdown
 ---
-template: sheet        # sheet = grid of panels (default), doc = one column with an outline rail
+template: sheet        # sheet = grid of panels (default), doc = one column with an outline rail, explorer = interactive architecture viewer (see Explorer pages)
 theme: auto            # auto (default) picks paper for long text, blueprint for diagrams; or blueprint, shadcn, paper, your own theme
 title: Page title
 subtitle: One line
@@ -297,6 +297,110 @@ Postgres    | 28  | 95
 - A line that has the wrong number of cells, a value that is not a number, a negative or all-zero pie, and a table over the limits are errors with the line number and a correct example.
 
 Full syntax: `am help chart`.
+
+## Explorer pages
+
+For a system with many parts, write `template: explorer`. The page is an interactive architecture viewer: a diagram of the current level fills the canvas, a sidebar holds the details, and the reader selects a node, plays through the steps, or opens the level below it. A complete example is [explorer.md](../examples/explorer.md).
+
+Choose it for a system with an overview and at least one level below it, or for a diagram whose parts each need more than one line of explanation. A short answer, or one diagram with one line per part, stays a `sheet` or `doc` page with a `steps` block.
+
+````markdown
+---
+template: explorer
+title: Checkout service
+subtitle: How an order goes from the cart to a parcel
+---
+Every order in the web shop goes through the checkout service. Select a node to see what it does.
+
+## A Order path
+
+```flow LR
+(Shopper) -> Storefront | web app -> *Checkout API | order rules
+Checkout API <-> Payments | cards and wallets
+Checkout API -> Fulfilment | pick, pack, ship
+Checkout API --> [(Orders DB)]: write
+group Edge: Shopper, Storefront
+group Core: Checkout API, Payments, Orders DB
+```
+
+```steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Checks the stock, prices the order, and asks for the payment.
+Payments: Authorizes the card and returns a payment ID.
+Fulfilment: Picks, packs, and ships the parcel.
+```
+
+### Checkout API
+
+```kv
+Input: cart, shipping address
+Output: order ID, payment ID
+Timeout: 10 s for each call to Payments
+```
+
+## B Fulfilment
+
+```flow TB
+Pick list -> Pick -> Pack -> Label -> Ship
+Scanner <-> Pack: scan
+Ship --> Pick list: next order
+```
+
+```steps
+Pick list: The warehouse prints the items of one order.
+Pick: A picker collects the items.
+Pack: The packer checks the items and boxes them.
+Label: The carrier label goes on the box.
+Ship: The carrier collects the box.
+```
+````
+
+The draft stays ordinary Markdown. Four rules make it an explorer page:
+
+- Every `##` panel is a level, and the first is the overview. A level holds one `flow` and one `steps` block, before its first `###` line.
+- The `steps` block (`<item>: <explanation>`, one line per item) sets the order of the item list and of **Play**, and gives each item a one-line summary. Each item is a node of the `flow`, written as the node is.
+- A `### <item>` line starts the details of that item, up to the next `###` line or the end of the level. Details can use any component: `kv`, a smaller `flow`, a table, a list or a code block. A `flow` inside details is not the diagram of the level. In `sheet` and `doc` pages `###` stays an ordinary heading.
+- A node whose name equals the title of another level opens that level, with no link syntax. In the draft above, `Fulfilment` in level A opens level B.
+
+Text of a level outside its `flow`, its `steps` block and its `###` sections (a short introduction, key numbers) shows in the sidebar when nothing is selected. The text before the first `##` is the page lead. `Name | subtitle` and `A <-> B` work in the `flow` of every template (see [Draft format](#draft-format)).
+
+What the reader can do:
+
+| Reader action | Result |
+|---|---|
+| Click or tap a node, or an entry in the item list | Selects it. The node, its direct neighbors and the edges between them stay at full strength and the rest dims. The sidebar shows the summary, the details and the related nodes, each with the direction and the label of its edge. |
+| Click a related node in the sidebar | Selects that node. |
+| Double-click a node that opens a level, or press **Open** in the sidebar | Opens that level. The breadcrumb grows by one entry. A node that opens a level has a second outline behind it, like a stack of cards. |
+| ← or →, **Previous** or **Next** | Moves through the steps in `steps` order. |
+| **Play** | Selects each step in turn, every 1.6 seconds. Any click, tap or key press stops it. |
+| Esc | Clears the selection. With nothing selected, opens the parent level. |
+| Wheel, pinch, **+**, **−**, or dragging the canvas | Zooms or pans. **Fit**, or a double-click on an empty part of the canvas, shows the whole diagram. |
+| Dragging the edge of the sidebar | Resizes it. A double-click on the edge resets the width; a button collapses it. |
+| An address such as `page.html#B/Pack` | Opens level B with Pack selected. Opening a level adds a history entry, so Back returns to the level before. |
+| **Document view** | Shows every level and every detail in one column. **Explorer view** switches back. |
+
+- The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order; a level no node opens has the overview as its parent. Esc goes up one parent.
+- With nothing selected, the sidebar lists every item of the level in `steps` order, with a heading for each `group` of the diagram, and shows the text of the level.
+- When the edges of a level form a loop, the layout keeps the chain you wrote first in reading order, and the edge written later is the one drawn backwards. In level B above, Pick list, Pick, Pack, Label and Ship read from top to bottom although `Ship --> Pick list` closes a loop. Only explorer pages do this.
+- The diagram fits the canvas when a level opens. It never scales node text below about 11 px, so a large diagram opens at that scale and the reader pans. Selecting a node by any means brings it into view.
+- Below 760 px of width the canvas sits above the sidebar and the tabs scroll sideways. On a right-to-left page the sidebar sits on the left and the header mirrors. With reduced motion, panning and dimming have no animation.
+- Every node, tab, sidebar control and zoom control is reachable with Tab and works with Enter or Space. A node is announced by its name.
+
+The **Document view** is one column, like a `doc` page, with every level, every diagram at full width and every detail. Print, **Export** (Copy as image, Download PNG, Save as PDF), `am export` and a browser without JavaScript all show it, so no detail is lost. With 3 or more levels it has an outline rail (`outline:` sets the side). **Reply** and **Remark** work in the Document view, and an `ask` block works in both views and answers into the reply. The explorer view has no Reply or Remark.
+
+`am render` reports these errors, each with its draft line:
+
+- A level without a `flow`, or with a second `flow` outside its `###` sections; a level without a `steps` block, or with a second one. A `flow` or a `steps` block under a `###` line is reported with the hint that the line reads as the details of a step.
+- A `### <item>` section whose item is not a step of its level, or a second section for the same item.
+- Two levels with the same title, because a node opens a level by its title.
+- A step written with line numbers (`Item 3-4: ...`): explorer steps link no code.
+- A draft with no `##` level.
+- An explorer draft given to `am video`.
+- The `steps` errors above, such as an item that is not in the diagram.
+
+`cols`, `span`, `rows` and `bare` have no effect in an explorer draft, and `am render` warns with the draft line. A second, different subtitle for the same `flow` node is a warning in every template, and the first stays.
+
+An explorer page uses only the existing theme tokens, so a theme needs no change. Its labels (Play, Document view, Open and the rest) are in every language file; other languages fall back to English. Full syntax: `am help explorer`.
 
 ## Use the CLI directly, without an agent
 
