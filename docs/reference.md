@@ -13,7 +13,7 @@ subtitle: One line
 file: tcp-handshake    # the file name, when the title has few or no ASCII letters (see Output)
 cols: 3                # columns for sheet (a whole number)
 outline: right         # doc with 3 or more sections: the side of the outline rail, left or right (default right)
-source: RFC 9293       # any other field shows under the title
+source: RFC 9293       # any other field shows under the title, unless its value is a hex color: a draft picks colors with theme:
 ---
 A sentence or two with the main point.
 
@@ -27,7 +27,7 @@ A -> B: label
 
 - Every `## ` heading is a panel. The ID is optional and added for you: A to Z for the first 26 panels, then `P27`, `P28` and so on. An ID you write yourself must be unique, and it is the same ID the automatic series would give: `## P27 Title` declares `P27`, and a later automatic panel cannot also be `P27`.
 - `span=2` makes a panel two columns wide, `rows=2` makes it two rows tall, and `bare` removes its title bar. `span` and `rows` are whole numbers; a fraction such as `span=2.5` is an error. `span` is a hint: the page sizes each panel to its content, so wide tables and diagrams need no `span`. Write `span` only for a panel that must stand out. `rows` applies only to the plain grid (without JavaScript, in print and on narrow screens); the justified layout in a browser ignores it.
-- A component can also be written as a `:::name args` … `:::` block, as in VitePress and Docusaurus. It reads exactly like the fenced block, for a component name only; `:::note` and a bare `:::` stay text, and the block ends at a line of at least as many colons.
+- A component can also be written as a `:::name args` … `:::` block, as in VitePress and Docusaurus. It reads exactly like the fenced block, for a component name only; `:::note` and a bare `:::` stay text (`am render` warns about a `:::name` block whose name is not a component), and the block ends at a line of at least as many colons.
 - Put `{table sort}` immediately after a Markdown table to let the reader click a header to sort, clicking again to reverse the order. Right-aligned columns and columns whose cells are all numbers or valid ISO dates sort by value; other columns sort as text. Numbers may use commas as thousands separators and a `$` prefix or `%` suffix, as in `1,200`, `$900` and `12%`. In a value column, parseable values sort before other text, numbers sort by value (including integers larger than 2^53), and ties keep their original order; impossible dates such as `2024-02-31` sort as text. `{table filter}` adds a case-insensitive text filter over every cell, and `{table sort filter}` enables both. The controls work from the keyboard, are hidden in print and PNG/PDF export, and do not appear without JavaScript; the full table still renders without JavaScript. Tables without the attribute stay static.
 - When no component fits, use a ```` ```html ```` or ```` ```svg ```` block to embed raw markup. The page carries a Content-Security-Policy, so a script or an inline event handler in the block does not run and nothing loads from the network. A `<script>` in an `html` or `svg` block also makes `am render` warn with its draft line.
 - When an edge of a `flow` diagram would run through another node or through the label of another edge, `am render` warns with the draft line and a fix (usually the other direction, such as ```` ```flow TB ````, or a split diagram); the page is still written.

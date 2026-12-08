@@ -776,6 +776,48 @@ test('render: file: is not shown in the page header meta line', () => {
   assert.doesNotMatch(head, /my-topic/);
 });
 
+test('render: a front matter field whose value is a hex color stays out of the meta line and warns with its line', () => {
+  const src = "---\ntitle: T\naccent: '#1d4ed8'\nauthor: Cyan\nfill: '#fff'\nbg: '#11223344'\nrev: '#abc'\n---\n## A one\nText.\n";
+  const { html, stats } = renderDoc(src);
+  const head = html.match(/<header class="am-head">[\s\S]*?<\/header>/)[0];
+  assert.match(head, /<b>author<\/b>Cyan/);
+  assert.doesNotMatch(head, /accent|#1d4ed8|fill|bg|rev/);
+  assert.deepEqual(stats.htmlWarnings, [
+    { line: 3, message: "`accent: '#1d4ed8'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
+    { line: 5, message: "`fill: '#fff'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
+    { line: 6, message: "`bg: '#11223344'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
+    { line: 7, message: "`rev: '#abc'` sets no color and is left out of the page. A draft picks its colors with `theme:`." },
+  ]);
+});
+
+test('render: front matter keys that are not colors, and the keys the page reads, behave as before', () => {
+  const src = "---\ntitle: '#1'\nline: 3\nok: yes\nsource: '#12'\nref: '#abcde'\nid: '#gggggg'\n---\n## A one\nText.\n";
+  const { html, stats } = renderDoc(src);
+  const head = html.match(/<header class="am-head">[\s\S]*?<\/header>/)[0];
+  assert.match(head, /<b>line<\/b>3/);
+  assert.match(head, /<b>ok<\/b>yes/);
+  assert.match(head, /<b>source<\/b>#12/);
+  assert.match(head, /<b>ref<\/b>#abcde/);
+  assert.match(head, /<b>id<\/b>#gggggg/);
+  assert.deepEqual(stats.htmlWarnings, []);
+});
+
+test('render: a :::name block whose name is not a component warns with its line and still shows as text', () => {
+  const { html, stats } = renderDoc('## A one\nBefore.\n\n:::note\nSaved.\n:::\n\n```markdown\n:::tip\n```\n\n:::callout ok Done\nFine.\n:::\n');
+  assert.match(html, /<p>:::note\nSaved\.\n:::<\/p>/);
+  assert.deepEqual(stats.htmlWarnings, [{ line: 4, message: '`:::note` is not a component, so the page shows it as text. Remove the `:::` lines, or use a component name.' }]);
+  assert.deepEqual(renderDoc('## A one\n:::\ntext\n:::\n').stats.htmlWarnings, []);
+});
+
+test('render: a :::lead wrapper at the start of the intro leaves no :::lead line and no warning', () => {
+  const { html, stats } = renderDoc(':::lead\nBoth runs score the same.\n:::\n\n## A one\nText.\n');
+  assert.match(html, /<div class="am-intro am-md"><div class="am-md"><p>Both runs score the same\.<\/p>/);
+  assert.doesNotMatch(html.match(/<header class="am-head">[\s\S]*?<\/header>/)[0], /:::/);
+  assert.deepEqual(stats.htmlWarnings, []);
+  const later = renderDoc('First.\n\n:::lead\nNot the start.\n:::\n\n## A one\nText.\n');
+  assert.deepEqual(later.stats.htmlWarnings.map((w) => w.line), [3]);
+});
+
 test('render: a doc page with fewer than 3 panels has no rail, and outline is not shown in the meta line', () => {
   assert.doesNotMatch(renderDoc(RAIL('outline: left\n', 2)).html, /<nav class="am-toc"/);
   assert.doesNotMatch(renderDoc(RAIL('outline: left\n')).html, /<div class="am-head-meta">/);
