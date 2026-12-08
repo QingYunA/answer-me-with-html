@@ -174,7 +174,6 @@ Rules:
 - Every ## panel is a level; the first level is the overview. A level holds one flow and one steps block, before its first ### line.
 - The steps block (<item>: <explanation>, one line per item) sets the order of the list and gives each item a one-line summary. Each item is a node of the flow, written as the node is.
 - A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
-- A node whose name is the title of another level opens that level.
 
 The page is a one-column Document view with every level, diagram and detail (also in print, export and without JavaScript). cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
 

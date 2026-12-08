@@ -141,8 +141,12 @@ test('no JavaScript: every level title, diagram, step and details section is sho
   const chrome = await openPage(pathToFileURL(file).href, { width: 1000, height: 900 });
   try {
     await chrome.page('Emulation.setScriptExecutionDisabled', { value: true });
+    await chrome.evaluate('window.amOld = true');
     await chrome.page('Page.reload');
-    await new Promise((r) => setTimeout(r, 800));
+    const fresh = () => chrome.evaluate("window.amOld !== true && document.readyState === 'complete'").catch(() => false);
+    for (const until = Date.now() + 10000; !(await fresh()); await new Promise((r) => setTimeout(r, 50))) {
+      assert.ok(Date.now() < until, 'the page reloaded without JavaScript within 10 s');
+    }
     assert.equal(await chrome.evaluate("document.querySelector('.am-steps').classList.contains('am-steps--live')"), false);
     assert.deepEqual(await chrome.evaluate(LOOK), EVERYTHING);
   } finally {
