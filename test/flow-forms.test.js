@@ -2,6 +2,7 @@
 // (one edge with an arrowhead at each end, laid out as A -> B).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { COMPONENTS } from '../src/components/index.js';
 import { renderDoc } from '../src/render.js';
 
@@ -67,10 +68,28 @@ test('subtitle: a second, different subtitle is a warning with the draft line, a
   const found = warnings(src);
   assert.equal(found.length, 1);
   assert.equal(found[0].line, 9);
-  assert.match(found[0].message, /"A".*"second".*"first"/);
+  assert.match(found[0].message, /"A".*"second".*"first" on line 7;/);
   const html = renderDoc(src).html;
   assert.deepEqual(subOf(nodeOf(html, 'A')), ['first']);
   assert.deepEqual(subOf(html), ['first']);
+});
+
+test('subtitle: the line of the first subtitle is a draft line, also when the flow is not at the top of the draft', () => {
+  const src = `---\ntitle: T\nlang: en\n---\nAn intro paragraph.\n\nAnother one.\n\n## A Panel\nText before the diagram.\n\n\`\`\`flow\nA | first -> B\nB -> A | second\n\`\`\`\n`;
+  const lines = src.split('\n');
+  const first = lines.findIndex((l) => l.startsWith('A | first')) + 1;
+  const second = lines.findIndex((l) => l.startsWith('B -> A | second')) + 1;
+  const found = warnings(src);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, second);
+  assert.match(found[0].message, new RegExp(`"first" on line ${first};`));
+});
+
+test('subtitle: a component with no draft position says "an earlier line"', () => {
+  const seen = [];
+  COMPONENTS.get('flow').render('A | first -> B\nB -> A | second', { args: '', uid: () => 'u1', warn: (w) => seen.push(w) });
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].message, /"first" on an earlier line;/);
 });
 
 test('subtitle: a subtitle first written on a later mention is the first one', () => {
@@ -90,6 +109,16 @@ test('subtitle: group and steps items use the name', () => {
   assert.match(node, /data-link="0"/);
   assert.deepEqual(subOf(node), ['web app']);
   assert.match(nodeOf(html, 'Checkout API'), /data-link="1"/);
+});
+
+test('subtitle: \\| in a group line names the node the same way as on a node line', () => {
+  const svg = render('Pipe\\|Name -> B\ngroup Edge: Pipe\\|Name, B');
+  assert.match(svg, /<rect class="am-cluster"/);
+  assert.ok(nodeOf(svg, 'Pipe|Name'));
+});
+
+test('subtitle: the highlighted subtitle is not faded, so it keeps the contrast of the highlight colour', () => {
+  assert.doesNotMatch(readFileSync(new URL('../src/themes/subtitle.css', import.meta.url), 'utf8'), /opacity/);
 });
 
 test('subtitle: a group may not name the node by its subtitle', () => {

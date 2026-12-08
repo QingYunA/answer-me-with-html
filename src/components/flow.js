@@ -66,7 +66,7 @@ Name | subtitle               ← a smaller second line under the name; the name
 group Group name: B, C        ← draw a group box around nodes
 \`\`\`
 - The text inside the brackets is the node's identity; later lines can refer to the node by that text alone. The default direction is TB (top to bottom).
-- A subtitle works with every shape and with *. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
+- A subtitle works with every shape and with *. A subtitle that holds : or & goes in brackets: [Cache | TTL: 60 s]. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
 - Mermaid node IDs are not accepted: write the text alone, [Start] rather than A[Start], and refer to it later as Start.
 - When an edge would run through another node or through another edge's label, \`am render\` warns with the draft line; the page is still written. Follow the fix in the warning: usually the other direction, or a split diagram.
 - Change markers show what a plan adds, removes and changes. A line can start with + (added), - (removed) or ~ (changed), followed by a space:
@@ -83,8 +83,8 @@ Client -> Gateway
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, − or ~ badge. A count row and a Before / Changes / After switch sit under the diagram: Before and After show the diagram as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a node ("A -> + B"), is an error: write it at the start, "+ A -> B". To keep a node name that starts with "- ", write it in brackets: [- Gateway].`,
   example: '```flow LR\n(User) -> Gateway: HTTPS\nGateway -> Auth & *Service\nService -> [(Database)]\ngroup Backend: Auth, Service\n```',
-  render(text, { args, uid, ui, warn, video, link, dir: pageDir = 'ltr' }) {
-    const model = parseFlow(text);
+  render(text, { args, uid, ui, warn, video, link, line, dir: pageDir = 'ltr' }) {
+    const model = parseFlow(text, line);
     model.warnings.forEach((w) => warn?.(w));
     const flowDir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? 'TB').toUpperCase();
     const html = `<figure class="am-diagram am-flow">${layout(model, DIRS.has(flowDir) ? flowDir : 'TB', uid(), ui, pageDir, video ? undefined : warn, link)}</figure>`;
@@ -92,7 +92,8 @@ Client -> Gateway
   },
 };
 
-export function parseFlow(text) {
+// base: the draft line of the fence, so a message can name a draft line; without it a message says "an earlier line".
+export function parseFlow(text, base) {
   const nodes = new Map();
   const edges = [];
   const groups = [];
@@ -105,7 +106,7 @@ export function parseFlow(text) {
     else {
       const merged = { before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde };
       if (prev.sub && spec.sub && prev.sub !== spec.sub) {
-        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on line ${prev.subLine}; the first one stays` });
+        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on ${base === undefined ? 'an earlier line' : `line ${base + prev.subLine}`}; the first one stays` });
       }
       const subtitle = !prev.sub && spec.sub ? { sub: spec.sub, subLine: line } : {};
       nodes.set(spec.id, { ...prev, ...merged, ...subtitle, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
@@ -119,7 +120,7 @@ export function parseFlow(text) {
     if (g) {
       if (mark === '~') throw new ComponentError('flow: ~ marks a node, not a group. Use + group or - group to add or remove a group box', line);
       const state = markState(mark);
-      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...(state && { state }) });
+      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => unbar(s.trim())).filter(Boolean), line, ...(state && { state }) });
       continue;
     }
     const { chain, label } = parseChain(t, line);
@@ -266,11 +267,12 @@ function parseNode(t, start, line) {
   return { node: { id: name, label: name, ...(sub && { sub }), shape: bracket?.shape ?? 'rect', explicit: Boolean(bracket), hi }, end };
 }
 
+const unbar = (text) => text.replaceAll('\\|', '|');
+
 // "Name | subtitle": the first space-bar-space ends the name. \| is a literal bar in either part.
 function splitSubtitle(label) {
-  const bar = (text) => text.replaceAll('\\|', '|');
   const m = label.match(SUBTITLE);
-  return m ? [bar(m[1]), bar(m[2])] : [bar(label)];
+  return m ? [unbar(m[1]), unbar(m[2])] : [unbar(label)];
 }
 
 // A literal \n forces a line break; each forced line still wraps by width as before.
