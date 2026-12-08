@@ -174,3 +174,56 @@ for (const width of [1440, 900, 390]) {
     }
   });
 }
+
+const KEYS_DRAFT = `---
+template: explorer
+lang: en
+style: off
+---
+## A Order path
+
+\`\`\`flow LR
+Storefront -> Checkout API
+\`\`\`
+
+\`\`\`steps
+Storefront: The shopper fills the cart.
+Checkout API: Prices the order.
+\`\`\`
+
+### Checkout API
+
+See [the pricing rules](#rules) first.
+
+\`\`\`ask
+Which cache do we use?
+* Redis | keeps data after a restart
+- Memcached | simpler, no disk
+\`\`\`
+`;
+
+test('keys inside a step\'s details do not move the steps of the level', { skip: SKIP, timeout: 120000 }, async () => {
+  const keysFile = join(tmp, 'keys.html');
+  writeFileSync(keysFile, renderDoc(KEYS_DRAFT, {}, {}).html);
+  const chrome = await openPage(pathToFileURL(keysFile).href, { width: 1000, height: 900 });
+  const key = async (name, code) => {
+    await chrome.page('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: code });
+    await chrome.page('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+  };
+  const current = () => chrome.evaluate("document.querySelectorAll('.am-steps-entry.am-step-current').length");
+  try {
+    for (const target of ['.am-steps-details a', '.am-steps-details input']) {
+      await chrome.evaluate(`document.querySelector(${JSON.stringify(target)}).focus()`);
+      await key('ArrowRight', 39);
+      assert.equal(await current(), 0, `${target}: an arrow key in the details selects no step`);
+    }
+    await chrome.evaluate("document.querySelector('.am-steps-entry').focus()");
+    await key('ArrowRight', 39);
+    assert.equal(await current(), 1, 'the same key on the list entry still moves the steps');
+    await chrome.evaluate("document.querySelector('.am-steps-details a').focus()");
+    await key('Escape', 27);
+    assert.equal(await current(), 1, 'Esc in the details does not clear the step');
+  } finally {
+    await chrome.close();
+  }
+});

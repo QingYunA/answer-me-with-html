@@ -1388,6 +1388,7 @@ span.am-step-badge {
 `;
 var STEPS_JS = "// \u2500\u2500 Steps block: the bar, the boxes and the clicks \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The markup already carries every step (a number on its item and its first line, a list under the pair), so a page with no script still reads.\n// This script makes the block live: a bar with Previous, Next and the step count; a click on an item or on a line number boxes the lines of its\n// step and shows the note above them; the arrow keys move and Esc clears. The css hides the static numbers and the list while am-steps--live is on,\n// on screen only, so print and image export show the numbers. The block can take focus (tabindex -1), so a click on a line number leaves the keys working.\n// Explain mode (data-mode=\"explain\", no code): the list stays on the page and is the other side of the pair. Its entries become buttons, the\n// selected step marks its entry (aria-current=\"step\"), and there is no note. The page is not scrolled to the entry; focus() scrolls it when a key moved the focus.\n(() => {\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n\n  for (const root of document.querySelectorAll('.am-steps')) {\n    const total = Number(root.dataset.steps);\n    const linked = [...root.querySelectorAll('[data-link]')].filter((el) => !el.closest('.am-steps-list'));\n    const lines = linked.filter((el) => el.classList.contains('am-ln'));\n    const items = linked.filter((el) => !el.classList.contains('am-ln'));\n    const entries = [...root.querySelectorAll('.am-steps-entry[data-link]')];\n    for (const entry of entries) {\n      entry.setAttribute('role', 'button');\n      entry.tabIndex = 0;\n    }\n    const groups = [...root.querySelectorAll('g[data-ends]')].map((g) => ({ ends: g.dataset.ends.split(' '), edge: g.querySelector('.am-edge') }));\n\n    const button = (kind, label) => {\n      const b = document.createElement('button');\n      b.type = 'button';\n      b.className = 'am-btn';\n      b.dataset.steps = kind;\n      b.textContent = label;\n      b.setAttribute('aria-label', label.replace(/[\u2190\u2192]/g, '').trim());\n      return b;\n    };\n    const bar = document.createElement('div');\n    bar.className = 'am-steps-bar';\n    bar.dataset.exportSkip = '';\n    const prev = button('prev', root.dataset.prev);\n    const next = button('next', root.dataset.next);\n    const count = document.createElement('span');\n    count.className = 'am-steps-count';\n    count.setAttribute('aria-live', 'polite');\n    const hint = document.createElement('span');\n    hint.className = 'am-steps-hint';\n    hint.textContent = root.dataset.hint;\n    bar.setAttribute('role', 'group');\n    bar.setAttribute('aria-label', root.dataset.bar);\n    bar.append(prev, count, next, hint);\n    root.tabIndex = -1;\n    root.prepend(bar);\n    root.classList.add('am-steps--live');\n\n    let current = -1;\n    let note = null;\n    const of = (list, i) => list.filter((el) => el.dataset.link === String(i));\n    const listed = (i, part) => root.querySelector(`.am-steps-list [data-link=\"${i}\"] .am-steps-${part}`);\n\n    // A button that has the focus keeps the keys of the block only while it is enabled: the browser moves the focus of a disabled one out of the block.\n    const enable = (button, on) => {\n      if (!on && document.activeElement === button) root.focus({ preventScroll: true });\n      button.disabled = !on;\n    };\n\n    function select(i, { scroll = true } = {}) {\n      for (const el of root.querySelectorAll('.am-step-on')) el.classList.remove('am-step-on', 'am-step-first', 'am-step-last');\n      for (const el of items) el.classList.remove('am-step-sel');\n      for (const el of entries) {\n        el.classList.remove('am-step-current');\n        el.removeAttribute('aria-current');\n      }\n      for (const { edge } of groups) edge?.classList.remove('am-step-edge');\n      note?.remove();\n      note = null;\n      current = i;\n      enable(prev, i > 0);\n      enable(next, i < total - 1);\n      if (i < 0) {\n        count.textContent = root.dataset.idle;\n        return;\n      }\n      count.textContent = fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });\n      const boxed = of(lines, i);\n      for (const l of boxed) l.classList.add('am-step-on');\n      boxed[0]?.classList.add('am-step-first');\n      boxed.at(-1)?.classList.add('am-step-last');\n      for (const el of of(items, i)) el.classList.add('am-step-sel');\n      for (const el of of(entries, i)) {\n        el.classList.add('am-step-current');\n        el.setAttribute('aria-current', 'step');\n      }\n      for (const { ends, edge } of groups) if (ends.includes(String(i))) edge?.classList.add('am-step-edge');\n      if (boxed[0]) {\n        note = document.createElement('span');\n        note.className = 'am-steps-note';\n        note.dataset.exportSkip = '';\n        const head = document.createElement('strong');\n        head.append(`${i + 1}. `, ...listed(i, 'item').cloneNode(true).childNodes);\n        note.append(head);\n        const text = listed(i, 'text');\n        if (text) note.append(' ', ...text.cloneNode(true).childNodes);\n        boxed[0].before(note);\n      }\n      if (scroll) (note ?? boxed[0] ?? of(entries, i)[0])?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });\n    }\n    const step = (by) => { if (by > 0 || current >= 0) select(Math.min(total - 1, Math.max(0, current + by))); };\n\n    // The number sits in the start padding of its line; a click on the code text is left to text selection.\n    const inGutter = (line, e) => {\n      const style = getComputedStyle(line);\n      const rect = line.getBoundingClientRect();\n      const x = style.direction === 'rtl' ? rect.right - e.clientX : e.clientX - rect.left;\n      return x <= parseFloat(style.paddingInlineStart) - 6;\n    };\n\n    root.addEventListener('click', (e) => {\n      const pressed = e.target.closest('.am-steps-bar button');\n      if (pressed) return step(pressed.dataset.steps === 'next' ? 1 : -1);\n      const el = e.target.closest('[data-link]');\n      if (!el || (el.closest('.am-steps-list') && !el.classList.contains('am-steps-entry')) || e.target.closest('a')) return;\n      const isLine = el.classList.contains('am-ln');\n      if (isLine && !inGutter(el, e)) return;\n      select(Number(el.dataset.link), { scroll: !isLine });\n      if (isLine) root.focus({ preventScroll: true });\n    });\n    root.addEventListener('keydown', (e) => {\n      if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;\n      const el = e.target.closest('[data-link]');\n      const pickable = el && !el.classList.contains('am-ln') && (!el.closest('.am-steps-list') || el.classList.contains('am-steps-entry'));\n      const item = pickable && !e.target.closest('a') ? el : null;\n      if (item && (e.key === 'Enter' || e.key === ' ')) {\n        e.preventDefault();\n        select(Number(item.dataset.link));\n      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n        e.preventDefault();\n        const rtl = getComputedStyle(root).direction === 'rtl';\n        step((e.key === 'ArrowRight') !== rtl ? 1 : -1);\n        if (item) (item.classList.contains('am-steps-entry') ? of(entries, current) : of(items, current))[0]?.focus();\n      } else if (e.key === 'Escape') {\n        select(-1);\n      }\n    });\n    select(-1);\n  }\n})();\n";
 var EXPLORER_CSS = "/* Explorer pages (src/explorer.js): the Document view. Each level stacks its diagram, at the full width of the column, above the numbered\n   list of its steps, at any width; each entry's details follow its lead line and line up with its text. */\n.am-explorer .am-steps-pair,\n.am-explorer .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: minmax(0, 1fr); }\n.am-level-text { margin: 0 0 14px; }\n.am-steps-list--explain > li { margin: 6px 0; }\n.am-steps-details { margin: 2px 0 10px; padding-inline-start: 13px; font-size: var(--am-fs-text); }\n.am-steps-details > :first-child { margin-top: 0; }\n.am-steps-details > :last-child { margin-bottom: 0; }\n";
+var EXPLORER_JS = "// Explorer pages (src/explorer.js): the arrow keys and Esc pressed inside a step's details belong to what has the focus there (a link, an ask\n// option, a table), not to the steps block around them (src/runtime/steps.js). The key stops here, after the target has handled it, so its\n// default action still runs.\n(() => {\n  for (const details of document.querySelectorAll('.am-steps-details')) {\n    details.addEventListener('keydown', (e) => {\n      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Escape') e.stopPropagation();\n    });\n  }\n})();\n";
 var UPDATE_CSS = "/* New-version button and popover (src/render.js adds this file only to a page that has the button). The popover sits under the\n   toolbar and stays hidden unless open, so a browser without native popovers never shows it. */\n.am-btn--update { color: var(--ok); border-color: var(--ok); white-space: nowrap; }\n.am-update { display: none; }\n.am-update:popover-open {\n  display: block; position: fixed; inset-block: 52px auto; inset-inline: auto 12px; margin: 0; width: min(380px, calc(100vw - 24px));\n  padding: 14px 16px; font-size: var(--am-fs-text); color: var(--ink); background: var(--paper);\n  border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.25);\n}\n.am-update p { margin: 0 0 8px; }\n.am-update-title { font-weight: 600; color: var(--ok); }\n.am-update-label { color: var(--ink-2); font-size: var(--am-fs-small); }\n.am-update-notes { margin: 0 0 12px; padding-inline-start: 18px; }\n.am-update-notes li { margin: 2px 0; }\n.am-update-notes code { font-size: var(--am-fs-small); }\n.am-update-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }\n.am-update-row > :first-child {\n  flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--am-fs-small); padding: 6px 8px;\n  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);\n}\n.am-update a { color: var(--accent); font-size: var(--am-fs-small); }\n/* A phone has no room for the words: the button keeps only its dot, and its aria-label still names the version. */\n@media (max-width: 760px) {\n  .am-btn--update .am-update-text { display: none; }\n}\n@media print {\n  .am-update { display: none !important; }\n}\n";
 var UPDATE_JS = `// Pages with a new-version button only: src/render.js adds this script after the page script.
 // The button shows where the browser has native popovers (they open and close the popover with no script). A page that am serve
@@ -11654,8 +11655,16 @@ function splitDetails(blocks) {
       if (buffer.some((l3) => l3.trim())) (section?.blocks ?? own).push({ ...block2, text: buffer.join("\n"), line: from });
       buffer = [];
     };
+    let fence = null;
     block2.text.split("\n").forEach((text2, k) => {
-      const heading = text2.match(DETAILS_HEADING);
+      const mark = text2.match(INDENTED_FENCE)?.[1];
+      const inside2 = fence !== null;
+      if (inside2) {
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && !text2.trim().slice(mark.length)) fence = null;
+      } else if (mark) {
+        fence = mark;
+      }
+      const heading = inside2 ? null : text2.match(DETAILS_HEADING);
       if (!heading) {
         if (!buffer.length) from = block2.line + k;
         buffer.push(text2);
@@ -11675,13 +11684,30 @@ function parseExplorer({ intro, panels }, problem) {
     const title = normalize(panel.title);
     if (first.has(title)) problem(`level ${panel.id} "${panel.title}" has the same title as level ${first.get(title).id} (L${first.get(title).line}); a node opens a level by its title, so give each level its own title`, panel.line);
     else first.set(title, panel);
-    const { own, sections } = splitDetails(panel.blocks);
+    const split = splitDetails(panel.blocks);
+    const { own } = split;
+    const sections = split.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b2) => !isFence2(b2, "steps")) }));
+    const holding = (lang) => split.sections.find((s) => s.blocks.some((b2) => isFence2(b2, lang)));
     const [flow, ...moreFlows] = own.filter((b2) => isFence2(b2, "flow"));
     const [stepsFence, ...moreSteps] = own.filter((b2) => isFence2(b2, "steps"));
-    if (!flow) problem(`level ${panel.id} "${panel.title}" needs a flow: draw the level with one flow block`, panel.line);
+    const name2 = `level ${panel.id} "${panel.title}"`;
+    const under = (s) => `"### ${s.item}" (L${s.line}), which reads as the details of a step`;
+    const lost = [!flow && holding("flow"), !stepsFence && holding("steps")];
+    if (lost[0] && lost[0] === lost[1]) {
+      problem(`${name2} has its flow and steps block under ${under(lost[0])}; put the level's flow and steps before its first ### line`, lost[0].line);
+    } else {
+      if (!flow && lost[0]) problem(`${name2} has its flow under ${under(lost[0])}; put the level's flow before its first ### line`, lost[0].line);
+      else if (!flow) problem(`${name2} needs a flow: draw the level with one flow block`, panel.line);
+      if (!stepsFence && lost[1]) problem(`${name2} has its steps block under ${under(lost[1])}; put the level's steps block before its first ### line`, lost[1].line);
+      else if (!stepsFence) problem(`${name2} needs a steps block: one line for each item, written as <item>: <explanation>`, panel.line);
+    }
     for (const b2 of moreFlows) problem("explorer: one flow per level; put a second diagram under a ### section of the step it explains, or in its own level", b2.line);
-    if (!stepsFence) problem(`level ${panel.id} "${panel.title}" needs a steps block: one line for each item, written as <item>: <explanation>`, panel.line);
     for (const b2 of moreSteps) problem("explorer: one steps block per level", b2.line);
+    if (stepsFence) {
+      for (const s of split.sections) {
+        for (const b2 of s.blocks.filter((x) => isFence2(x, "steps"))) problem(`explorer: a steps block belongs to the level, before its first ### line, not under "### ${s.item}"; one steps block per level`, b2.line);
+      }
+    }
     let steps2 = [];
     if (stepsFence) {
       try {
@@ -11724,7 +11750,7 @@ function groupOf(model, item) {
 function renderLevel(level, ctx, host, problem) {
   const { renderBlocks: renderBlocks2, renderBlock: renderBlock2, RenderError: RenderError2 } = host;
   const text2 = level.text.length ? `<div class="am-level-text">${renderBlocks2(level.text, ctx)}</div>` : "";
-  const plain = () => [text2, renderBlocks2([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...level.flow ? [level.flow] : []], ctx)].filter(Boolean).join("\n");
+  const plain = (withFlow = true) => [text2, renderBlocks2([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...withFlow && level.flow ? [level.flow] : []], ctx)].filter(Boolean).join("\n");
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
   const link = makeLink(level.steps, ctx.ui);
@@ -11734,7 +11760,7 @@ function renderLevel(level, ctx, host, problem) {
   } catch (err) {
     if (!(err instanceof RenderError2) || !ctx.errors) throw err;
     ctx.errors.push(err);
-    return plain();
+    return plain(false);
   }
   checkSteps(level.steps, { link, hasDiagram: true, codeHtml: null }, (message, step) => problem(message, level.stepsFence.line + step.line, "steps"));
   const model = parseFlow(level.flow.text);
@@ -11749,6 +11775,46 @@ function renderLevel(level, ctx, host, problem) {
   const pair = `<div class="am-steps-diagram">${groupSvg(diagram)}</div>${explainList(level.steps, ctx.ui, entries)}`;
   return [text2, stepsBlock(pair, level.steps, ctx.ui, "explain")].filter(Boolean).join("\n");
 }
+var EXPLORER_HELP = `explorer \u2014 render a draft as an interactive architecture viewer (template: explorer)
+
+Rules:
+- Every ## panel is a level; the first level is the overview. A level holds one flow and one steps block, before its first ### line.
+- The steps block (<item>: <explanation>, one line per item) sets the order of the list and gives each item a one-line summary. Each item is a node of the flow, written as the node is.
+- A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
+- A node whose name is the title of another level opens that level.
+
+The page is a one-column Document view with every level, diagram and detail (also in print, export and without JavaScript). cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
+
+am render reports, with the draft line: a level without a flow or a steps block, or with a second one; a ### section that names no step, or a second one for the same step; two levels with the same title; a step written with line numbers; a draft with no ## level.
+
+Example:
+\`\`\`\`md
+---
+template: explorer
+title: Checkout service
+---
+Every order goes through the checkout service.
+
+## A Order path
+
+\`\`\`flow LR
+Shopper -> Storefront -> Checkout API
+Checkout API -> Payments
+\`\`\`
+
+\`\`\`steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Prices the order and asks for the payment.
+Payments: Authorizes the card.
+\`\`\`
+
+### Checkout API
+
+\`\`\`kv
+Input: cart, shipping address
+Timeout: 10 s for each call to Payments
+\`\`\`
+\`\`\`\``;
 
 // src/render.js
 var RenderError = class extends Error {
@@ -11795,7 +11861,8 @@ function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = B
   const draftError = (message, line, component = "explorer") => errors.push(new RenderError(message, { line, component, example: EXPLORER_EXAMPLE }));
   if (explorer2) explorerWarnings(doc2, source, (w2) => stats.componentWarnings.push({ ...w2, component: "explorer" }));
   const levels = explorer2 ? parseExplorer(doc2, draftError).levels : [];
-  const panels = explorer2 ? levels.map(({ id, title, line }, i) => ({ id, title, line, attrs: {}, html: renderLevel(levels[i], ctx, host, draftError) })) : doc2.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
+  if (explorer2 && !levels.length) draftError("an explorer page needs at least one ## level: every ## heading is a level with its own flow and steps block", frontmatterLine(source, "template") || 1);
+  const panels = explorer2 ? levels.map((level) => ({ id: level.id, title: level.title, line: level.line, attrs: level.attrs.meta === void 0 ? {} : { meta: level.attrs.meta }, html: renderLevel(level, ctx, host, draftError) })) : doc2.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
   raiseAll(errors);
   const page = TEMPLATES[doc2.meta.template]({ meta: doc2.meta, introHtml, panels, ui, language });
   const body = language.dir === "rtl" ? isolateLtrRuns(page) : page;
@@ -12018,9 +12085,10 @@ function shell({ meta, language, body, source, embedded, update: update2, closeA
   const root = { lang: language.htmlLang, dir: language.dir, theme: meta.theme, mode: meta.mode, style: meta.style, scale };
   const interactiveTable = body.includes("<table data-am-table=");
   const hasImages = hasImageTag(body);
+  const isExplorer = body.includes('<main class="am-doc am-explorer">');
   const imageAttrs = hasImages ? ` data-am-image-open="${esc(ui.image.open)}" data-am-image-close="${esc(ui.image.close)}" data-am-image-sep="${esc(ui.colon)}"` : "";
   const script = `
-${RUNTIME_JS}${interactiveTable ? TABLE_JS : ""}${hasDelta(body) ? DELTA_JS : ""}${hasSteps(body) ? STEPS_JS : ""}${hasImages ? IMAGE_LIGHTBOX_JS : ""}${update2 ? UPDATE_JS : ""}${closeAfter ? CLOSE_AFTER_JS : ""}`;
+${RUNTIME_JS}${interactiveTable ? TABLE_JS : ""}${hasDelta(body) ? DELTA_JS : ""}${hasSteps(body) ? STEPS_JS : ""}${isExplorer ? EXPLORER_JS : ""}${hasImages ? IMAGE_LIGHTBOX_JS : ""}${update2 ? UPDATE_JS : ""}${closeAfter ? CLOSE_AFTER_JS : ""}`;
   return `<!doctype html>
 ${rootTag(root)}
 <head>
@@ -12030,7 +12098,7 @@ ${cspMeta([script], { live: true })}
 <meta name="generator" content="Answer me with HTML ${VERSION}">
 <title>${esc(meta.title || "Answer me with HTML")}</title>
 <style>
-${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === "rtl", math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), explorer: body.includes('<main class="am-doc am-explorer">'), image: hasImages, table: interactiveTable, update: Boolean(update2), closeAfter, scale })}
+${pageCss(embedded, { diff: body.includes('class="am-codeblock am-codeblock--diff"'), delta: hasDelta(body), rtl: language.dir === "rtl", math: hasMath(body), chart: hasChart(body), steps: hasSteps(body), explorer: isExplorer, image: hasImages, table: interactiveTable, update: Boolean(update2), closeAfter, scale })}
 </style>
 </head>
 <body>
@@ -15989,10 +16057,11 @@ function cmdHelp(name2, { print, fail }) {
   if (name2 === "export") return print(EXPORT_HELP), 0;
   if (name2 === "patch") return print(PATCH_HELP), 0;
   if (name2 === "theme") return print(THEME_HELP), 0;
+  if (name2 === "explorer") return print(EXPLORER_HELP), 0;
   if (name2 === "html" || name2 === "svg") return print(RAW_HELP.replace(/LANG/g, name2)), 0;
   const comp = COMPONENTS.get(name2);
   if (!comp) {
-    fail(`\u2717 No component named "${name2}". Available: ${[...COMPONENTS.keys()].join(", ")}, html, svg, format, code, image, video, export, patch, theme`);
+    fail(`\u2717 No component named "${name2}". Available: ${[...COMPONENTS.keys()].join(", ")}, html, svg, format, code, image, video, export, patch, theme, explorer`);
     return 2;
   }
   print(`${comp.name} \u2014 ${comp.summary}

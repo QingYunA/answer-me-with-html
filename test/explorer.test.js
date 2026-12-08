@@ -6,6 +6,7 @@ import { renderDoc, RenderError } from '../src/render.js';
 import { DraftErrors, ParseError } from '../src/parse.js';
 import { readPage } from '../src/page.js';
 import { renderVideo } from '../src/video/render.js';
+import { main } from '../src/cli.js';
 
 const HEAD = '---\ntemplate: explorer\ntitle: Checkout service\nsubtitle: How an order goes from the cart to a parcel\nlang: en\nstyle: off\n---\n';
 const INTRO = 'Every order in the web shop goes through the checkout service.\n\n';
@@ -145,7 +146,8 @@ test('explorer: a level whose own flow is missing and whose only flow sits in a 
   const text = `${HEAD}## A One\n\n\`\`\`steps\nX: x\n\`\`\`\n\n### X\n\n\`\`\`flow\nX -> Y\n\`\`\`\n`;
   const errors = errorsOf(text);
   assert.equal(errors.length, 1);
-  assert.equal(errors[0].line, lineOf(text, '## A One'));
+  assert.equal(errors[0].line, lineOf(text, '### X'));
+  assert.match(errors[0].message, /### X/);
   assert.match(errors[0].message, /flow/);
 });
 
@@ -268,4 +270,72 @@ test('warning: cols, span, rows and bare have no effect in an explorer draft', (
 test('sheet and doc pages with the same attributes raise no explorer warning', () => {
   const text = '---\ncols: 2\nlang: en\nstyle: off\n---\n## A One {span=2 bare}\n\nText.\n';
   assert.deepEqual(warningsOf(text), []);
+});
+
+test('error: a flow and steps under a ### line are named, with where to put them', () => {
+  const text = `${HEAD}## A One\n\nIntro.\n\n### Details\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\nY: y\n\`\`\`\n`;
+  const errors = errorsOf(text);
+  assert.ok(errors.length >= 1);
+  const message = errors.map((e) => e.message).join('\n');
+  assert.match(message, /### Details/);
+  assert.match(message, /before its first ### line/);
+  assert.doesNotMatch(message, /needs a flow|needs a steps block|ask option/);
+  assert.equal(errors[0].line, lineOf(text, '### Details'));
+});
+
+test('error: a doc draft with ### subheadings rendered as an explorer page does not mention ask options', () => {
+  const text = '---\ntemplate: doc\nlang: en\nstyle: off\n---\n## A One\n\n### Part\n\n```flow\nX -> Y\n```\n\n```steps\nX: x\nY: y\n```\n';
+  const message = errorsOf(text, { template: 'explorer' }).map((e) => e.message).join('\n');
+  assert.match(message, /### Part/);
+  assert.doesNotMatch(message, /ask option/);
+});
+
+test('error: a steps block inside details is an explorer error at its own line', () => {
+  const base = `${HEAD}## A One\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\nY: y\n\`\`\`\n\n### X\n\n\`\`\`steps\nY: again\n\`\`\`\n`;
+  const errors = errorsOf(base);
+  assert.deepEqual(errors.map((e) => e.line), [lineOf(base, '```steps', 2)]);
+  assert.match(errors[0].message, /### X/);
+  assert.doesNotMatch(errors[0].message, /ask option/);
+});
+
+test('error: a flow error in a level is reported once', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`flow\n\`\`\`\n\n\`\`\`steps\nX: x\n\`\`\`\n`;
+  const errors = errorsOf(text);
+  assert.equal(errors.filter((e) => /flow/.test(e.message)).length, 1);
+  assert.equal(errors.length, 1);
+});
+
+test('a ### line inside an indented code fence is text, not the start of details', () => {
+  const text = `${HEAD}## A One\n\nExample:\n\n   \`\`\`md\n### Not a section\n   \`\`\`\n\n\`\`\`flow\nX -> Y\n\`\`\`\n\n\`\`\`steps\nX: x\nY: y\n\`\`\`\n`;
+  assert.deepEqual(errorsOf(text), []);
+  const level = levelHtml(renderDoc(text, {}, {}).html, 'A');
+  assert.match(level.slice(0, level.indexOf('<svg')), /Not a section/);
+  assert.doesNotMatch(level, /class="am-steps-details"/);
+});
+
+test('a level heading keeps {meta="..."} as a doc page does, and span, rows and bare stay ignored', () => {
+  const text = EXAMPLE.replace('## A Order path', '## A Order path {meta="v1" bare span=2}');
+  const level = levelHtml(renderDoc(text, {}, {}).html, 'A');
+  assert.match(level, /<span class="am-panel-meta">v1<\/span>/);
+  assert.match(level, /<h2>Order path<\/h2>/);
+  assert.doesNotMatch(level, /am-panel--bare|am-span-wide/);
+});
+
+test('error: an explorer draft with no ## level', () => {
+  const text = `${HEAD}Just an intro.\n`;
+  const errors = errorsOf(text);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /at least one ## level/);
+  assert.equal(errors[0].line, lineOf(text, 'template: explorer'));
+});
+
+test('am help explorer prints the rules and an example that renders', async () => {
+  const out = [];
+  const code = await main(['help', 'explorer'], { stdout: { write: (s) => out.push(s) }, stderr: { write: () => {} }, env: { AM_NO_OPEN: '1' }, cwd: '.' });
+  const text = out.join('');
+  assert.equal(code, 0);
+  for (const part of ['template: explorer', '##', '###', 'flow', 'steps']) assert.ok(text.includes(part), part);
+  const example = text.match(/````md\n([\s\S]*?)\n````/)?.[1];
+  assert.ok(example, 'the help shows an example draft in a ````md block');
+  assert.deepEqual(errorsOf(example), []);
 });

@@ -71,7 +71,7 @@ const COLON_OPEN = /^ {0,3}(:{3,})\s*([A-Za-z][\w-]*)(?:\s+(.*?))?\s*$/;
 const COLON_CLOSE = /^ {0,3}(:{3,})\s*$/;
 // A fence indented by one to three spaces is still code in Markdown, though only a fence at column 0 opens a block here; a `:::`
 // line inside one stays text.
-const INDENTED_FENCE = /^ {1,3}(`{3,}|~{3,})/;
+export const INDENTED_FENCE = /^ {1,3}(`{3,}|~{3,})/;
 const PANEL_HEADING = /^##\s+(.+?)\s*$/;
 const ATTR_BLOCK = /\s*\{([^{}]*)\}\s*$/;
 // A leading capital is an ID only when the title after it does not start with a lowercase letter: "## A miss goes…" and

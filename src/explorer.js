@@ -7,7 +7,7 @@ import { ComponentError } from './components/error.js';
 import { parseFlow } from './components/flow.js';
 import { parseSteps, makeLink, stepsBlock, explainList, groupSvg, normalize } from './steps.js';
 import { checkSteps } from './steps-panel.js';
-import { frontmatterLine } from './parse.js';
+import { frontmatterLine, INDENTED_FENCE } from './parse.js';
 import { esc } from './svg/text.js';
 
 const isFence = (b, lang) => b.type === 'fence' && b.lang === lang;
@@ -16,7 +16,7 @@ const DETAILS_HEADING = /^###\s+(.+?)(?:\s+#+)?\s*$/;
 export const EXPLORER_EXAMPLE = '```flow LR\nShopper -> Storefront -> Checkout API\n```\n\n```steps\nStorefront: The shopper fills the cart.\nCheckout API: Prices the order.\n```\n\n### Checkout API\n\nThe details of this step.';
 
 // In an explorer level a ### line starts the details of the step it names, up to the next ### line or the end of the panel. A fenced
-// block belongs to the section it stands in. What comes before the first ### line is the level's own.
+// block belongs to the section it stands in, and a ### line inside a fence indented one to three spaces is text. What comes before the first ### line is the level's own.
 function splitDetails(blocks) {
   const own = [];
   const sections = [];
@@ -32,8 +32,16 @@ function splitDetails(blocks) {
       if (buffer.some((l) => l.trim())) (section?.blocks ?? own).push({ ...block, text: buffer.join('\n'), line: from });
       buffer = [];
     };
+    let fence = null;
     block.text.split('\n').forEach((text, k) => {
-      const heading = text.match(DETAILS_HEADING);
+      const mark = text.match(INDENTED_FENCE)?.[1];
+      const inside = fence !== null;
+      if (inside) {
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && !text.trim().slice(mark.length)) fence = null;
+      } else if (mark) {
+        fence = mark;
+      }
+      const heading = inside ? null : text.match(DETAILS_HEADING);
       if (!heading) {
         if (!buffer.length) from = block.line + k;
         buffer.push(text);
@@ -58,13 +66,30 @@ export function parseExplorer({ intro, panels }, problem) {
     if (first.has(title)) problem(`level ${panel.id} "${panel.title}" has the same title as level ${first.get(title).id} (L${first.get(title).line}); a node opens a level by its title, so give each level its own title`, panel.line);
     else first.set(title, panel);
 
-    const { own, sections } = splitDetails(panel.blocks);
+    const split = splitDetails(panel.blocks);
+    const { own } = split;
+    const sections = split.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isFence(b, 'steps')) }));
+    const holding = (lang) => split.sections.find((s) => s.blocks.some((b) => isFence(b, lang)));
     const [flow, ...moreFlows] = own.filter((b) => isFence(b, 'flow'));
     const [stepsFence, ...moreSteps] = own.filter((b) => isFence(b, 'steps'));
-    if (!flow) problem(`level ${panel.id} "${panel.title}" needs a flow: draw the level with one flow block`, panel.line);
+    const name = `level ${panel.id} "${panel.title}"`;
+    const under = (s) => `"### ${s.item}" (L${s.line}), which reads as the details of a step`;
+    const lost = [!flow && holding('flow'), !stepsFence && holding('steps')];
+    if (lost[0] && lost[0] === lost[1]) {
+      problem(`${name} has its flow and steps block under ${under(lost[0])}; put the level's flow and steps before its first ### line`, lost[0].line);
+    } else {
+      if (!flow && lost[0]) problem(`${name} has its flow under ${under(lost[0])}; put the level's flow before its first ### line`, lost[0].line);
+      else if (!flow) problem(`${name} needs a flow: draw the level with one flow block`, panel.line);
+      if (!stepsFence && lost[1]) problem(`${name} has its steps block under ${under(lost[1])}; put the level's steps block before its first ### line`, lost[1].line);
+      else if (!stepsFence) problem(`${name} needs a steps block: one line for each item, written as <item>: <explanation>`, panel.line);
+    }
     for (const b of moreFlows) problem('explorer: one flow per level; put a second diagram under a ### section of the step it explains, or in its own level', b.line);
-    if (!stepsFence) problem(`level ${panel.id} "${panel.title}" needs a steps block: one line for each item, written as <item>: <explanation>`, panel.line);
     for (const b of moreSteps) problem('explorer: one steps block per level', b.line);
+    if (stepsFence) {
+      for (const s of split.sections) {
+        for (const b of s.blocks.filter((x) => isFence(x, 'steps'))) problem(`explorer: a steps block belongs to the level, before its first ### line, not under "### ${s.item}"; one steps block per level`, b.line);
+      }
+    }
 
     let steps = [];
     if (stepsFence) {
@@ -115,7 +140,7 @@ function groupOf(model, item) {
 export function renderLevel(level, ctx, host, problem) {
   const { renderBlocks, renderBlock, RenderError } = host;
   const text = level.text.length ? `<div class="am-level-text">${renderBlocks(level.text, ctx)}</div>` : '';
-  const plain = () => [text, renderBlocks([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...(level.flow ? [level.flow] : [])], ctx)].filter(Boolean).join('\n');
+  const plain = (withFlow = true) => [text, renderBlocks([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...(withFlow && level.flow ? [level.flow] : [])], ctx)].filter(Boolean).join('\n');
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
 
@@ -126,7 +151,7 @@ export function renderLevel(level, ctx, host, problem) {
   } catch (err) {
     if (!(err instanceof RenderError) || !ctx.errors) throw err;
     ctx.errors.push(err);
-    return plain();
+    return plain(false);
   }
   checkSteps(level.steps, { link, hasDiagram: true, codeHtml: null }, (message, step) => problem(message, level.stepsFence.line + step.line, 'steps'));
 
@@ -142,3 +167,44 @@ export function renderLevel(level, ctx, host, problem) {
   const pair = `<div class="am-steps-diagram">${groupSvg(diagram)}</div>${explainList(level.steps, ctx.ui, entries)}`;
   return [text, stepsBlock(pair, level.steps, ctx.ui, 'explain')].filter(Boolean).join('\n');
 }
+
+export const EXPLORER_HELP = `explorer — render a draft as an interactive architecture viewer (template: explorer)
+
+Rules:
+- Every ## panel is a level; the first level is the overview. A level holds one flow and one steps block, before its first ### line.
+- The steps block (<item>: <explanation>, one line per item) sets the order of the list and gives each item a one-line summary. Each item is a node of the flow, written as the node is.
+- A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
+- A node whose name is the title of another level opens that level.
+
+The page is a one-column Document view with every level, diagram and detail (also in print, export and without JavaScript). cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
+
+am render reports, with the draft line: a level without a flow or a steps block, or with a second one; a ### section that names no step, or a second one for the same step; two levels with the same title; a step written with line numbers; a draft with no ## level.
+
+Example:
+\`\`\`\`md
+---
+template: explorer
+title: Checkout service
+---
+Every order goes through the checkout service.
+
+## A Order path
+
+\`\`\`flow LR
+Shopper -> Storefront -> Checkout API
+Checkout API -> Payments
+\`\`\`
+
+\`\`\`steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Prices the order and asks for the payment.
+Payments: Authorizes the card.
+\`\`\`
+
+### Checkout API
+
+\`\`\`kv
+Input: cart, shipping address
+Timeout: 10 s for each call to Payments
+\`\`\`
+\`\`\`\``;

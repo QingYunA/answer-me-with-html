@@ -31,6 +31,7 @@ export const inlineAssets = {
         `export const STEPS_CSS = ${JSON.stringify(read('../src/themes/steps.css'))};`,
         `export const STEPS_JS = ${JSON.stringify(read('../src/runtime/steps.js'))};`,
         `export const EXPLORER_CSS = ${JSON.stringify(read('../src/themes/explorer.css'))};`,
+        `export const EXPLORER_JS = ${JSON.stringify(read('../src/runtime/explorer.js'))};`,
         `export const UPDATE_CSS = ${JSON.stringify(read('../src/themes/update.css'))};`,
         `export const UPDATE_JS = ${JSON.stringify(read('../src/runtime/update.js'))};`,
         `export const LIVE_JS = ${JSON.stringify(read('../src/runtime/live.js'))};`,
