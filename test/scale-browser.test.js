@@ -136,6 +136,7 @@ let tmp;
 let chrome;
 let cdp;
 let session;
+let probe;
 let file;
 let rtlFile;
 
@@ -175,10 +176,33 @@ const openFile = async (path, width) => {
   await evaluate('document.fonts.ready.then(() => true)');
 };
 const open = (width) => openFile(file, width);
+// Chrome sends one page's localStorage writes and the next page's first read over separate channels with no order between them,
+// so a page opened right after a write can read the old value on a busy machine. A second tab that loads the page and sees
+// the value shows the write has landed.
+let probeLoads = 0;
+const probeEvaluate = async (expression) => {
+  const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, probe);
+  return r.result.value;
+};
+const storedScale = async (expected, what, timeout = 5000) => {
+  const t0 = Date.now();
+  for (;;) {
+    const query = `?probe=${++probeLoads}`;
+    await cdp.send('Page.navigate', { url: pathToFileURL(file).href + query }, probe);
+    while (!(await probeEvaluate(`location.search === '${query}' && document.readyState === 'complete'`))) {
+      if (Date.now() - t0 > timeout) throw new Error(`timed out waiting for ${what}`);
+      await wait(10);
+    }
+    if ((await probeEvaluate("localStorage.getItem('am-scale')")) === expected) return;
+    if (Date.now() - t0 > timeout) throw new Error(`timed out waiting for ${what}`);
+    await wait(25);
+  }
+};
 // A page with no stored choice, whatever an earlier test left in this profile.
 const fresh = async (width) => {
   await open(width);
   await evaluate("localStorage.removeItem('am-scale')");
+  await storedScale(null, 'the stored choice to clear');
   await open(width);
 };
 
@@ -198,6 +222,10 @@ before(async () => {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   ({ sessionId: session } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
   await page('Page.enable');
+  const { targetId: probeTarget } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  ({ sessionId: probe } = await cdp.send('Target.attachToTarget', { targetId: probeTarget, flatten: true }));
+  // The tab opened last is the one in front, and a key event sent to a tab behind it is never acknowledged.
+  await cdp.send('Target.activateTarget', { targetId });
 });
 
 after(async () => {
@@ -324,6 +352,7 @@ test('e2e scale: a reload restores the reader\'s stored choice', { skip: SKIP, t
   await click('scale-up');
   const chosen = await state();
   assert.ok(Math.abs(chosen.scale - 1.1) < 1e-9, `two clicks reach 1.1, got ${chosen.scale}`);
+  await storedScale('1.1', 'the choice to be stored');
 
   await open(DESKTOP);
   const restored = await state();
