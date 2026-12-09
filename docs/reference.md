@@ -370,7 +370,7 @@ What the reader can do:
 |---|---|
 | Click or tap a node, or an entry in the item list | Selects it. The node, its direct neighbors and the edges between them stay at full strength and the rest dims. The sidebar shows the summary, the details and the related nodes, each with the direction and the label of its edge. |
 | Click a related node in the sidebar | Selects that node. |
-| Double-click a node that opens a level, or press **Open** in the sidebar | Opens that level. The breadcrumb grows by one entry. A node that opens a level has a second outline behind it, like a stack of cards. |
+| Double-click a node that opens a level, or press **Open** in the sidebar | Opens that level, and the breadcrumb shows its chain of parents. A node that opens a level has a second outline behind it, like a stack of cards. |
 | ← or →, **Previous** or **Next** | Moves through the steps in `steps` order. |
 | **Play** | Selects each step in turn, every 1.6 seconds. Any click, tap or key press stops it. |
 | Esc | Clears the selection. With nothing selected, opens the parent level. |
@@ -379,7 +379,7 @@ What the reader can do:
 | An address such as `page.html#B/Pack` | Opens level B with Pack selected. Opening a level adds a history entry, so Back returns to the level before. |
 | **Document view** | Shows every level and every detail in one column. **Explorer view** switches back. |
 
-- The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order; a level no node opens has the overview as its parent. Esc goes up one parent.
+- The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order. A level that this walk does not reach has the overview as its parent. Esc goes up one parent.
 - With nothing selected, the sidebar lists every item of the level in `steps` order, with a heading for each `group` of the diagram, and shows the text of the level.
 - When the edges of a level form a loop, the layout keeps the chain you wrote first in reading order, and the edge written later is the one drawn backwards. In level B above, Pick list, Pick, Pack, Label and Ship read from top to bottom although `Ship --> Pick list` closes a loop. Only explorer pages do this.
 - The diagram fits the canvas when a level opens. It never scales node text below about 11 px, so a large diagram opens at that scale and the reader pans. Selecting a node by any means brings it into view.

@@ -209,7 +209,7 @@ Rules:
 - A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
 - A node whose name equals the title of another level opens that level: in the example, the node Fulfilment of level A opens level B.
 
-With JavaScript the page opens in the explorer view: a canvas with the diagram of one level, a sidebar, and the levels as tabs. A node that opens a level has a second outline behind it. A double-click on it, or Open in the sidebar, opens the level; the breadcrumb shows where you are and each crumb opens its level; Esc clears the selection, then opens the parent level. The address follows the page: page.html#B opens level B and page.html#B/Pack selects Pack in it.
+With JavaScript the page opens in the explorer view: a canvas with the diagram of one level, a sidebar, and the levels as tabs. A node that opens a level has a second outline behind it. A double-click on it, or Open in the sidebar, opens the level; the breadcrumb shows where you are, and a click on a level above opens it; Esc clears the selection, then opens the parent level. The address follows the page: page.html#B opens level B and page.html#B/Pack selects Pack in it.
 Print, export and a page without JavaScript show the Document view instead: one column with every level, diagram and detail. cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
 
 am render reports, with the draft line: a level without a flow or a steps block, or with a second one; a ### section that names no step, or a second one for the same step; two levels with the same title; a step written with line numbers; a draft with no ## level.
