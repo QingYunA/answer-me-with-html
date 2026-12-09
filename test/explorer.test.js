@@ -75,7 +75,7 @@ const warningsOf = (text) => renderDoc(text, {}, {}).stats.componentWarnings;
 
 // The markup of one level, from its opening tag to the next level (or the end of the page).
 const levelHtml = (html, id) => {
-  const start = html.indexOf(`<section class="am-panel" id="panel-${id}" data-level="${id}">`);
+  const start = html.indexOf(`<section class="am-panel" id="panel-${id}" data-level="${id}"`);
   assert.notEqual(start, -1, `level ${id} is on the page`);
   const next = html.indexOf('<section class="am-panel"', start + 1);
   return html.slice(start, next === -1 ? undefined : next);
@@ -340,6 +340,9 @@ test('am help explorer prints the rules and an example that renders', async () =
   const example = text.match(/````md\n([\s\S]*?)\n````/)?.[1];
   assert.ok(example, 'the help shows an example draft in a ````md block');
   assert.deepEqual(errorsOf(example), []);
+  assert.match(text, /A node whose name equals the title of another level opens that level/);
+  assert.match(text, /page\.html#B\/Pack/);
+  assert.match(renderDoc(example, {}, {}).html, /data-key="Fulfilment"[^>]*data-drill="B"/);
 });
 
 const readCss = (name) => readFileSync(new URL(`../src/themes/${name}`, import.meta.url), 'utf8');
@@ -370,4 +373,71 @@ test('explorer view: its styles use only color, font and size tokens the page al
   const known = new Set([...used(readCss('base.css')), ...used(readCss('steps.css'))]);
   const unknown = [...used(readCss('explorer.css'))].filter((t) => !known.has(t));
   assert.deepEqual(unknown, []);
+});
+
+const nodeTag = (html, name) => html.match(new RegExp(`<g class="am-node[^"]*" data-key="${name}"[^>]*>`))?.[0];
+const parentsOf = (text) => Object.fromEntries([...renderDoc(text, {}, {}).html.matchAll(/<section class="am-panel" id="panel-(\w)" data-level="\w"( data-parent="(\w)")?>/g)].map((m) => [m[1], m[3] ?? null]));
+const levelDraft = (id, title, nodes) => `## ${id} ${title}\n\n\`\`\`flow\n${nodes.join(' -> ')}\n\`\`\`\n\n\`\`\`steps\n${nodes[0]}: first\n\`\`\`\n`;
+
+test('explorer: a node named like another level opens it, a node never opens its own level, and a sheet page marks nothing', () => {
+  const { html } = renderDoc(EXAMPLE, {}, {});
+  const a = levelHtml(html, 'A');
+  assert.match(nodeTag(a, 'Fulfilment'), / data-drill="B"/);
+  assert.equal(a.match(/data-drill=/g).length, 1);
+  assert.match(a, /<g class="am-node am-node--rect" data-key="Fulfilment"[^>]*><rect class="am-node-stack"/);
+  assert.doesNotMatch(levelHtml(html, 'B'), /data-drill=|am-node-stack/);
+  const own = renderDoc(EXAMPLE.replace('Ship --> Pick list: next order', 'Ship --> Fulfilment'), {}, {}).html;
+  assert.doesNotMatch(levelHtml(own, 'B'), /data-drill=/);
+  const sheet = renderDoc(EXAMPLE.replace('template: explorer', 'template: sheet'), {}, {}).html;
+  assert.doesNotMatch(sheet, /data-drill=|am-node-stack/);
+});
+
+test('explorer: a level is opened from the level the walk over the drill links reaches it from first; a cycle and an unlinked level keep the tree', () => {
+  const draft = [
+    HEAD,
+    levelDraft('A', 'Overview', ['Start', 'Billing', 'Shipping']),
+    levelDraft('B', 'Billing', ['Invoice', 'Ledger']),
+    levelDraft('C', 'Shipping', ['Parcel', 'Ledger', 'Billing']),
+    levelDraft('D', 'Ledger', ['Entry', 'Billing', 'Overview']),
+    levelDraft('E', 'Elsewhere', ['Nothing']),
+  ].join('\n');
+  assert.deepEqual(parentsOf(draft), { A: null, B: 'A', C: 'A', D: 'B', E: 'A' });
+  const loop = [HEAD, levelDraft('A', 'One', ['Go', 'Two']), levelDraft('B', 'Two', ['Back', 'One'])].join('\n');
+  assert.deepEqual(parentsOf(loop), { A: null, B: 'A' });
+});
+
+test('explorer: a node opens a level only when its name is the title', () => {
+  const draft = [HEAD, levelDraft('A', 'One', ['Go', 'two']), levelDraft('B', 'Two', ['Here', 'There'])].join('\n');
+  assert.doesNotMatch(renderDoc(draft, {}, {}).html, /data-drill=/);
+});
+
+test('explorer: the diagram keeps the source text of its subtitles and edge labels, and a sheet page does not', () => {
+  const text = `${HEAD}## A One\n\n\`\`\`flow LR\nAPI | 网关 and the 缓存 layer -> Store | one line\\ntwo lines: 写入 to disk\nStore --> Disk: slow\n\`\`\`\n\n\`\`\`steps\nAPI: first\n\`\`\`\n`;
+  const { html } = renderDoc(text, {}, {});
+  assert.match(nodeTag(html, 'API'), / data-sub="网关 and the 缓存 layer"/);
+  assert.match(nodeTag(html, 'Store'), / data-sub="one line\\ntwo lines"/);
+  assert.doesNotMatch(nodeTag(html, 'Disk'), /data-sub/);
+  assert.match(html, / data-from="API" data-to="Store" data-label="写入 to disk">/);
+  assert.match(html, / data-from="Store" data-to="Disk" data-label="slow">/);
+  const sheet = renderDoc(text.replace('template: explorer', 'template: sheet'), {}, {}).html;
+  assert.doesNotMatch(sheet, /data-sub|data-label/);
+});
+
+const rowsOf = (html) => Object.fromEntries([...html.matchAll(/<g class="am-node[^>]*data-key="([^"]+)"[^>]*>(?:<[^>]*am-node-stack[^>]*>)*<(?:rect|path|polygon) class="am-node-shape" (?:x="[\d.-]+" y="([\d.-]+)"|d="M[\d.-]+,([\d.-]+))/g)].map((m) => [m[1], Number(m[2] ?? m[3])]));
+const FLOW_B = 'Pick list -> Pick -> Pack -> Label -> Ship\nScanner -> Pack: scan\nShip --> Pick list: next order';
+
+test('explorer: a loop keeps the chain that is written first in reading order, and a sheet page lays the same flow out as before', () => {
+  const rows = rowsOf(levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'B'));
+  const chain = ['Pick list', 'Pick', 'Pack', 'Label', 'Ship'].map((k) => rows[k]);
+  assert.ok(chain.every((y, i) => i === 0 || y > chain[i - 1]), `top to bottom: ${chain}`);
+  const sheet = rowsOf(renderDoc(`---\ntemplate: sheet\nlang: en\nstyle: off\n---\n## A One\n\n\`\`\`flow TB\n${FLOW_B}\n\`\`\`\n`, {}, {}).html);
+  assert.ok(sheet['Pick list'] > sheet.Ship, 'sheet: the loop turns the chain upside down');
+});
+
+test('explorer: a loop edge is drawn from its start to its end, against the direction of the diagram', () => {
+  const b = levelHtml(renderDoc(EXAMPLE, {}, {}).html, 'B');
+  const edge = b.match(/data-from="Ship" data-to="Pick list"[^>]*><path class="am-edge[^"]*" d="M([\d.-]+),([\d.-]+)/);
+  assert.ok(edge, 'the Ship to Pick list edge is drawn');
+  const rows = rowsOf(b);
+  assert.ok(Math.abs(Number(edge[2]) - rows.Ship) < Math.abs(Number(edge[2]) - rows['Pick list']), 'it starts nearer Ship');
 });

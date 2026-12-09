@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openPage } from '../src/chrome.js';
 import { writePngSlices } from '../src/export.js';
 import { renderDoc } from '../src/render.js';
@@ -317,6 +317,8 @@ Four: Fourth.
 const ENGLISH_SUB = 'a rather long subtitle that has to wrap over several lines of the node box';
 const CHINESE_SUB = '这是一个相当长的副标题需要在节点框里换成好几行才能够完整放下';
 const KOREAN_SUB = '이 부제목은 노드 상자 안에서 여러 줄로 나뉘어야 할 만큼 꽤 길게 쓴 문장입니다';
+const THAI_SUB = 'หัวข้อย่อยนี้ยาวพอที่จะต้องขึ้นบรรทัดใหม่หลายครั้งภายในกล่องโหนดของแผนภาพ';
+const MIXED_SUB = '网关 gateway handles all of the 外部 requests 并且 记录 每个 请求的 日志 信息 for the 审计 team';
 const LABELS = `---
 template: explorer
 lang: en
@@ -328,6 +330,8 @@ style: off
 Alpha | ${ENGLISH_SUB} -> Beta | ${CHINESE_SUB}
 Beta -> Gamma: first\\nsecond
 Gamma -> Delta | ${KOREAN_SUB}
+Delta -> Epsilon | ${THAI_SUB}
+Epsilon -> Zeta | ${MIXED_SUB}
 \`\`\`
 
 \`\`\`steps
@@ -335,6 +339,60 @@ Alpha: First.
 Beta: Second.
 Gamma: Third.
 Delta: Fourth.
+Epsilon: Fifth.
+Zeta: Sixth.
+\`\`\`
+`;
+
+const DEEP = `---
+template: explorer
+lang: en
+style: off
+---
+## A Overview
+
+\`\`\`flow LR
+Web -> Billing -> Mail
+\`\`\`
+
+\`\`\`steps
+Web: The shop.
+Billing: Charges the card.
+Mail: Sends the receipt.
+\`\`\`
+
+## B Billing
+
+\`\`\`flow LR
+Invoice -> Ledger -> Tax
+\`\`\`
+
+\`\`\`steps
+Invoice: Makes the invoice.
+Ledger: Books it.
+Tax: Adds the tax.
+\`\`\`
+
+## C Ledger
+
+\`\`\`flow LR
+Entry -> Post
+\`\`\`
+
+\`\`\`steps
+Entry: Writes the entry.
+Post: Posts it.
+\`\`\`
+
+## D Archive
+
+\`\`\`flow LR
+Old -> Older
+\`\`\`
+
+\`\`\`steps
+Old: Not linked from anywhere.
+Older: Even older.
 \`\`\`
 `;
 
@@ -359,6 +417,41 @@ D: Fourth.
 \`\`\`
 `;
 
+const IMAGE = fileURLToPath(new URL('../docs/images/text-vs-page.png', import.meta.url));
+const LIGHTBOX = `---
+template: explorer
+lang: en
+style: off
+---
+## A Overview
+
+\`\`\`flow LR
+Gateway -> Worker
+\`\`\`
+
+\`\`\`steps
+Gateway: Takes the requests.
+Worker: Does the work.
+\`\`\`
+
+### Gateway
+
+![The gateway](${IMAGE})
+
+## B Worker
+
+![The worker](${IMAGE})
+
+\`\`\`flow LR
+Queue -> Job
+\`\`\`
+
+\`\`\`steps
+Queue: Holds the work.
+Job: Runs it.
+\`\`\`
+`;
+
 let browser;
 const pages = {};
 const send = (method, params) => browser.page(method, params);
@@ -368,20 +461,26 @@ const q = (sel) => JSON.stringify(sel);
 
 before(async () => {
   if (SKIP) return;
-  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS };
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS, labelsRtl: LABELS.replace('lang: en', 'lang: he'), deep: DEEP, deepHebrew: DEEP.replace('lang: en', 'lang: he'), lightbox: LIGHTBOX };
   for (const [name, source] of Object.entries(sources)) {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
   }
+  pages.commentsOpen = join(tmp, 'comments-open.html');
+  writeFileSync(pages.commentsOpen, renderDoc(EXAMPLE, {}, {}, { commentsOpen: true }).html);
   browser = await openPage('about:blank', { width: 1440, height: 900 });
 });
 after(async () => { await browser?.close(); });
 
-async function load(name, { width = 1440, height = 900, reduced = true } = {}) {
+async function load(name, { width = 1440, height = 900, reduced = true, hash = '' } = {}) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+  if (hash) {
+    await send('Page.navigate', { url: 'about:blank' });
+    await wait(100);
+  }
   await ev('window.amOld = true');
-  await send('Page.navigate', { url: pathToFileURL(pages[name]).href });
+  await send('Page.navigate', { url: pathToFileURL(pages[name]).href + hash });
   const ready = "window.amOld !== true && document.readyState === 'complete' && document.documentElement.classList.contains('am-ex')";
   for (const until = Date.now() + 10000; !(await ev(ready).catch(() => false)); await wait(50)) {
     assert.ok(Date.now() < until, 'the explorer page loaded within 10 s');
@@ -700,6 +799,15 @@ test('Document view and Explorer view switch with a class and copy no element', 
   assert.equal(await text('[data-am="view"]'), 'Document view');
 });
 
+test('with comments_open on, Explorer view keeps the comment boxes hidden and Document view shows them open', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('commentsOpen');
+  assert.equal(await shown('.am-ex-current .am-comment'), false, 'no comment box in Explorer view');
+  await click('[data-am="view"]');
+  assert.ok(await shown('.am-panel .am-comment'), 'Document view shows the open box');
+  await click('[data-am="view"]');
+  assert.equal(await shown('.am-ex-current .am-comment'), false, 'and Explorer view hides it again');
+});
+
 test('with reduced motion nothing transitions; without it the page does', { skip: SKIP, timeout: 120000 }, async () => {
   const moving = "[...document.querySelectorAll('.am-ex *')].filter((el) => getComputedStyle(el).transitionDuration.split(',').some((d) => parseFloat(d) > 0)).length";
   await load('example', { reduced: true });
@@ -908,14 +1016,18 @@ test('the related row and its aria-label carry every line of an edge label', { s
   ]);
 });
 
-test('a subtitle that wraps over several lines shows whole in the sidebar, English and Korean with their spaces and Chinese without any', { skip: SKIP, timeout: 120000 }, async () => {
-  await load('labels');
-  for (const [name, expected] of [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB], ['Delta', KOREAN_SUB]]) {
-    assert.ok(await ev(`document.querySelectorAll(${q(node(name))} + ' .am-node-sub').length`) > 1, `${name}: the subtitle wraps`);
-    await click(node(name));
-    assert.equal(await text('.am-ex-current .am-ex-sub'), expected);
-  }
-});
+const SUBTITLES = [['Alpha', ENGLISH_SUB], ['Beta', CHINESE_SUB], ['Delta', KOREAN_SUB], ['Epsilon', THAI_SUB], ['Zeta', MIXED_SUB]];
+
+for (const [page, name] of [['labels', 'a left-to-right'], ['labelsRtl', 'a right-to-left']]) {
+  test(`${name} page: a subtitle that wraps over several lines shows in the sidebar exactly as it was written`, { skip: SKIP, timeout: 120000 }, async () => {
+    await load(page);
+    for (const [key, expected] of SUBTITLES) {
+      assert.ok(await ev(`document.querySelectorAll(${q(node(key))} + ' .am-node-sub').length`) > 1, `${key}: the subtitle wraps`);
+      await click(node(key));
+      assert.equal(await text('.am-ex-current .am-ex-sub'), expected, key);
+    }
+  });
+}
 
 test('opening a level adopts the step its steps block already holds', { skip: SKIP, timeout: 120000 }, async () => {
   await load('example');
@@ -935,4 +1047,249 @@ test('opening a level adopts the step its steps block already holds', { skip: SK
   assert.equal(await ev(SELECTED), null);
   assert.equal(await stepped(), null, 'the steps block is clear too');
   assert.ok(await shown('.am-ex-current .am-ex-list-head'));
+});
+
+const LEVEL = "document.querySelector('.am-ex-current')?.dataset.level";
+const CRUMBS = "[...document.querySelectorAll('.am-ex-crumbs li > *')].map((c) => [c.tagName.toLowerCase(), c.textContent, c.getAttribute('aria-current')])";
+const TABS = "[...document.querySelectorAll('.am-ex-tabs button')].map((b) => b.getAttribute('aria-current'))";
+const HASH = 'decodeURIComponent(location.hash)';
+const LIVE = "document.querySelector('main > [aria-live]').textContent";
+const STACK = (name) => `(() => { const s = document.querySelector(${q(`g.am-node[data-key=${JSON.stringify(name)}] .am-node-stack`)}); return !!s && getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().height > 0; })()`;
+
+test('a drill node has a second outline behind it in the explorer view only', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  assert.equal(await ev(STACK('Fulfilment')), true);
+  assert.equal(await ev("document.querySelectorAll('.am-ex-current .am-node-stack').length"), 1, 'only the node that opens a level');
+  assert.equal(await ev(STACK('Payments')), false);
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  assert.equal(await ev(STACK('Fulfilment')), false, 'the Document view keeps plain nodes');
+});
+
+test('a double-click on a drill node opens its level; the tabs, the breadcrumb and the announcement follow', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  assert.deepEqual(await ev(CRUMBS), [['span', 'AOrder path', 'page']]);
+  await click(node('Fulfilment'), 2);
+  assert.equal(await ev(LEVEL), 'B');
+  assert.deepEqual(await ev(TABS), [null, 'page']);
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOrder path', null], ['span', 'BFulfilment', 'page']]);
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await ev(LIVE), 'Opened level B: Fulfilment');
+  await click('.am-ex-current g.am-node[data-key="Pack"]', 2);
+  assert.equal(await ev(LEVEL), 'B', 'a double-click on a node that opens nothing stays');
+  const before = await ev(SCALE);
+  await click('.am-ex-current .am-steps-diagram', 2);
+  assert.ok(await ev(`${SCALE} > 0`) && before > 0, 'a double-click on the canvas background still fits');
+});
+
+test('Open in the sidebar opens the level of the selected drill node, with the keyboard too', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example');
+  await click(node('Payments'));
+  assert.equal(await shown('.am-ex-current .am-ex-open'), false, 'a node that opens nothing has no Open');
+  await click(node('Fulfilment'));
+  assert.equal(await shown('.am-ex-current .am-ex-open'), true);
+  assert.equal(await text('.am-ex-current .am-ex-open'), 'Open');
+  assert.equal(await ev("document.querySelector('.am-ex-current .am-ex-open').getAttribute('aria-label')"), 'Open Fulfilment');
+  await click('.am-ex-current .am-ex-open');
+  assert.equal(await ev(LEVEL), 'B');
+  assert.deepEqual(await ev(TABS), [null, 'page']);
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOrder path', null], ['span', 'BFulfilment', 'page']]);
+  await load('example');
+  await click(node('Fulfilment'));
+  await ev("document.querySelector('.am-ex-current .am-ex-open').focus()");
+  await ENTER();
+  assert.equal(await ev(LEVEL), 'B', 'Enter opens it');
+  await load('example');
+  await click(node('Fulfilment'));
+  await ev("document.querySelector('.am-ex-current .am-ex-open').focus()");
+  await key(' ', 32, ' ');
+  assert.equal(await ev(LEVEL), 'B', 'Space opens it');
+});
+
+test('the breadcrumb is the chain of parents, and each crumb opens its level, however the level was opened', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deep');
+  await click(node('Billing'), 2);
+  await click(node('Ledger'), 2);
+  assert.equal(await ev(LEVEL), 'C');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOverview', null], ['button', 'BBilling', null], ['span', 'CLedger', 'page']]);
+  await click('.am-ex-crumbs li:nth-child(2) button');
+  assert.equal(await ev(LEVEL), 'B');
+  assert.deepEqual(await ev(TABS), [null, 'page', null, null]);
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOverview', null], ['span', 'BBilling', 'page']]);
+  await click('.am-ex-tabs button:nth-child(4)');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOverview', null], ['span', 'DArchive', 'page']], 'a level no node opens hangs under the overview');
+  await click('.am-ex-tabs button:nth-child(3)');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOverview', null], ['button', 'BBilling', null], ['span', 'CLedger', 'page']], 'a tab opens it too');
+  await ev("document.querySelector('.am-ex-crumbs li:nth-child(1) button').focus()");
+  await ENTER();
+  assert.equal(await ev(LEVEL), 'A', 'Enter on a crumb opens it');
+  assert.deepEqual(await ev(CRUMBS), [['span', 'AOverview', 'page']]);
+});
+
+test('Esc clears the selection first, then opens the parent level, and does nothing at the overview', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deep');
+  await ESC();
+  assert.equal(await ev(LEVEL), 'A', 'nothing selected at the overview: nothing happens');
+  await click(node('Billing'), 2);
+  await click(node('Ledger'), 2);
+  await click(node('Entry'));
+  assert.equal(await ev(SELECTED), 'Entry');
+  await ESC();
+  assert.equal(await ev(SELECTED), null, 'the first Esc clears the selection');
+  assert.equal(await ev(LEVEL), 'C');
+  await ESC();
+  assert.equal(await ev(LEVEL), 'B', 'the second opens the parent');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOverview', null], ['span', 'BBilling', 'page']]);
+  await click('.am-ex-current .am-steps-list > li[data-item="Tax"] .am-steps-entry');
+  assert.equal(await ev(SELECTED), 'Tax');
+  await ESC();
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', null], 'Esc with the focus in the item list clears the selection and stays');
+  await ESC();
+  await ESC();
+  assert.equal(await ev(LEVEL), 'A');
+});
+
+test('the address holds the level and the node: opening a level pushes an entry, selecting a node replaces it, and Back and Forward restore without pushing', { skip: SKIP, timeout: 120000 }, async () => {
+  await send('Page.resetNavigationHistory');
+  await load('example');
+  const length = () => ev('history.length');
+  const first = await length();
+  await click(node('Fulfilment'));
+  assert.equal(await ev(HASH), '#A/Fulfilment');
+  assert.equal(await length(), first, 'a selection replaces the entry');
+  await click('.am-ex-current .am-ex-open');
+  assert.equal(await ev(HASH), '#B');
+  assert.equal(await length(), first + 1, 'opening a level pushes one');
+  await click(node('Pick list'));
+  assert.equal(await ev('location.hash'), '#B/Pick%20list', 'the node is encoded');
+  assert.equal(await length(), first + 1);
+  await ev('history.back()');
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', 'Fulfilment'], 'Back restores the level and the node');
+  assert.equal(await length(), first + 1, 'and pushes nothing');
+  assert.deepEqual(await ev(TABS), ['page', null]);
+  assert.deepEqual(await ev(CRUMBS), [['span', 'AOrder path', 'page']]);
+  await ev('history.forward()');
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pick list']);
+  await ESC();
+  assert.equal(await ev(HASH), '#B', 'clearing the selection writes the level');
+  await ESC();
+  assert.equal(await ev(HASH), '#A', 'Esc to the parent writes it');
+  assert.equal(await length(), first + 2);
+});
+
+test('an address opens its level and selects its node; an unknown level or node opens the overview with nothing selected', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { hash: '#B/Pack' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pack']);
+  assert.equal(await text('.am-ex-current .am-ex-name'), '3Pack');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOrder path', null], ['span', 'BFulfilment', 'page']]);
+  assert.ok(await shown('.am-ex-current g.am-node.am-ex-sel'));
+  await load('example', { hash: '#B/Pick%20list' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pick list']);
+  await load('example', { hash: '#A/Fulfilment' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', 'Fulfilment']);
+  await load('example', { hash: '#B' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', null]);
+  for (const hash of ['#Z', '#B/Nope', '#B/%E0%A4%A', '#panel-B', '#']) {
+    await load('example', { hash });
+    assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', null], hash);
+  }
+  await load('example');
+  await ev("location.hash = '#B/Pack'");
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pack'], 'an address typed into the page follows too');
+  await ev("location.hash = '#nowhere'");
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', null]);
+});
+
+test('in the Document view the page leaves the address alone, and its anchors work', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deep');
+  await click(node('Billing'), 2);
+  assert.equal(await ev(HASH), '#B');
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  assert.equal(await ev(HASH), '#B');
+  await ev("document.querySelector('.am-toc a[href=\"#panel-C\"]').click()");
+  await wait(300);
+  assert.equal(await ev('location.hash'), '#panel-C', 'the outline link keeps its own address');
+  assert.equal(await ev(LEVEL), 'B', 'the explorer state is not touched');
+  assert.ok(await ev("document.getElementById('panel-C').getBoundingClientRect().top < innerHeight"), 'and the page scrolled to the level');
+  await ev("location.hash = '#D'");
+  await wait(200);
+  assert.equal(await ev(LEVEL), 'B', 'an address change is not followed in the Document view');
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  assert.equal(await ev(HASH), '#B', 'back in the explorer view the address says where the page is');
+});
+
+test('on a right-to-left page the breadcrumb mirrors with the header', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deepHebrew');
+  await click(node('Billing'), 2);
+  await click(node('Ledger'), 2);
+  const at = await ev("[...document.querySelectorAll('.am-ex-crumbs li')].map((li) => { const r = li.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })");
+  assert.equal(at.length, 3);
+  assert.ok(at[0][0] > at[1][0] && at[1][0] > at[2][0], `the first crumb is on the right: ${JSON.stringify(at)}`);
+  assert.equal(await ev("getComputedStyle(document.querySelector('.am-ex-crumbs li + li'), '::before').content"), '"\u203A"', 'the left-to-right separator, which the bidi algorithm mirrors on a right-to-left page');
+  assert.equal(await ev(LIVE), 'נפתחה רמה C: Ledger');
+});
+
+test('with reduced motion opening a level runs no transition, and Tab reaches every crumb and Open', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deep', { reduced: true });
+  await click(node('Billing'), 2);
+  await click(node('Ledger'), 2);
+  const moving = "[...document.querySelectorAll('.am-ex *')].filter((el) => getComputedStyle(el).transitionDuration.split(',').some((d) => parseFloat(d) > 0)).length";
+  assert.equal(await ev(moving), 0);
+  const focused = "(() => { const el = document.activeElement; return [el.className, el.textContent]; })()";
+  await ev("document.querySelector('.am-ex-play').focus()");
+  await key('Tab', 9);
+  assert.deepEqual(await ev(focused), ['am-ex-crumb', 'AOverview']);
+  await key('Tab', 9);
+  assert.deepEqual(await ev(focused), ['am-ex-crumb', 'BBilling']);
+  await ev("document.querySelector('.am-ex-crumbs li:nth-child(1) button').click()");
+  await click(node('Billing'));
+  await ev("document.querySelector('.am-ex-current .am-ex-back').focus()");
+  await key('Tab', 9);
+  assert.deepEqual(await ev(focused), ['am-ex-open am-btn', 'Open']);
+});
+
+test('an open image lightbox or Export menu takes Esc for itself: the level and the selection stay', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('lightbox');
+  const open = "!document.querySelector('.am-image-lightbox').hidden";
+  const menuOpen = "document.getElementById('am-export').matches(':popover-open')";
+  const showImage = async () => {
+    await ev("document.querySelector('.am-ex-current img').scrollIntoView({ block: 'center' })");
+    await click('.am-ex-current img');
+    assert.equal(await ev(open), true, 'the image opens in the lightbox');
+  };
+  await click(node('Gateway'));
+  await showImage();
+  await ESC();
+  assert.equal(await ev(open), false, 'Esc closes the lightbox');
+  assert.equal(await ev(SELECTED), 'Gateway', 'and the node stays selected');
+  await click('.am-ex-tabs button:nth-child(2)');
+  await showImage();
+  await ESC();
+  assert.equal(await ev(open), false);
+  assert.deepEqual([await ev(LEVEL), await ev('location.hash')], ['B', '#B'], 'level B stays open');
+  await click('[data-am="export"]');
+  assert.equal(await ev(menuOpen), true, 'the Export menu opens');
+  await ESC();
+  assert.equal(await ev(menuOpen), false, 'Esc closes the menu');
+  assert.equal(await ev(LEVEL), 'B', 'and level B stays open');
+  await ESC();
+  assert.equal(await ev(LEVEL), 'A', 'the next Esc opens the parent level');
+});
+
+test('Back stops Play, also when the address it restores is on the same level', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { hash: '#A' });
+  await ev("location.hash = '#A/Payments'");
+  for (const until = Date.now() + 3000; (await ev(SELECTED)) !== 'Payments' && Date.now() < until; await wait(50));
+  assert.equal(await ev(SELECTED), 'Payments');
+  await click('.am-ex-play');
+  assert.equal(await text('.am-ex-play'), 'Stop', 'Play runs');
+  await ev('history.back()');
+  for (const until = Date.now() + 3000; (await ev('location.hash')) !== '#A' && Date.now() < until; await wait(50));
+  await wait(2000);
+  assert.equal(await ev('location.hash'), '#A', 'no step of Play replaces the address that Back restored');
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await text('.am-ex-play'), 'Play', 'Play stopped');
 });

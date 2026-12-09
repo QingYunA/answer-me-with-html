@@ -492,7 +492,7 @@ before(() => {
     return { name, file: out, ids: [...html.matchAll(/<section class="am-panel[^"]*" id="(panel-[^"]+)"/g)].map((m) => m[1]) };
   };
   const examples = readdirSync(join(ROOT, 'examples'))
-    .filter((f) => f.endsWith('.md') && !f.startsWith('video-') && !/^template: doc/m.test(readFileSync(join(ROOT, 'examples', f), 'utf8')))
+    .filter((f) => f.endsWith('.md') && !f.startsWith('video-') && !/^template: (doc|explorer)/m.test(readFileSync(join(ROOT, 'examples', f), 'utf8')))
     .map((f) => render(join(ROOT, 'examples', f), f.replace(/\.md$/, '')));
   mkdirSync(join(tmp, 'drafts'));
   const stress = Object.entries({ ...STRESS, ...PADDED }).map(([name, text]) => {

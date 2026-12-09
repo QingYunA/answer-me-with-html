@@ -13,6 +13,7 @@ import { stepBadgeSvg } from '../steps.js';
 const FS = DRAWING.node;
 const LH = 17;
 const SUB_LH = 14;
+const STACK = 5;
 const TEXT_MAX = 150;
 const EDGE_MAX = 240;
 const EDGE_FS = DRAWING.edge;
@@ -339,7 +340,7 @@ export function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserv
     g.setParent(reserveKey(i), gkey(i));
     // Seen from the top of the drawing (BT reverses every edge): the room goes above the group's first members, those no other
     // member points to, and below every node outside the group that points to one of them, so their edges pass beside it.
-    const down = edges.map((e) => (rankdir === 'TB' ? [e.from, e.to] : [e.to, e.from]));
+    const down = edges.map((e) => (rankdir === 'TB' !== Boolean(e.back) ? [e.from, e.to] : [e.to, e.from]));
     const link = (a, b, name) => (rankdir === 'TB' ? g.setEdge(a, b, {}, name) : g.setEdge(b, a, {}, name));
     const inside = new Set(grp.members);
     const first = grp.members.filter((m) => !down.some(([a, b]) => b === m && a !== m && inside.has(a)));
@@ -355,9 +356,16 @@ export function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserv
     const size = labels[i];
     // Dagre reserves 2px more than the drawn label box, as it always did.
     const label = size ? { label: e.label, width: size.width + 2, height: size.height, labelpos: 'c' } : {};
-    g.setEdge(key.get(e.from), key.get(e.to), label, `e${i}`);
+    g.setEdge(key.get(e.back ? e.to : e.from), key.get(e.back ? e.from : e.to), label, `e${i}`);
   });
   dagre.layout(g, { customOrder: orderRanks });
+  edges.forEach((e, i) => {
+    if (!e.back) return;
+    const name = `e${i}`;
+    const data = g.edge({ v: key.get(e.to), w: key.get(e.from), name });
+    g.removeEdge(key.get(e.to), key.get(e.from), name);
+    g.setEdge(key.get(e.from), key.get(e.to), { ...data, points: [...data.points].reverse() }, name);
+  });
   // A right-to-left page mirrors the finished layout: every direction then reads from the right, and LR runs right to left.
   if (rtl) mirrorLayout(g);
   if (!vertical) {
@@ -491,8 +499,22 @@ export function reservedLayout(model, rankdir, rtl, widths) {
   return { run, spots, reserve };
 }
 
+// The edges in the order they are written: an edge that closes a cycle of the edges before it is a back edge, which dagre ranks against its direction.
+function markLoops(model) {
+  const next = new Map();
+  const reaches = (from, to, seen = new Set()) => from === to || (!seen.has(from) && seen.add(from) && (next.get(from) ?? []).some((n) => reaches(n, to, seen)));
+  const edges = model.edges.map((e) => {
+    if (e.from !== e.to && reaches(e.to, e.from)) return { ...e, back: true };
+    next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+    return e;
+  });
+  return { ...model, edges };
+}
+
 // link: the steps of a steps block (src/steps.js); the items it names become buttons with a number, and each edge learns the steps at its ends.
-function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
+// An explorer level (link.explorer) also keeps the source text of its subtitles and edge labels, marks the nodes that open a level, and lays a loop out in written order.
+function layout(plain, rankdir, id, ui, pageDir = 'ltr', warn, link) {
+  const model = link?.explorer ? markLoops(plain) : plain;
   const { nodes, edges, groups } = model;
   const rtl = pageDir === 'rtl';
   const widths = groups.map((grp) => labelWidth(grp.name, pageDir));
@@ -520,7 +542,8 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ''} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : '';
-    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
+    const source = link?.explorer && e.label ? ` data-label="${esc(e.label)}"` : '';
+    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}${source}>`;
     if (!e.label) return `${open}${path}</g>`;
     const { lines, width: w, height: h } = edgeText(e.label);
     return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w / 2)}" y="${f(data.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="3"/>${textLines(lines, data.x, data.y, LH, '', pageDir)}</g></g>`;
@@ -534,8 +557,11 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     // The step number takes the corner opposite the change badge.
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y, w, h, !rtl)) : '';
     const cy = y + (n.shape === 'db' ? 4 : 0);
+    const drill = link?.drill(n.label);
+    const stack = drill ? shapeSvg(n.shape, x + (rtl ? -STACK : STACK), y + STACK, w, h).replaceAll('am-node-shape', 'am-node-stack') : '';
+    const attrs = `${drill ? ` data-drill="${esc(drill)}"` : ''}${link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : ''}`;
     const sub = subLines.length ? textLines(subLines, x, cy + (lines.length * LH) / 2, SUB_LH, ' class="am-node-sub"', pageDir) : '';
-    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
+    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}${attrs}>${stack}${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
 
   const { width, height } = g.graph();

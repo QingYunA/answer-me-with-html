@@ -10,6 +10,6 @@ export const explorer = (page) => {
     main: 'am-doc am-explorer',
     mainAttrs: ` data-ex="${labels}"`,
     lead: introHtml ? `<div class="am-intro am-md am-doc-lead">${introHtml}</div>\n` : '',
-    panelAttrs: (p) => ` data-level="${esc(p.id)}"`,
+    panelAttrs: (p) => ` data-level="${esc(p.id)}"${p.parent ? ` data-parent="${esc(p.parent)}"` : ''}`,
   });
 };

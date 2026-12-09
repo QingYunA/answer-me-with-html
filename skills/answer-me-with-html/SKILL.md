@@ -119,7 +119,7 @@ AM_EOF
 
 ```markdown
 ---
-template: sheet     # sheet board (default, one-screen overview) | doc linear explanation (read step by step; with 3+ sections it gets an outline rail, `outline: left | right`, default right)
+template: sheet     # sheet board (default, one-screen overview) | doc linear explanation (read step by step; with 3+ sections it gets an outline rail, `outline: left | right`, default right) | explorer interactive architecture viewer (see "Choose `explorer`" below)
 theme: auto         # auto (default): paper for doc or text-only drafts, blueprint with diagrams | blueprint | shadcn | paper | a theme the user made (am list shows it)
 title: Title
 subtitle: One-line summary     # optional
@@ -183,6 +183,12 @@ Selection rules:
 - Use `ask` only for a fork that changes what you do next, such as a plan or a choice between options: 1 to 5 per page, each in the panel it changes, the question in 15 words or fewer. These numbers are writing advice the CLI does not check: more decisions mean more asks (each in the panel it changes) or splitting the page, and the CLI enforces 2 to 6 options per ask. Mark the option you would pick with `*`. An option may carry a preview: indent a `:::` block under it (any component except `steps`, which belongs in a panel of its own, or `html`/`svg`), and add `cards` to lay the options out in a grid; draw a preview only when seeing the option is what makes the choice clear (a layout, a drawing, a look), and leave it out for a text choice and for options where it adds nothing. A preview shows on the page only: a host's question tool carries just the question and option text, so it does not reach the user there. Every page has a Reply button: the user picks options, comments on any panel and copies one reply back. When a page has asks, say in your reply how many decisions are open and that the suggested options are what you would do. If your host can ask questions (Claude Code's AskUserQuestion), put those asks to the user with that choice tool after the reply, never before it: the reply carries the page link, and the user should be able to open the page before answering.
 - For numbers you compare, use `chart`, never a hand-written `svg` block: it follows the theme and dark mode and costs a few lines. Use `limits` when each row is one value against one limit. Write plain numbers (no thousands separators), put the unit in `unit=`, and use `*` on the row the reader must see. With more than one number on a row, name the series on a first line (`| p50 | p95`). Use `bar` to compare items, `line` for values over time (up to 60 points) and `pie` for the shares of one whole (up to 6 slices, no negative values, one number per row). Up to 6 series and 24 bar rows; a collapsed table under the chart holds the numbers. See `am help chart`.
 - Do not invent data. Without real numbers, do not use limits or charts; mark illustrative data as "illustrative" in the description.
+
+### Choose `explorer` for a system with levels
+
+Write `template: explorer` when the answer is a system with an overview and at least one level below it, or a diagram whose parts each need more than one line of explanation. The reader selects a node, plays the steps and opens the level below. Keep `sheet` or `doc` for a short answer and for one diagram with one line per part (a `steps` block in a panel).
+
+Each `##` panel is a level with one `flow` and one `steps` block; `### <item>` holds the details of an item; a node whose name is the title of another level opens that level. Run `am help explorer` before you write the draft; it has the rules and an example.
 
 ## 5. When the user pastes a reply from a page
 
