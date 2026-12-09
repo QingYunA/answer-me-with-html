@@ -1,7 +1,7 @@
 // The explorer template (#488): every ## panel of the draft is a level with one flow, one steps block and, after a ### line, the details
 // of a step. parseExplorer turns the panels into one record; renderLevel writes a level as the Document view: its text, its diagram
-// with the step numbers on its items, and the numbered list of steps, each entry with its details. The explorer view of a later pull
-// request lays the same elements out as a canvas and a sidebar, so the hooks (data-level, data-item, data-step, data-group) are its.
+// with the step numbers on its items, and the numbered list of steps, each entry with its details. The explorer view (src/runtime/explorer-view.js)
+// lays the same elements out as a canvas and a sidebar, so the hooks (data-level, data-parent, data-item, data-step, data-group, data-drill) are its.
 // A level's steps are always in explain mode (src/steps-panel.js links the same way); every problem is a RenderError at its draft line.
 import { ComponentError } from './components/error.js';
 import { parseFlow } from './components/flow.js';
@@ -207,8 +207,10 @@ Rules:
 - Every ## panel is a level; the first level is the overview. A level holds one flow and one steps block, before its first ### line.
 - The steps block (<item>: <explanation>, one line per item) sets the order of the list and gives each item a one-line summary. Each item is a node of the flow, written as the node is.
 - A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
+- A node whose name equals the title of another level opens that level: in the example, the node Fulfilment of level A opens level B.
 
-The page is a one-column Document view with every level, diagram and detail (also in print, export and without JavaScript). cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
+With JavaScript the page opens in the explorer view: a canvas with the diagram of one level, a sidebar, and the levels as tabs. A node that opens a level has a second outline behind it. A double-click on it, or Open in the sidebar, opens the level; the breadcrumb shows where you are and each crumb opens its level; Esc clears the selection, then opens the parent level. The address follows the page: page.html#B opens level B and page.html#B/Pack selects Pack in it.
+Print, export and a page without JavaScript show the Document view instead: one column with every level, diagram and detail. cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
 
 am render reports, with the draft line: a level without a flow or a steps block, or with a second one; a ### section that names no step, or a second one for the same step; two levels with the same title; a step written with line numbers; a draft with no ## level.
 
@@ -225,12 +227,14 @@ Every order goes through the checkout service.
 \`\`\`flow LR
 Shopper -> Storefront -> Checkout API
 Checkout API -> Payments
+Checkout API -> Fulfilment
 \`\`\`
 
 \`\`\`steps
 Storefront: The shopper fills the cart and presses Pay.
 Checkout API: Prices the order and asks for the payment.
 Payments: Authorizes the card.
+Fulfilment: Picks, packs and ships the parcel.
 \`\`\`
 
 ### Checkout API
@@ -238,5 +242,17 @@ Payments: Authorizes the card.
 \`\`\`kv
 Input: cart, shipping address
 Timeout: 10 s for each call to Payments
+\`\`\`
+
+## B Fulfilment
+
+\`\`\`flow TB
+Pick -> Pack -> Ship
+\`\`\`
+
+\`\`\`steps
+Pick: A picker collects the items.
+Pack: The packer boxes them.
+Ship: The carrier collects the box.
 \`\`\`
 \`\`\`\``;

@@ -340,6 +340,9 @@ test('am help explorer prints the rules and an example that renders', async () =
   const example = text.match(/````md\n([\s\S]*?)\n````/)?.[1];
   assert.ok(example, 'the help shows an example draft in a ````md block');
   assert.deepEqual(errorsOf(example), []);
+  assert.match(text, /A node whose name equals the title of another level opens that level/);
+  assert.match(text, /page\.html#B\/Pack/);
+  assert.match(renderDoc(example, {}, {}).html, /data-key="Fulfilment"[^>]*data-drill="B"/);
 });
 
 const readCss = (name) => readFileSync(new URL(`../src/themes/${name}`, import.meta.url), 'utf8');
