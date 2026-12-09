@@ -188,7 +188,7 @@ Selection rules:
 
 Write `template: explorer` when the answer is a system with an overview and at least one level below it, or a diagram whose parts each need more than one line of explanation. The reader selects a node, plays the steps and opens the level below. Keep `sheet` or `doc` for a short answer and for one diagram with one line per part (a `steps` block in a panel).
 
-Each `##` panel is a level with one `flow` and one `steps` block; `### <item>` holds the details of an item; a node named like another level's title opens that level. Run `am help explorer` before you write the draft; it has the rules and an example.
+Each `##` panel is a level with one `flow` and one `steps` block; `### <item>` holds the details of an item; a node whose name is the title of another level opens that level. Run `am help explorer` before you write the draft; it has the rules and an example.
 
 ## 5. When the user pastes a reply from a page
 
