@@ -50,7 +50,7 @@
   .am-ex .am-toolbar :is([data-am="scale-down"], [data-am="scale-up"], [data-am="copy"], .am-btn--reply, .am-btn--remark) { display: none; }
 
   /* Canvas: the current level's diagram. */
-  .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-diagram-expand { display: none; }
+  .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-comment, .am-ex .am-diagram-expand { display: none; }
   .am-ex .am-steps { container-type: normal; margin: 0; }
   .am-ex .am-steps-diagram {
     position: fixed; z-index: 1; top: var(--ex-head-h, 56px); bottom: 0; inset-inline: 0 var(--ex-side); overflow: hidden; overflow: clip; background: var(--bg);

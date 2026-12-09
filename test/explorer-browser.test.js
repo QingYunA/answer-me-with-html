@@ -466,6 +466,8 @@ before(async () => {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
   }
+  pages.commentsOpen = join(tmp, 'comments-open.html');
+  writeFileSync(pages.commentsOpen, renderDoc(EXAMPLE, {}, {}, { commentsOpen: true }).html);
   browser = await openPage('about:blank', { width: 1440, height: 900 });
 });
 after(async () => { await browser?.close(); });
@@ -795,6 +797,15 @@ test('Document view and Explorer view switch with a class and copy no element', 
   assert.equal(await ev("document.documentElement.classList.contains('am-ex')"), true);
   assert.deepEqual(await ev(census), before);
   assert.equal(await text('[data-am="view"]'), 'Document view');
+});
+
+test('with comments_open on, Explorer view keeps the comment boxes hidden and Document view shows them open', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('commentsOpen');
+  assert.equal(await shown('.am-ex-current .am-comment'), false, 'no comment box in Explorer view');
+  await click('[data-am="view"]');
+  assert.ok(await shown('.am-panel .am-comment'), 'Document view shows the open box');
+  await click('[data-am="view"]');
+  assert.equal(await shown('.am-ex-current .am-comment'), false, 'and Explorer view hides it again');
 });
 
 test('with reduced motion nothing transitions; without it the page does', { skip: SKIP, timeout: 120000 }, async () => {
