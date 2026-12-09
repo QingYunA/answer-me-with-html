@@ -46,6 +46,8 @@ if (main) {
     const level = {
       id: panel.dataset.level,
       title: panel.querySelector('.am-panel-head h2')?.textContent ?? panel.dataset.level,
+      parentId: panel.dataset.parent ?? null,
+      drills: new Map([...svg.querySelectorAll('g.am-node[data-drill]')].map((g) => [g.dataset.key, g.dataset.drill])),
       panel,
       steps,
       frame,
@@ -64,12 +66,14 @@ if (main) {
       nodeHead: make('div', 'am-ex-nodehead'),
       related: make('div', 'am-ex-related'),
       back: button('am-ex-back', labels.back),
+      open: button('am-ex-open am-btn', labels.open),
     };
     level.nameEl = make('h3', 'am-ex-name');
     level.nameEl.tabIndex = -1;
     level.listHead.tabIndex = -1;
     level.subEl = make('p', 'am-ex-sub');
-    level.nodeHead.append(level.back, level.nameEl, level.subEl);
+    level.open.hidden = true;
+    level.nodeHead.append(level.back, level.nameEl, level.subEl, level.open);
     list.before(level.listHead, level.nodeHead);
     list.after(level.related);
     arrange(level);
@@ -92,8 +96,10 @@ if (main) {
   }
 
   const levels = [...main.querySelectorAll('section.am-panel[data-level]')].map(initLevel);
-  let current = levels[0];
-  let sel = null;
+  const byId = new Map(levels.map((level) => [level.id, level]));
+  const nav = { level: levels[0], item: null };
+  const parentOf = (level) => byId.get(level.parentId);
+  const trail = (level) => (level ? [...trail(parentOf(level)), level] : []);
   let timer = null;
   let playAt = 0;
 
@@ -109,10 +115,12 @@ if (main) {
     level.tab.addEventListener('click', () => openLevel(level));
     tabs.append(level.tab);
   }
+  const crumbs = make('nav', 'am-ex-crumbs');
+  crumbs.setAttribute('aria-label', labels.breadcrumb);
   const play = button('am-btn am-ex-play', labels.play);
   const view = button('am-btn');
   view.dataset.am = 'view';
-  head.append(tabs, play);
+  head.append(tabs, play, crumbs);
   toolbar.append(view);
 
   const resizer = make('div', 'am-ex-resizer');
@@ -123,12 +131,12 @@ if (main) {
   main.append(resizer);
 
   const paint = () => {
-    const level = current;
-    const lit = sel == null ? null : litNodes(level.edges, sel);
+    const level = nav.level;
+    const lit = nav.item == null ? null : litNodes(level.edges, nav.item);
     for (const [key, node] of level.nodes) {
-      node.classList.toggle('am-ex-sel', key === sel);
+      node.classList.toggle('am-ex-sel', key === nav.item);
       node.classList.toggle('am-ex-dim', lit != null && !lit.has(key));
-      if (key === sel) node.setAttribute('aria-current', 'true');
+      if (key === nav.item) node.setAttribute('aria-current', 'true');
       else node.removeAttribute('aria-current');
     }
     for (const edge of level.edges) {
@@ -142,22 +150,22 @@ if (main) {
         }
       }
     }
-    main.classList.toggle('am-ex-has-sel', sel != null);
-    main.classList.toggle('am-ex-first', current === levels[0]);
-    const step = sel == null ? -1 : level.stepOf.get(sel) ?? -1;
+    main.classList.toggle('am-ex-has-sel', nav.item != null);
+    main.classList.toggle('am-ex-first', nav.level === levels[0]);
+    const step = nav.item == null ? -1 : level.stepOf.get(nav.item) ?? -1;
     level.items.forEach((li, i) => li.classList.toggle('am-ex-cur', i === step));
-    if (sel != null) fillNode(level, step);
+    if (nav.item != null) fillNode(level, step);
   };
 
   function fillNode(level, step) {
-    const node = level.nodes.get(sel);
+    const node = level.nodes.get(nav.item);
     level.nameEl.replaceChildren();
     if (step >= 0) level.nameEl.append(make('span', 'am-ex-num', String(step + 1)));
-    level.nameEl.append(sel);
+    level.nameEl.append(nav.item);
     const sub = joinLines((node.dataset.sub ?? '').split('\\n'));
     level.subEl.textContent = sub;
     level.subEl.hidden = !sub;
-    const near = neighbours(level.edges, sel);
+    const near = neighbours(level.edges, nav.item);
     const rows = near.map((n) => {
       const mark = { in: rtl() ? '→' : '←', out: rtl() ? '←' : '→', both: '↔' }[n.dir];
       const word = { in: labels.incoming, out: labels.outgoing, both: labels.twoWay }[n.dir];
@@ -176,6 +184,9 @@ if (main) {
       return row;
     });
     level.related.replaceChildren(...(rows.length ? [make('h4', 'am-ex-related-head', labels.related), ...rows] : []));
+    const target = byId.get(level.drills.get(nav.item));
+    level.open.hidden = !target;
+    if (target) level.open.setAttribute('aria-label', fill(labels.openNamed, { title: target.title }));
   }
 
   let driving = false;
@@ -188,11 +199,11 @@ if (main) {
   };
 
   function select(key, { drive = true, announce = true } = {}) {
-    const level = current;
+    const level = nav.level;
     const next = key != null && level.nodes.has(key) ? key : null;
-    const moved = next !== sel;
-    const was = sel;
-    sel = next;
+    const moved = next !== nav.item;
+    const was = nav.item;
+    nav.item = next;
     if (drive) driveSteps(level, next == null ? -1 : level.stepOf.get(next) ?? -1);
     paint();
     if (!moved) return;
@@ -204,30 +215,55 @@ if (main) {
     else live.textContent = quiet ? '' : labels.cleared;
   }
 
-  function openLevel(level) {
-    if (level === current) return;
-    stopPlay();
-    current.panel.classList.remove('am-ex-current');
-    select(null, { announce: false });
-    live.textContent = '';
-    current = level;
-    sel = level.keys[level.currentStep()] ?? null;
-    level.panel.classList.add('am-ex-current');
-    for (const l of levels) {
-      if (l === level) l.tab.setAttribute('aria-current', 'page');
-      else l.tab.removeAttribute('aria-current');
+  function renderCrumbs() {
+    const chain = trail(nav.level);
+    const list = make('ol', 'am-ex-crumb-list');
+    list.append(...chain.map((level, i) => {
+      const here = i === chain.length - 1;
+      const crumb = here ? make('span', 'am-ex-crumb') : button('am-ex-crumb');
+      crumb.append(make('span', 'am-ex-tab-id', level.id), level.title);
+      if (here) crumb.setAttribute('aria-current', 'page');
+      else crumb.addEventListener('click', () => openLevel(level, { focus: true }));
+      const li = document.createElement('li');
+      li.append(crumb);
+      return li;
+    }));
+    crumbs.replaceChildren(list);
+  }
+
+  function openLevel(level, { item, focus = false } = {}) {
+    if (level !== nav.level) {
+      stopPlay();
+      nav.level.panel.classList.remove('am-ex-current');
+      select(null, { announce: false });
+      nav.level = level;
+      nav.item = level.keys[level.currentStep()] ?? null;
+      level.panel.classList.add('am-ex-current');
+      for (const l of levels) {
+        if (l === level) l.tab.setAttribute('aria-current', 'page');
+        else l.tab.removeAttribute('aria-current');
+      }
+      renderCrumbs();
+      paint();
+      layout.scrollTop = 0;
+      level.canvas.fit();
+      if (nav.item != null) level.canvas.reveal(level.nodes.get(nav.item));
+      live.textContent = fill(labels.opened, { id: level.id, title: level.title });
+      if (focus) (nav.item == null ? level.listHead : level.nameEl).focus({ preventScroll: true });
     }
-    paint();
-    layout.scrollTop = 0;
-    level.canvas.fit();
-    if (sel != null) level.canvas.reveal(level.nodes.get(sel));
+    if (item !== undefined) select(item, { announce: false });
   }
 
   for (const level of levels) {
     level.frame.addEventListener('click', (e) => {
       const node = e.target.closest('g.am-node[data-key]');
-      if (node && level === current) select(node.dataset.key);
+      if (node && level === nav.level) select(node.dataset.key);
     });
+    level.frame.addEventListener('dblclick', (e) => {
+      const target = byId.get(e.target.closest?.('g.am-node[data-drill]')?.dataset.drill);
+      if (target && level === nav.level && inExplorer()) openLevel(target);
+    });
+    level.open.addEventListener('click', () => openLevel(byId.get(level.drills.get(nav.item)), { focus: true }));
     level.frame.addEventListener('keydown', (e) => {
       const node = e.target.closest?.('g.am-node[data-key]');
       if (!node || (e.key !== 'Enter' && e.key !== ' ') || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -235,17 +271,17 @@ if (main) {
       select(node.dataset.key);
     });
     level.back.addEventListener('click', () => {
-      const step = sel == null ? undefined : level.stepOf.get(sel);
+      const step = nav.item == null ? undefined : level.stepOf.get(nav.item);
       select(null);
       layout.scrollTop = 0;
       (step == null ? level.listHead : level.entries[step]).focus({ preventScroll: true });
     });
     new MutationObserver(() => {
-      if (level !== current) return;
+      if (level !== nav.level) return;
       const step = level.currentStep();
       if (step >= 0) {
-        if (level.keys[step] !== sel) select(level.keys[step], { drive: false });
-      } else if (sel != null && level.stepOf.has(sel)) {
+        if (level.keys[step] !== nav.item) select(level.keys[step], { drive: false });
+      } else if (nav.item != null && level.stepOf.has(nav.item)) {
         select(null, { drive: false });
       }
     }).observe(level.list, { subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -257,13 +293,13 @@ if (main) {
     play.textContent = labels.play;
   }
   function tick() {
-    select(current.keys[playAt]);
+    select(nav.level.keys[playAt]);
     playAt += 1;
-    if (playAt >= current.keys.length) stopPlay();
+    if (playAt >= nav.level.keys.length) stopPlay();
   }
   play.addEventListener('click', () => {
     if (timer != null) return stopPlay();
-    if (!current.keys.length) return;
+    if (!nav.level.keys.length) return;
     playAt = 0;
     play.textContent = labels.stop;
     timer = setInterval(tick, 1600);
@@ -275,14 +311,22 @@ if (main) {
   document.addEventListener('pointerdown', touched, true);
   document.addEventListener('keydown', touched, true);
 
+  const escapeTo = ({ level, item }) => (item != null ? { item: null } : parentOf(level) ? { level: parentOf(level) } : null);
+  let escapeFrom = nav;
+  document.addEventListener('keydown', (e) => {
+    if (!driving && e.key === 'Escape') escapeFrom = { ...nav };
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     if (driving || !root.classList.contains('am-ex') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target.closest?.('input, textarea, select')) return;
     if (e.key === 'Escape') {
-      if (sel != null) select(null);
+      const to = escapeTo(escapeFrom);
+      if (to?.level) openLevel(to.level, { focus: true });
+      else if (to) select(null);
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const forward = (e.key === 'ArrowRight') !== rtl();
-      current.steps.querySelector(`.am-steps-bar [data-steps="${forward ? 'next' : 'prev'}"]`)?.click();
+      nav.level.steps.querySelector(`.am-steps-bar [data-steps="${forward ? 'next' : 'prev'}"]`)?.click();
       e.preventDefault();
     }
   });
@@ -369,9 +413,10 @@ if (main) {
   sizes.observe(head, { box: 'border-box' });
   sizes.observe(toolbar);
 
-  current.panel.classList.add('am-ex-current');
-  current.tab.setAttribute('aria-current', 'page');
+  nav.level.panel.classList.add('am-ex-current');
+  nav.level.tab.setAttribute('aria-current', 'page');
   setView(true);
+  renderCrumbs();
   paint();
   measure();
 }
