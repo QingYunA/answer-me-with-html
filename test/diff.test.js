@@ -298,15 +298,16 @@ test('diff words: two lines too long to compare stay whole', () => {
   assert.ok(!/<(?:del|ins)>/.test(html));
 });
 
-test('diff words: a block of long unrelated lines stops comparing at its budget, and a short pair still gets marks', () => {
+test('diff words: a block of long unrelated lines stops comparing at its budget: a later long pair stays whole, a short pair still gets marks', () => {
   const body = [
-    ...Array.from({ length: 99 }, () => `-${'甲'.repeat(499)}`),
+    ...Array.from({ length: 98 }, () => `-${'甲'.repeat(499)}`),
+    `-${'丙'.repeat(498)}丁`,
     '-alpha beta gamma',
-    ...Array.from({ length: 99 }, () => `+${'乙'.repeat(499)}`),
+    ...Array.from({ length: 98 }, () => `+${'乙'.repeat(499)}`),
+    `+${'丙'.repeat(498)}戊`,
     '+alpha beta delta',
   ].join('\n');
-  const started = performance.now();
   const { html } = render(draft('```diff', body));
-  assert.ok(performance.now() - started < 3000, 'without a block budget this block takes several seconds');
+  assert.ok(html.includes(`-${'丙'.repeat(498)}丁</span>`), 'without a block budget this pair is compared and gets marks');
   assert.match(html, /-alpha beta <del>gamma<\/del>/);
 });
