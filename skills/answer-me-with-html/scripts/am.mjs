@@ -1398,9 +1398,10 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
 .am-steps-details { margin: 2px 0 10px; padding-inline-start: 13px; font-size: var(--am-fs-text); }
 .am-steps-details > :first-child { margin-top: 0; }
 .am-steps-details > :last-child { margin-bottom: 0; }
+.am-node-stack { display: none; }
 
 /* What the explorer view adds to the page (src/runtime/explorer-view.js) shows only in that view. */
-.am-ex-tabs, .am-ex-play, .am-ex-nodehead, .am-ex-list-head, .am-ex-related, .am-ex-group, .am-ex-resizer, .am-ex-zoom { display: none; }
+.am-ex-tabs, .am-ex-crumbs, .am-ex-play, .am-ex-nodehead, .am-ex-list-head, .am-ex-related, .am-ex-group, .am-ex-resizer, .am-ex-zoom { display: none; }
 
 /* The explorer view: the page is a header, a canvas and a sidebar, laid out from the elements of the Document view. On screen only, so print,
    an export and a page without script keep the Document view. The header height (--ex-head-h) and the toolbar size are measured by the script. */
@@ -1420,19 +1421,26 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
   .am-ex .am-head h1 { order: 0; font-size: var(--am-fs-heading); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
   .am-ex .am-ex-tabs { order: 1; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; min-width: 0; }
   .am-ex .am-ex-play { order: 2; display: block; }
+  .am-ex .am-ex-crumbs { order: 3; display: block; flex: 1 0 100%; min-width: 0; }
+  .am-ex-crumb-list { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0; padding: 0; list-style: none; font: var(--am-fs-small)/1.3 var(--font-sans); }
+  .am-ex-crumb-list > li + li::before { content: "\\203A"; margin-inline: 6px; color: var(--ink-3); }
+  .am-ex-crumb { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; font: inherit; color: var(--ink-2); background: transparent; border: 0; border-radius: var(--radius); }
+  button.am-ex-crumb { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+  button.am-ex-crumb:hover { color: var(--accent); text-decoration-color: currentColor; }
+  .am-ex-crumb[aria-current="page"] { color: var(--ink); font-weight: 600; }
   .am-ex-tab {
     display: inline-flex; align-items: center; gap: 6px; font: var(--am-fs-small)/1 var(--font-sans); padding: 7px 10px; color: var(--ink-2);
     background: transparent; border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer; white-space: nowrap;
   }
   .am-ex-tab:hover { border-color: var(--ink-3); color: var(--ink); }
-  .am-ex-tab:focus-visible, .am-ex-rel:focus-visible, .am-ex-back:focus-visible, .am-ex-resizer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .am-ex-tab:focus-visible, .am-ex-crumb:focus-visible, .am-ex-open:focus-visible, .am-ex-rel:focus-visible, .am-ex-back:focus-visible, .am-ex-resizer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .am-ex-tab[aria-current="page"] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent); font-weight: 600; }
   .am-ex-tab-id { font-family: var(--font-mono); font-size: var(--am-fs-label); color: var(--ink-3); }
   .am-ex-tab[aria-current="page"] .am-ex-tab-id { color: inherit; }
   .am-ex .am-toolbar :is([data-am="scale-down"], [data-am="scale-up"], [data-am="copy"], .am-btn--reply, .am-btn--remark) { display: none; }
 
   /* Canvas: the current level's diagram. */
-  .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-diagram-expand { display: none; }
+  .am-ex .am-toc, .am-ex .am-panel:not(.am-ex-current), .am-ex .am-panel-head, .am-ex .am-comment, .am-ex .am-diagram-expand { display: none; }
   .am-ex .am-steps { container-type: normal; margin: 0; }
   .am-ex .am-steps-diagram {
     position: fixed; z-index: 1; top: var(--ex-head-h, 56px); bottom: 0; inset-inline: 0 var(--ex-side); overflow: hidden; overflow: clip; background: var(--bg);
@@ -1455,6 +1463,8 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
   .am-ex .am-node:hover .am-node-shape { stroke: var(--accent); }
   .am-ex .am-node.am-ex-sel .am-node-shape { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }
   .am-ex .am-node.am-ex-sel .am-node-text { fill: var(--accent); font-weight: 600; }
+  .am-ex .am-node-stack { display: inline; fill: var(--node-fill, var(--paper)); stroke: var(--node-stroke, var(--line)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+  .am-ex .am-node:hover .am-node-stack, .am-ex .am-node.am-ex-sel .am-node-stack { stroke: var(--accent); }
   .am-ex g.am-ex-dim { opacity: .2; }
   .am-ex .am-node.am-ex-dim:is(:hover, :focus) { opacity: 1; }
   .am-ex g.am-ex-lit > .am-edge { stroke: var(--accent); stroke-width: 2; }
@@ -1498,6 +1508,8 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
     font: var(--am-fs-small)/1 var(--font-sans); padding: 5px 9px; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer;
   }
   .am-ex-back:hover { border-color: var(--ink-3); color: var(--ink); }
+  .am-ex .am-ex-open { margin: 2px 0 8px; }
+  .am-ex .am-ex-open[hidden] { display: none; }
   .am-ex-name { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-size: var(--am-fs-heading); line-height: 1.3; overflow-wrap: anywhere; }
   .am-ex-sub { margin: 0 0 8px; color: var(--ink-2); font-size: var(--am-fs-text); }
   .am-ex-num {
@@ -1525,6 +1537,8 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
     .am-ex .am-ex-play { order: 1; }
     .am-ex .am-ex-tabs { order: 2; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .am-ex .am-ex-tabs::-webkit-scrollbar { display: none; }
+    .am-ex .am-ex-crumb-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+    .am-ex .am-ex-crumb-list::-webkit-scrollbar { display: none; }
     .am-ex .am-steps-diagram { inset-inline: 0; bottom: auto; height: var(--ex-canvas-h); }
     .am-ex.am-ex-collapsed .am-steps-diagram { bottom: 0; height: auto; }
     .am-ex .am-doc-layout { top: calc(var(--ex-head-h, 56px) + var(--ex-canvas-h)); inset-inline: 0; width: auto; border-inline-start: 0; border-top: 1px solid var(--line); padding-inline: 12px; }
@@ -1541,7 +1555,7 @@ var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each
   }
 }
 `;
-var EXPLORER_JS = "// Explorer pages (src/explorer.js): the arrow keys and Esc pressed inside a step's details belong to what has the focus there (a link, an ask\n// option, a table), not to the steps block around them (src/runtime/steps.js). The key stops here, after the target has handled it, so its\n// default action still runs.\n(() => {\n  for (const details of document.querySelectorAll('.am-steps-details')) {\n    details.addEventListener('keydown', (e) => {\n      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Escape') e.stopPropagation();\n    });\n  }\n})();\n(() => {\n// The numbers of the explorer view (zoom limits, fit, pan, the order of the item list, the neighbours of a node). Plain functions, so a test imports\n// them; compose.js drops the `export` keyword and puts them in front of the explorer view in one function scope of the page script.\nconst ZOOM_MIN = 0.2;\nconst ZOOM_MAX = 6;\nconst TEXT_MIN = 11;\nconst LIST_STRIDE = 100000;\n\nconst clampZoom = (scale) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale));\n\n// A diagram of vw x vh in a frame of w x h with pad around it: the scale that shows all of it, never above 1 and never below the one that keeps\n// its text (text px at scale 1) at TEXT_MIN. A diagram that does not fit at that scale starts at the pad on the start side and the reader pans.\nfunction fitView({ vw, vh, w, h, pad, text, rtl = false }) {\n  const floor = Math.max(ZOOM_MIN, TEXT_MIN / text);\n  const scale = clampZoom(Math.max(floor, Math.min((w - 2 * pad) / vw, (h - 2 * pad) / vh, 1)));\n  const [cw, ch] = [vw * scale, vh * scale];\n  const x = cw <= w - 2 * pad ? (w - cw) / 2 : rtl ? w - pad - cw : pad;\n  const y = ch <= h - 2 * pad ? (h - ch) / 2 : pad;\n  return { scale, x, y };\n}\n\n// Zoom to `next` (kept inside the limits) with the point (px, py) of the frame staying where it is.\nfunction zoomAt(view, next, px, py) {\n  const scale = clampZoom(next);\n  const r = scale / view.scale;\n  return { scale, x: px - (px - view.x) * r, y: py - (py - view.y) * r };\n}\n\n// Move the view the least that brings `box` (in frame coordinates) inside the frame with `inset` around it; a box larger than the room\n// lines up with its near edge.\nfunction panInto(view, box, frame, inset) {\n  const move = (lo, hi, size, near, far) => {\n    if (hi - lo > size - near - far || lo < near) return near - lo;\n    return hi > size - far ? size - far - hi : 0;\n  };\n  return { ...view, x: view.x + move(box.left, box.right, frame.w, inset.left, inset.right), y: view.y + move(box.top, box.bottom, frame.h, inset.top, inset.bottom) };\n}\n\n// The item list shows the steps under a heading for each flow group. groups is the group of each step, in step order (undefined for a step\n// outside every group). Groups come in the order of their first step, the steps of a group keep their order, steps outside every group come\n// last. order is a CSS `order` for each step, headings one for each group, split the step that opens the part outside every group (-1: none).\nfunction listOrder(groups) {\n  const names = [...new Set(groups.filter(Boolean))];\n  const rank = (g) => (g ? names.indexOf(g) : names.length);\n  return {\n    order: groups.map((g, i) => rank(g) * LIST_STRIDE + i + 1),\n    headings: names.map((name, r) => ({ name, order: r * LIST_STRIDE })),\n    split: names.length ? groups.findIndex((g) => !g) : -1,\n  };\n}\n\n// edges: { from, to, both, label } by node name. A neighbour comes once for each edge, marked as coming in, going out or both ways.\nfunction neighbours(edges, key) {\n  const found = [];\n  for (const e of edges) {\n    if (e.from === e.to) continue;\n    if (e.from === key) found.push({ key: e.to, dir: e.both ? 'both' : 'out', label: e.label });\n    else if (e.to === key) found.push({ key: e.from, dir: e.both ? 'both' : 'in', label: e.label });\n  }\n  return found;\n}\n\n// The nodes that stay at full strength with `key` selected: the node and its neighbours.\nconst litNodes = (edges, key) => new Set([key, ...neighbours(edges, key).map((n) => n.key)]);\n\n// Same class as HAN_KANA in src/svg/text.js, which wraps Han and Kana between characters and other text at a space.\n// Written as code points: the compatibility ideograph U+F900 looks the same as U+8C48, which would take in Hangul.\nconst HAN_KANA = /[\\u2E80-\\u9FFF\\uF900-\\uFAFF\\uFE30-\\uFE4F\\uFF00-\\uFFEF\\u3000-\\u303F]/;\nconst joinLines = (lines) => lines\n  .map((line) => line.trim())\n  .filter(Boolean)\n  .reduce((out, line) => (!out ? line : HAN_KANA.test(out.at(-1)) || HAN_KANA.test(line[0]) ? out + line : `${out} ${line}`), '');\n\n// Not a module: compose.js puts it after explorer-math.js, inside one function scope with explorer-view.js.\n// The canvas of one level: the frame (.am-steps-diagram) clips the figure, and the view (--ex-x, --ex-y, --ex-s) moves and scales it. The numbers are in explorer-math.js.\nconst REVEAL_INSET = { left: 24, top: 24, right: 24, bottom: 64 };\nconst ZOOM_STEP = 1.25;\nconst DRAG_PX = 4;\nconst SVG_NS = 'http://www.w3.org/2000/svg';\nconst inExplorer = () => document.documentElement.classList.contains('am-ex');\n\nconst icon = (paths) => {\n  const svg = document.createElementNS(SVG_NS, 'svg');\n  svg.setAttribute('viewBox', '0 0 16 16');\n  svg.setAttribute('width', '14');\n  svg.setAttribute('height', '14');\n  svg.setAttribute('aria-hidden', 'true');\n  svg.setAttribute('fill', 'none');\n  svg.setAttribute('stroke', 'currentColor');\n  svg.setAttribute('stroke-width', '1.6');\n  svg.setAttribute('stroke-linecap', 'round');\n  svg.innerHTML = paths;\n  return svg;\n};\nconst ICONS = {\n  plus: '<path d=\"M3 8h10M8 3v10\"/>',\n  minus: '<path d=\"M3 8h10\"/>',\n  fit: '<path d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"/>',\n  side: '<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.5\"/><path d=\"M10 3v10\"/>',\n};\n\nfunction createCanvas(frame, { labels, reduced, rtl, onSide }) {\n  const stage = frame.querySelector(':scope > figure');\n  const svg = stage.querySelector(':scope > svg');\n  const box = svg.viewBox.baseVal;\n  const sample = svg.querySelector('.am-node-text');\n  let view = { scale: 1, x: 0, y: 0 };\n  let fitted = true;\n  frame.style.setProperty('--ex-vw', box.width);\n  frame.style.setProperty('--ex-vh', box.height);\n\n  const size = () => ({ w: frame.clientWidth, h: frame.clientHeight });\n  const buttons = {};\n  const apply = () => {\n    stage.style.setProperty('--ex-x', `${view.x}px`);\n    stage.style.setProperty('--ex-y', `${view.y}px`);\n    stage.style.setProperty('--ex-s', String(view.scale));\n    buttons.out?.setAttribute('aria-disabled', String(view.scale <= ZOOM_MIN + 1e-6));\n    buttons.in?.setAttribute('aria-disabled', String(view.scale >= ZOOM_MAX - 1e-6));\n  };\n  const set = (next, glide = false) => {\n    view = next;\n    if (glide && !reduced()) {\n      stage.classList.add('am-ex-glide');\n      clearTimeout(set.timer);\n      set.timer = setTimeout(() => stage.classList.remove('am-ex-glide'), 400);\n    } else {\n      stage.classList.remove('am-ex-glide');\n    }\n    apply();\n  };\n\n  const fit = () => {\n    const { w, h } = size();\n    if (!w || !h) return;\n    const text = parseFloat(getComputedStyle(sample ?? svg).fontSize) || 13;\n    fitted = true;\n    set(fitView({ vw: box.width, vh: box.height, w, h: Math.max(1, h - 36), pad: 28, text, rtl: rtl() }));\n  };\n  const zoom = (next, px, py) => {\n    const to = zoomAt(view, next, px, py);\n    if (to.scale === view.scale) return;\n    fitted = false;\n    set(to);\n  };\n  const zoomBy = (factor) => {\n    const { w, h } = size();\n    zoom(view.scale * factor, w / 2, h / 2);\n  };\n  const reveal = (node) => {\n    const b = node.getBBox();\n    const left = view.x + b.x * view.scale;\n    const top = view.y + b.y * view.scale;\n    const to = panInto(view, { left, top, right: left + b.width * view.scale, bottom: top + b.height * view.scale }, size(), REVEAL_INSET);\n    if (to.x === view.x && to.y === view.y) return;\n    fitted = false;\n    set(to, true);\n  };\n\n  const tool = (name, label, paths, run) => {\n    const b = document.createElement('button');\n    b.type = 'button';\n    b.className = 'am-btn am-ex-btn';\n    b.dataset.ex = name;\n    b.title = label;\n    b.setAttribute('aria-label', label);\n    b.append(icon(paths));\n    b.addEventListener('click', (e) => {\n      if (b.getAttribute('aria-disabled') === 'true') return;\n      run(e);\n    });\n    buttons[name] = b;\n    return b;\n  };\n  const bar = document.createElement('div');\n  bar.className = 'am-ex-zoom';\n  bar.dataset.exportSkip = '';\n  bar.setAttribute('role', 'group');\n  bar.append(\n    tool('out', labels.zoomOut, ICONS.minus, () => zoomBy(1 / ZOOM_STEP)),\n    tool('in', labels.zoomIn, ICONS.plus, () => zoomBy(ZOOM_STEP)),\n    tool('fit', labels.fit, ICONS.fit, fit),\n    tool('side', labels.collapse, ICONS.side, onSide),\n  );\n  bar.querySelector('[data-ex=\"side\"]').setAttribute('aria-expanded', 'true');\n  frame.append(bar);\n\n  frame.addEventListener('wheel', (e) => {\n    if (!inExplorer()) return;\n    e.preventDefault();\n    const rect = frame.getBoundingClientRect();\n    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;\n    zoom(view.scale * Math.exp(-Math.max(-200, Math.min(200, dy)) * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - rect.left, e.clientY - rect.top);\n  }, { passive: false });\n\n  const pointers = new Map();\n  let drag = null;\n  let pinch = null;\n  const at = (e) => {\n    const rect = frame.getBoundingClientRect();\n    return { x: e.clientX - rect.left, y: e.clientY - rect.top };\n  };\n  const spread = () => {\n    const [a, b] = [...pointers.values()];\n    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };\n  };\n  frame.addEventListener('pointerdown', (e) => {\n    if (!inExplorer() || e.button !== 0 || e.target.closest('.am-ex-zoom')) return;\n    pointers.set(e.pointerId, at(e));\n    if (pointers.size === 1) {\n      drag = { id: e.pointerId, from: at(e), view, moving: false };\n    } else if (pointers.size === 2) {\n      drag = null;\n      pinch = { ...spread(), view };\n    }\n  });\n  frame.addEventListener('pointermove', (e) => {\n    if (!pointers.has(e.pointerId)) return;\n    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {\n      release(e);\n      return;\n    }\n    pointers.set(e.pointerId, at(e));\n    if (pinch && pointers.size === 2) {\n      const now = spread();\n      const scale = clampZoom(pinch.view.scale * (now.d / pinch.d));\n      const [cx, cy] = [(pinch.x - pinch.view.x) / pinch.view.scale, (pinch.y - pinch.view.y) / pinch.view.scale];\n      fitted = false;\n      set({ scale, x: now.x - cx * scale, y: now.y - cy * scale });\n    } else if (drag && e.pointerId === drag.id) {\n      const now = at(e);\n      const [dx, dy] = [now.x - drag.from.x, now.y - drag.from.y];\n      if (!drag.moving && Math.hypot(dx, dy) > DRAG_PX) {\n        drag.moving = true;\n        frame.setPointerCapture(e.pointerId);\n        frame.classList.add('am-ex-panning');\n      }\n      if (drag.moving) {\n        fitted = false;\n        set({ ...drag.view, x: drag.view.x + dx, y: drag.view.y + dy });\n      }\n    }\n  });\n  const release = (e) => {\n    if (!pointers.delete(e.pointerId)) return;\n    if (pointers.size < 2) pinch = null;\n    if (pointers.size === 0) {\n      drag = null;\n      frame.classList.remove('am-ex-panning');\n    }\n  };\n  frame.addEventListener('pointerup', release);\n  frame.addEventListener('pointercancel', release);\n  frame.addEventListener('dblclick', (e) => {\n    if (inExplorer() && !e.target.closest('.am-node, .am-ex-zoom')) fit();\n  });\n  frame.addEventListener('focusin', (e) => {\n    const target = e.target.closest?.('g.am-node');\n    if (target && inExplorer() && e.target.matches(':focus-visible')) reveal(target);\n  });\n\n  new ResizeObserver(() => { if (fitted && inExplorer()) fit(); }).observe(frame);\n  return { fit, reveal, zoomBy, scale: () => view.scale, buttons };\n}\n\n// Not a module: compose.js puts it after explorer-math.js and explorer-canvas.js, inside one function scope.\n// The explorer view of an explorer page: a second layout of the Document view's elements. The class am-ex on the root turns it on; a level's\n// diagram becomes the canvas, and the level's text, step bar and list become the sidebar. src/runtime/steps.js keeps the steps: this script\n// drives it through its own controls (an entry, the Previous and Next buttons, Esc) and follows what it selects.\nconst main = document.querySelector('main.am-explorer');\nif (main) {\n  const root = document.documentElement;\n  const labels = JSON.parse(main.dataset.ex);\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const rtl = () => getComputedStyle(root).direction === 'rtl';\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n  const make = (tag, cls, text) => {\n    const node = document.createElement(tag);\n    node.className = cls;\n    node.dataset.exportSkip = '';\n    if (text != null) node.textContent = text;\n    return node;\n  };\n  const button = (cls, text) => Object.assign(make('button', cls, text), { type: 'button' });\n\n  const head = main.querySelector('.am-head');\n  const toolbar = document.querySelector('.am-toolbar');\n  const layout = main.querySelector('.am-doc-layout');\n\n  function initLevel(panel) {\n    const steps = panel.querySelector('.am-steps');\n    const frame = steps.querySelector('.am-steps-diagram');\n    const list = steps.querySelector('.am-steps-list');\n    const svg = frame.querySelector('figure > svg');\n    const nodes = new Map([...svg.querySelectorAll('g.am-node[data-key]')].map((g) => [g.dataset.key, g]));\n    const edges = [...svg.querySelectorAll('g[data-from]')].map((el) => ({\n      el,\n      from: el.dataset.from,\n      to: el.dataset.to,\n      both: el.querySelector('.am-edge')?.hasAttribute('marker-start') ?? false,\n      label: joinLines([...el.querySelectorAll('.am-edge-label text')].map((line) => line.textContent)),\n    }));\n    const items = [...list.querySelectorAll(':scope > li[data-item]')];\n    const keys = items.map((_, i) => svg.querySelector(`g.am-node[data-link=\"${i}\"]`)?.dataset.key);\n    for (const marker of svg.querySelectorAll('defs marker')) {\n      const lit = marker.cloneNode(true);\n      lit.id = `${marker.id}-lit`;\n      lit.querySelector('path')?.classList.add('am-arrow--lit');\n      marker.after(lit);\n    }\n    const level = {\n      id: panel.dataset.level,\n      title: panel.querySelector('.am-panel-head h2')?.textContent ?? panel.dataset.level,\n      panel,\n      steps,\n      frame,\n      list,\n      nodes,\n      edges,\n      items,\n      keys,\n      entries: items.map((li) => li.querySelector('.am-steps-entry')),\n      stepOf: new Map(keys.map((key, i) => [key, i])),\n      currentStep: () => {\n        const on = list.querySelector('.am-steps-entry.am-step-current');\n        return on ? Number(on.dataset.link) : -1;\n      },\n      listHead: make('h3', 'am-ex-list-head', labels.items),\n      nodeHead: make('div', 'am-ex-nodehead'),\n      related: make('div', 'am-ex-related'),\n      back: button('am-ex-back', labels.back),\n    };\n    level.nameEl = make('h3', 'am-ex-name');\n    level.nameEl.tabIndex = -1;\n    level.listHead.tabIndex = -1;\n    level.subEl = make('p', 'am-ex-sub');\n    level.nodeHead.append(level.back, level.nameEl, level.subEl);\n    list.before(level.listHead, level.nodeHead);\n    list.after(level.related);\n    arrange(level);\n    level.canvas = createCanvas(frame, { labels, reduced, rtl, onSide: toggleSide });\n    return level;\n  }\n\n  function arrange(level) {\n    const plan = listOrder(level.items.map((li) => li.dataset.group));\n    level.items.forEach((li, i) => {\n      li.style.order = plan.order[i];\n      li.classList.toggle('am-ex-split', i === plan.split);\n    });\n    for (const h of plan.headings) {\n      const li = make('li', 'am-ex-group', h.name);\n      li.setAttribute('aria-hidden', 'true');\n      li.style.order = h.order;\n      level.list.append(li);\n    }\n  }\n\n  const levels = [...main.querySelectorAll('section.am-panel[data-level]')].map(initLevel);\n  let current = levels[0];\n  let sel = null;\n  let timer = null;\n  let playAt = 0;\n\n  const live = make('div', 'am-visually-hidden');\n  live.setAttribute('aria-live', 'polite');\n  main.append(live);\n\n  const tabs = make('nav', 'am-ex-tabs');\n  tabs.setAttribute('aria-label', labels.levels);\n  for (const level of levels) {\n    level.tab = button('am-ex-tab');\n    level.tab.append(make('span', 'am-ex-tab-id', level.id), level.title);\n    level.tab.addEventListener('click', () => openLevel(level));\n    tabs.append(level.tab);\n  }\n  const play = button('am-btn am-ex-play', labels.play);\n  const view = button('am-btn');\n  view.dataset.am = 'view';\n  head.append(tabs, play);\n  toolbar.append(view);\n\n  const resizer = make('div', 'am-ex-resizer');\n  resizer.setAttribute('role', 'separator');\n  resizer.setAttribute('aria-orientation', 'vertical');\n  resizer.setAttribute('aria-label', labels.resize);\n  resizer.tabIndex = 0;\n  main.append(resizer);\n\n  const paint = () => {\n    const level = current;\n    const lit = sel == null ? null : litNodes(level.edges, sel);\n    for (const [key, node] of level.nodes) {\n      node.classList.toggle('am-ex-sel', key === sel);\n      node.classList.toggle('am-ex-dim', lit != null && !lit.has(key));\n      if (key === sel) node.setAttribute('aria-current', 'true');\n      else node.removeAttribute('aria-current');\n    }\n    for (const edge of level.edges) {\n      const on = lit != null && lit.has(edge.from) && lit.has(edge.to);\n      edge.el.classList.toggle('am-ex-dim', lit != null && !on);\n      edge.el.classList.toggle('am-ex-lit', on);\n      for (const path of edge.el.querySelectorAll('.am-edge')) {\n        for (const attr of ['marker-start', 'marker-end']) {\n          const value = path.getAttribute(attr);\n          if (value) path.setAttribute(attr, on ? value.replace(/(-lit)?\\)$/, '-lit)') : value.replace(/-lit\\)$/, ')'));\n        }\n      }\n    }\n    main.classList.toggle('am-ex-has-sel', sel != null);\n    main.classList.toggle('am-ex-first', current === levels[0]);\n    const step = sel == null ? -1 : level.stepOf.get(sel) ?? -1;\n    level.items.forEach((li, i) => li.classList.toggle('am-ex-cur', i === step));\n    if (sel != null) fillNode(level, step);\n  };\n\n  function fillNode(level, step) {\n    const node = level.nodes.get(sel);\n    level.nameEl.replaceChildren();\n    if (step >= 0) level.nameEl.append(make('span', 'am-ex-num', String(step + 1)));\n    level.nameEl.append(sel);\n    const sub = joinLines([...node.querySelectorAll('.am-node-sub')].map((line) => line.textContent));\n    level.subEl.textContent = sub;\n    level.subEl.hidden = !sub;\n    const near = neighbours(level.edges, sel);\n    const rows = near.map((n) => {\n      const mark = { in: rtl() ? '\u2192' : '\u2190', out: rtl() ? '\u2190' : '\u2192', both: '\u2194' }[n.dir];\n      const word = { in: labels.incoming, out: labels.outgoing, both: labels.twoWay }[n.dir];\n      const row = button('am-ex-rel');\n      row.dataset.key = n.key;\n      row.dataset.dir = n.dir;\n      row.setAttribute('aria-label', `${n.key}, ${word}${n.label ? `: ${n.label}` : ''}`);\n      const name = make('span', 'am-ex-rel-name', n.key);\n      const n1 = level.stepOf.get(n.key);\n      if (n1 != null) name.prepend(make('span', 'am-ex-num', String(n1 + 1)));\n      row.append(name, make('span', 'am-ex-rel-dir', `${mark} ${word}${n.label ? ` \xB7 ${n.label}` : ''}`));\n      row.addEventListener('click', () => {\n        select(n.key);\n        level.nameEl.focus({ preventScroll: true });\n      });\n      return row;\n    });\n    level.related.replaceChildren(...(rows.length ? [make('h4', 'am-ex-related-head', labels.related), ...rows] : []));\n  }\n\n  let driving = false;\n  const driveSteps = (level, i) => {\n    if (i === level.currentStep()) return;\n    driving = true;\n    if (i < 0) level.steps.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));\n    else level.entries[i].click();\n    driving = false;\n  };\n\n  function select(key, { drive = true, announce = true } = {}) {\n    const level = current;\n    const next = key != null && level.nodes.has(key) ? key : null;\n    const moved = next !== sel;\n    const was = sel;\n    sel = next;\n    if (drive) driveSteps(level, next == null ? -1 : level.stepOf.get(next) ?? -1);\n    paint();\n    if (!moved) return;\n    layout.scrollTop = 0;\n    if (next != null) level.canvas.reveal(level.nodes.get(next));\n    if (!announce) return;\n    const quiet = (next ?? was) != null && level.stepOf.has(next ?? was);\n    if (next != null) live.textContent = quiet ? '' : fill(labels.selected, { name: next });\n    else live.textContent = quiet ? '' : labels.cleared;\n  }\n\n  function openLevel(level) {\n    if (level === current) return;\n    stopPlay();\n    current.panel.classList.remove('am-ex-current');\n    select(null, { announce: false });\n    live.textContent = '';\n    current = level;\n    sel = level.keys[level.currentStep()] ?? null;\n    level.panel.classList.add('am-ex-current');\n    for (const l of levels) {\n      if (l === level) l.tab.setAttribute('aria-current', 'page');\n      else l.tab.removeAttribute('aria-current');\n    }\n    paint();\n    layout.scrollTop = 0;\n    level.canvas.fit();\n    if (sel != null) level.canvas.reveal(level.nodes.get(sel));\n  }\n\n  for (const level of levels) {\n    level.frame.addEventListener('click', (e) => {\n      const node = e.target.closest('g.am-node[data-key]');\n      if (node && level === current) select(node.dataset.key);\n    });\n    level.frame.addEventListener('keydown', (e) => {\n      const node = e.target.closest?.('g.am-node[data-key]');\n      if (!node || (e.key !== 'Enter' && e.key !== ' ') || e.altKey || e.ctrlKey || e.metaKey) return;\n      e.preventDefault();\n      select(node.dataset.key);\n    });\n    level.back.addEventListener('click', () => {\n      const step = sel == null ? undefined : level.stepOf.get(sel);\n      select(null);\n      layout.scrollTop = 0;\n      (step == null ? level.listHead : level.entries[step]).focus({ preventScroll: true });\n    });\n    new MutationObserver(() => {\n      if (level !== current) return;\n      const step = level.currentStep();\n      if (step >= 0) {\n        if (level.keys[step] !== sel) select(level.keys[step], { drive: false });\n      } else if (sel != null && level.stepOf.has(sel)) {\n        select(null, { drive: false });\n      }\n    }).observe(level.list, { subtree: true, attributes: true, attributeFilter: ['class'] });\n  }\n\n  function stopPlay() {\n    clearInterval(timer);\n    timer = null;\n    play.textContent = labels.play;\n  }\n  function tick() {\n    select(current.keys[playAt]);\n    playAt += 1;\n    if (playAt >= current.keys.length) stopPlay();\n  }\n  play.addEventListener('click', () => {\n    if (timer != null) return stopPlay();\n    if (!current.keys.length) return;\n    playAt = 0;\n    play.textContent = labels.stop;\n    timer = setInterval(tick, 1600);\n    tick();\n  });\n  const touched = (e) => {\n    if (timer != null && e.isTrusted && !play.contains(e.target)) stopPlay();\n  };\n  document.addEventListener('pointerdown', touched, true);\n  document.addEventListener('keydown', touched, true);\n\n  document.addEventListener('keydown', (e) => {\n    if (driving || !root.classList.contains('am-ex') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;\n    if (e.target.closest?.('input, textarea, select')) return;\n    if (e.key === 'Escape') {\n      if (sel != null) select(null);\n    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n      const forward = (e.key === 'ArrowRight') !== rtl();\n      current.steps.querySelector(`.am-steps-bar [data-steps=\"${forward ? 'next' : 'prev'}\"]`)?.click();\n      e.preventDefault();\n    }\n  });\n\n  const SIDE_MIN = 240;\n  const sideMax = () => Math.max(SIDE_MIN, Math.min(640, innerWidth - 280));\n  const setSide = (px) => {\n    root.style.setProperty('--ex-side', `${Math.round(Math.min(sideMax(), Math.max(SIDE_MIN, px)))}px`);\n  };\n  function toggleSide() {\n    const collapsed = root.classList.toggle('am-ex-collapsed');\n    for (const level of levels) {\n      const b = level.canvas.buttons.side;\n      b.setAttribute('aria-expanded', String(!collapsed));\n      b.title = collapsed ? labels.expand : labels.collapse;\n      b.setAttribute('aria-label', b.title);\n    }\n  }\n  resizer.addEventListener('pointerdown', (e) => {\n    if (e.button !== 0) return;\n    resizer.setPointerCapture(e.pointerId);\n    resizer.classList.add('am-ex-dragging');\n  });\n  resizer.addEventListener('pointermove', (e) => {\n    if (resizer.hasPointerCapture(e.pointerId)) setSide(rtl() ? e.clientX : innerWidth - e.clientX);\n  });\n  resizer.addEventListener('pointerup', (e) => {\n    resizer.releasePointerCapture(e.pointerId);\n    resizer.classList.remove('am-ex-dragging');\n  });\n  resizer.addEventListener('dblclick', () => root.style.removeProperty('--ex-side'));\n  resizer.addEventListener('keydown', (e) => {\n    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;\n    e.preventDefault();\n    const now = layout.getBoundingClientRect().width;\n    setSide(now + ((e.key === 'ArrowLeft') !== rtl() ? 24 : -24));\n  });\n\n  function setView(on) {\n    root.classList.toggle('am-ex', on);\n    view.textContent = on ? labels.documentView : labels.explorerView;\n    for (const level of levels) {\n      for (const [key, node] of level.nodes) {\n        if (node.hasAttribute('data-link')) continue;\n        if (on) {\n          node.tabIndex = 0;\n          node.setAttribute('role', 'button');\n          node.setAttribute('aria-label', key);\n        } else {\n          for (const attr of ['tabindex', 'role', 'aria-label']) node.removeAttribute(attr);\n        }\n      }\n    }\n    if (!on) stopPlay();\n  }\n  view.addEventListener('click', () => setView(!root.classList.contains('am-ex')));\n\n  const exportMenu = document.getElementById('am-export');\n  const exportButton = document.querySelector('[data-am=\"export\"]');\n  if (exportMenu && exportButton) {\n    let suspended = false;\n    const resume = () => {\n      if (!suspended || exportButton.hasAttribute('aria-busy')) return;\n      suspended = false;\n      setView(true);\n    };\n    exportMenu.addEventListener('click', (e) => {\n      const item = e.target.closest('[data-export=\"copy\"], [data-export=\"download\"]');\n      if (!item || item.getAttribute('aria-disabled') === 'true' || !root.classList.contains('am-ex')) return;\n      suspended = true;\n      setView(false);\n      setTimeout(resume, 400);\n    }, true);\n    new MutationObserver(resume).observe(exportButton, { attributes: true, attributeFilter: ['aria-busy'] });\n  }\n\n  const measure = () => {\n    const bar = toolbar.getBoundingClientRect();\n    root.style.setProperty('--ex-bar-w', `${Math.ceil(bar.width)}px`);\n    root.style.setProperty('--ex-bar-h', `${Math.ceil(bar.height)}px`);\n    root.style.setProperty('--ex-head-h', `${Math.ceil(head.getBoundingClientRect().height)}px`);\n  };\n  const sizes = new ResizeObserver(measure);\n  sizes.observe(head, { box: 'border-box' });\n  sizes.observe(toolbar);\n\n  current.panel.classList.add('am-ex-current');\n  current.tab.setAttribute('aria-current', 'page');\n  setView(true);\n  paint();\n  measure();\n}\n})();\n";
+var EXPLORER_JS = "// Explorer pages (src/explorer.js): the arrow keys and Esc pressed inside a step's details belong to what has the focus there (a link, an ask\n// option, a table), not to the steps block around them (src/runtime/steps.js). The key stops here, after the target has handled it, so its\n// default action still runs.\n(() => {\n  for (const details of document.querySelectorAll('.am-steps-details')) {\n    details.addEventListener('keydown', (e) => {\n      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Escape') e.stopPropagation();\n    });\n  }\n})();\n(() => {\n// The numbers of the explorer view (zoom limits, fit, pan, the order of the item list, the neighbours of a node). Plain functions, so a test imports\n// them; compose.js drops the `export` keyword and puts them in front of the explorer view in one function scope of the page script.\nconst ZOOM_MIN = 0.2;\nconst ZOOM_MAX = 6;\nconst TEXT_MIN = 11;\nconst LIST_STRIDE = 100000;\n\nconst clampZoom = (scale) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale));\n\n// A diagram of vw x vh in a frame of w x h with pad around it: the scale that shows all of it, never above 1 and never below the one that keeps\n// its text (text px at scale 1) at TEXT_MIN. A diagram that does not fit at that scale starts at the pad on the start side and the reader pans.\nfunction fitView({ vw, vh, w, h, pad, text, rtl = false }) {\n  const floor = Math.max(ZOOM_MIN, TEXT_MIN / text);\n  const scale = clampZoom(Math.max(floor, Math.min((w - 2 * pad) / vw, (h - 2 * pad) / vh, 1)));\n  const [cw, ch] = [vw * scale, vh * scale];\n  const x = cw <= w - 2 * pad ? (w - cw) / 2 : rtl ? w - pad - cw : pad;\n  const y = ch <= h - 2 * pad ? (h - ch) / 2 : pad;\n  return { scale, x, y };\n}\n\n// Zoom to `next` (kept inside the limits) with the point (px, py) of the frame staying where it is.\nfunction zoomAt(view, next, px, py) {\n  const scale = clampZoom(next);\n  const r = scale / view.scale;\n  return { scale, x: px - (px - view.x) * r, y: py - (py - view.y) * r };\n}\n\n// Move the view the least that brings `box` (in frame coordinates) inside the frame with `inset` around it; a box larger than the room\n// lines up with its near edge.\nfunction panInto(view, box, frame, inset) {\n  const move = (lo, hi, size, near, far) => {\n    if (hi - lo > size - near - far || lo < near) return near - lo;\n    return hi > size - far ? size - far - hi : 0;\n  };\n  return { ...view, x: view.x + move(box.left, box.right, frame.w, inset.left, inset.right), y: view.y + move(box.top, box.bottom, frame.h, inset.top, inset.bottom) };\n}\n\n// The item list shows the steps under a heading for each flow group. groups is the group of each step, in step order (undefined for a step\n// outside every group). Groups come in the order of their first step, the steps of a group keep their order, steps outside every group come\n// last. order is a CSS `order` for each step, headings one for each group, split the step that opens the part outside every group (-1: none).\nfunction listOrder(groups) {\n  const names = [...new Set(groups.filter(Boolean))];\n  const rank = (g) => (g ? names.indexOf(g) : names.length);\n  return {\n    order: groups.map((g, i) => rank(g) * LIST_STRIDE + i + 1),\n    headings: names.map((name, r) => ({ name, order: r * LIST_STRIDE })),\n    split: names.length ? groups.findIndex((g) => !g) : -1,\n  };\n}\n\n// edges: { from, to, both, label } by node name. A neighbour comes once for each edge, marked as coming in, going out or both ways.\nfunction neighbours(edges, key) {\n  const found = [];\n  for (const e of edges) {\n    if (e.from === e.to) continue;\n    if (e.from === key) found.push({ key: e.to, dir: e.both ? 'both' : 'out', label: e.label });\n    else if (e.to === key) found.push({ key: e.from, dir: e.both ? 'both' : 'in', label: e.label });\n  }\n  return found;\n}\n\n// The nodes that stay at full strength with `key` selected: the node and its neighbours.\nconst litNodes = (edges, key) => new Set([key, ...neighbours(edges, key).map((n) => n.key)]);\n\n// Same class as HAN_KANA in src/svg/text.js, which wraps Han and Kana between characters and other text at a space.\n// Written as code points: the compatibility ideograph U+F900 looks the same as U+8C48, which would take in Hangul.\nconst HAN_KANA = /[\\u2E80-\\u9FFF\\uF900-\\uFAFF\\uFE30-\\uFE4F\\uFF00-\\uFFEF\\u3000-\\u303F]/;\nconst joinLines = (lines) => lines\n  .map((line) => line.trim())\n  .filter(Boolean)\n  .reduce((out, line) => (!out ? line : HAN_KANA.test(out.at(-1)) || HAN_KANA.test(line[0]) ? out + line : `${out} ${line}`), '');\n\n// Not a module: compose.js puts it after explorer-math.js, inside one function scope with explorer-view.js.\n// The canvas of one level: the frame (.am-steps-diagram) clips the figure, and the view (--ex-x, --ex-y, --ex-s) moves and scales it. The numbers are in explorer-math.js.\nconst REVEAL_INSET = { left: 24, top: 24, right: 24, bottom: 64 };\nconst ZOOM_STEP = 1.25;\nconst DRAG_PX = 4;\nconst SVG_NS = 'http://www.w3.org/2000/svg';\nconst inExplorer = () => document.documentElement.classList.contains('am-ex');\n\nconst icon = (paths) => {\n  const svg = document.createElementNS(SVG_NS, 'svg');\n  svg.setAttribute('viewBox', '0 0 16 16');\n  svg.setAttribute('width', '14');\n  svg.setAttribute('height', '14');\n  svg.setAttribute('aria-hidden', 'true');\n  svg.setAttribute('fill', 'none');\n  svg.setAttribute('stroke', 'currentColor');\n  svg.setAttribute('stroke-width', '1.6');\n  svg.setAttribute('stroke-linecap', 'round');\n  svg.innerHTML = paths;\n  return svg;\n};\nconst ICONS = {\n  plus: '<path d=\"M3 8h10M8 3v10\"/>',\n  minus: '<path d=\"M3 8h10\"/>',\n  fit: '<path d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"/>',\n  side: '<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.5\"/><path d=\"M10 3v10\"/>',\n};\n\nfunction createCanvas(frame, { labels, reduced, rtl, onSide }) {\n  const stage = frame.querySelector(':scope > figure');\n  const svg = stage.querySelector(':scope > svg');\n  const box = svg.viewBox.baseVal;\n  const sample = svg.querySelector('.am-node-text');\n  let view = { scale: 1, x: 0, y: 0 };\n  let fitted = true;\n  frame.style.setProperty('--ex-vw', box.width);\n  frame.style.setProperty('--ex-vh', box.height);\n\n  const size = () => ({ w: frame.clientWidth, h: frame.clientHeight });\n  const buttons = {};\n  const apply = () => {\n    stage.style.setProperty('--ex-x', `${view.x}px`);\n    stage.style.setProperty('--ex-y', `${view.y}px`);\n    stage.style.setProperty('--ex-s', String(view.scale));\n    buttons.out?.setAttribute('aria-disabled', String(view.scale <= ZOOM_MIN + 1e-6));\n    buttons.in?.setAttribute('aria-disabled', String(view.scale >= ZOOM_MAX - 1e-6));\n  };\n  const set = (next, glide = false) => {\n    view = next;\n    if (glide && !reduced()) {\n      stage.classList.add('am-ex-glide');\n      clearTimeout(set.timer);\n      set.timer = setTimeout(() => stage.classList.remove('am-ex-glide'), 400);\n    } else {\n      stage.classList.remove('am-ex-glide');\n    }\n    apply();\n  };\n\n  const fit = () => {\n    const { w, h } = size();\n    if (!w || !h) return;\n    const text = parseFloat(getComputedStyle(sample ?? svg).fontSize) || 13;\n    fitted = true;\n    set(fitView({ vw: box.width, vh: box.height, w, h: Math.max(1, h - 36), pad: 28, text, rtl: rtl() }));\n  };\n  const zoom = (next, px, py) => {\n    const to = zoomAt(view, next, px, py);\n    if (to.scale === view.scale) return;\n    fitted = false;\n    set(to);\n  };\n  const zoomBy = (factor) => {\n    const { w, h } = size();\n    zoom(view.scale * factor, w / 2, h / 2);\n  };\n  const reveal = (node) => {\n    const b = node.getBBox();\n    const left = view.x + b.x * view.scale;\n    const top = view.y + b.y * view.scale;\n    const to = panInto(view, { left, top, right: left + b.width * view.scale, bottom: top + b.height * view.scale }, size(), REVEAL_INSET);\n    if (to.x === view.x && to.y === view.y) return;\n    fitted = false;\n    set(to, true);\n  };\n\n  const tool = (name, label, paths, run) => {\n    const b = document.createElement('button');\n    b.type = 'button';\n    b.className = 'am-btn am-ex-btn';\n    b.dataset.ex = name;\n    b.title = label;\n    b.setAttribute('aria-label', label);\n    b.append(icon(paths));\n    b.addEventListener('click', (e) => {\n      if (b.getAttribute('aria-disabled') === 'true') return;\n      run(e);\n    });\n    buttons[name] = b;\n    return b;\n  };\n  const bar = document.createElement('div');\n  bar.className = 'am-ex-zoom';\n  bar.dataset.exportSkip = '';\n  bar.setAttribute('role', 'group');\n  bar.append(\n    tool('out', labels.zoomOut, ICONS.minus, () => zoomBy(1 / ZOOM_STEP)),\n    tool('in', labels.zoomIn, ICONS.plus, () => zoomBy(ZOOM_STEP)),\n    tool('fit', labels.fit, ICONS.fit, fit),\n    tool('side', labels.collapse, ICONS.side, onSide),\n  );\n  bar.querySelector('[data-ex=\"side\"]').setAttribute('aria-expanded', 'true');\n  frame.append(bar);\n\n  frame.addEventListener('wheel', (e) => {\n    if (!inExplorer()) return;\n    e.preventDefault();\n    const rect = frame.getBoundingClientRect();\n    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;\n    zoom(view.scale * Math.exp(-Math.max(-200, Math.min(200, dy)) * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - rect.left, e.clientY - rect.top);\n  }, { passive: false });\n\n  const pointers = new Map();\n  let drag = null;\n  let pinch = null;\n  const at = (e) => {\n    const rect = frame.getBoundingClientRect();\n    return { x: e.clientX - rect.left, y: e.clientY - rect.top };\n  };\n  const spread = () => {\n    const [a, b] = [...pointers.values()];\n    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };\n  };\n  frame.addEventListener('pointerdown', (e) => {\n    if (!inExplorer() || e.button !== 0 || e.target.closest('.am-ex-zoom')) return;\n    pointers.set(e.pointerId, at(e));\n    if (pointers.size === 1) {\n      drag = { id: e.pointerId, from: at(e), view, moving: false };\n    } else if (pointers.size === 2) {\n      drag = null;\n      pinch = { ...spread(), view };\n    }\n  });\n  frame.addEventListener('pointermove', (e) => {\n    if (!pointers.has(e.pointerId)) return;\n    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {\n      release(e);\n      return;\n    }\n    pointers.set(e.pointerId, at(e));\n    if (pinch && pointers.size === 2) {\n      const now = spread();\n      const scale = clampZoom(pinch.view.scale * (now.d / pinch.d));\n      const [cx, cy] = [(pinch.x - pinch.view.x) / pinch.view.scale, (pinch.y - pinch.view.y) / pinch.view.scale];\n      fitted = false;\n      set({ scale, x: now.x - cx * scale, y: now.y - cy * scale });\n    } else if (drag && e.pointerId === drag.id) {\n      const now = at(e);\n      const [dx, dy] = [now.x - drag.from.x, now.y - drag.from.y];\n      if (!drag.moving && Math.hypot(dx, dy) > DRAG_PX) {\n        drag.moving = true;\n        frame.setPointerCapture(e.pointerId);\n        frame.classList.add('am-ex-panning');\n      }\n      if (drag.moving) {\n        fitted = false;\n        set({ ...drag.view, x: drag.view.x + dx, y: drag.view.y + dy });\n      }\n    }\n  });\n  const release = (e) => {\n    if (!pointers.delete(e.pointerId)) return;\n    if (pointers.size < 2) pinch = null;\n    if (pointers.size === 0) {\n      drag = null;\n      frame.classList.remove('am-ex-panning');\n    }\n  };\n  frame.addEventListener('pointerup', release);\n  frame.addEventListener('pointercancel', release);\n  frame.addEventListener('dblclick', (e) => {\n    if (inExplorer() && !e.target.closest('.am-node, .am-ex-zoom')) fit();\n  });\n  frame.addEventListener('focusin', (e) => {\n    const target = e.target.closest?.('g.am-node');\n    if (target && inExplorer() && e.target.matches(':focus-visible')) reveal(target);\n  });\n\n  new ResizeObserver(() => { if (fitted && inExplorer()) fit(); }).observe(frame);\n  return { fit, reveal, zoomBy, scale: () => view.scale, buttons };\n}\n\n// Not a module: compose.js puts it after explorer-math.js and explorer-canvas.js, inside one function scope.\n// The explorer view of an explorer page: a second layout of the Document view's elements. The class am-ex on the root turns it on; a level's\n// diagram becomes the canvas, and the level's text, step bar and list become the sidebar. src/runtime/steps.js keeps the steps: this script\n// drives it through its own controls (an entry, the Previous and Next buttons, Esc) and follows what it selects.\nconst main = document.querySelector('main.am-explorer');\nif (main) {\n  const root = document.documentElement;\n  const labels = JSON.parse(main.dataset.ex);\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const rtl = () => getComputedStyle(root).direction === 'rtl';\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n  const make = (tag, cls, text) => {\n    const node = document.createElement(tag);\n    node.className = cls;\n    node.dataset.exportSkip = '';\n    if (text != null) node.textContent = text;\n    return node;\n  };\n  const button = (cls, text) => Object.assign(make('button', cls, text), { type: 'button' });\n\n  const head = main.querySelector('.am-head');\n  const toolbar = document.querySelector('.am-toolbar');\n  const layout = main.querySelector('.am-doc-layout');\n\n  function initLevel(panel) {\n    const steps = panel.querySelector('.am-steps');\n    const frame = steps.querySelector('.am-steps-diagram');\n    const list = steps.querySelector('.am-steps-list');\n    const svg = frame.querySelector('figure > svg');\n    const nodes = new Map([...svg.querySelectorAll('g.am-node[data-key]')].map((g) => [g.dataset.key, g]));\n    const edges = [...svg.querySelectorAll('g[data-from]')].map((el) => ({\n      el,\n      from: el.dataset.from,\n      to: el.dataset.to,\n      both: el.querySelector('.am-edge')?.hasAttribute('marker-start') ?? false,\n      label: joinLines((el.dataset.label ?? '').split('\\\\n')),\n    }));\n    const items = [...list.querySelectorAll(':scope > li[data-item]')];\n    const keys = items.map((_, i) => svg.querySelector(`g.am-node[data-link=\"${i}\"]`)?.dataset.key);\n    for (const marker of svg.querySelectorAll('defs marker')) {\n      const lit = marker.cloneNode(true);\n      lit.id = `${marker.id}-lit`;\n      lit.querySelector('path')?.classList.add('am-arrow--lit');\n      marker.after(lit);\n    }\n    const level = {\n      id: panel.dataset.level,\n      title: panel.querySelector('.am-panel-head h2')?.textContent ?? panel.dataset.level,\n      parentId: panel.dataset.parent ?? null,\n      drills: new Map([...svg.querySelectorAll('g.am-node[data-drill]')].map((g) => [g.dataset.key, g.dataset.drill])),\n      panel,\n      steps,\n      frame,\n      list,\n      nodes,\n      edges,\n      items,\n      keys,\n      entries: items.map((li) => li.querySelector('.am-steps-entry')),\n      stepOf: new Map(keys.map((key, i) => [key, i])),\n      currentStep: () => {\n        const on = list.querySelector('.am-steps-entry.am-step-current');\n        return on ? Number(on.dataset.link) : -1;\n      },\n      listHead: make('h3', 'am-ex-list-head', labels.items),\n      nodeHead: make('div', 'am-ex-nodehead'),\n      related: make('div', 'am-ex-related'),\n      back: button('am-ex-back', labels.back),\n      open: button('am-ex-open am-btn', labels.open),\n    };\n    level.nameEl = make('h3', 'am-ex-name');\n    level.nameEl.tabIndex = -1;\n    level.listHead.tabIndex = -1;\n    level.subEl = make('p', 'am-ex-sub');\n    level.open.hidden = true;\n    level.nodeHead.append(level.back, level.nameEl, level.subEl, level.open);\n    list.before(level.listHead, level.nodeHead);\n    list.after(level.related);\n    arrange(level);\n    level.canvas = createCanvas(frame, { labels, reduced, rtl, onSide: toggleSide });\n    return level;\n  }\n\n  function arrange(level) {\n    const plan = listOrder(level.items.map((li) => li.dataset.group));\n    level.items.forEach((li, i) => {\n      li.style.order = plan.order[i];\n      li.classList.toggle('am-ex-split', i === plan.split);\n    });\n    for (const h of plan.headings) {\n      const li = make('li', 'am-ex-group', h.name);\n      li.setAttribute('aria-hidden', 'true');\n      li.style.order = h.order;\n      level.list.append(li);\n    }\n  }\n\n  const levels = [...main.querySelectorAll('section.am-panel[data-level]')].map(initLevel);\n  const byId = new Map(levels.map((level) => [level.id, level]));\n  const nav = { level: levels[0], item: null };\n  const parentOf = (level) => byId.get(level.parentId);\n  const trail = (level) => (level ? [...trail(parentOf(level)), level] : []);\n  let timer = null;\n  let playAt = 0;\n\n  const live = make('div', 'am-visually-hidden');\n  live.setAttribute('aria-live', 'polite');\n  main.append(live);\n\n  const tabs = make('nav', 'am-ex-tabs');\n  tabs.setAttribute('aria-label', labels.levels);\n  for (const level of levels) {\n    level.tab = button('am-ex-tab');\n    level.tab.append(make('span', 'am-ex-tab-id', level.id), level.title);\n    level.tab.addEventListener('click', () => openLevel(level));\n    tabs.append(level.tab);\n  }\n  const crumbs = make('nav', 'am-ex-crumbs');\n  crumbs.setAttribute('aria-label', labels.breadcrumb);\n  const play = button('am-btn am-ex-play', labels.play);\n  const view = button('am-btn');\n  view.dataset.am = 'view';\n  head.append(tabs, play, crumbs);\n  toolbar.append(view);\n\n  const resizer = make('div', 'am-ex-resizer');\n  resizer.setAttribute('role', 'separator');\n  resizer.setAttribute('aria-orientation', 'vertical');\n  resizer.setAttribute('aria-label', labels.resize);\n  resizer.tabIndex = 0;\n  main.append(resizer);\n\n  const paint = () => {\n    const level = nav.level;\n    const lit = nav.item == null ? null : litNodes(level.edges, nav.item);\n    for (const [key, node] of level.nodes) {\n      node.classList.toggle('am-ex-sel', key === nav.item);\n      node.classList.toggle('am-ex-dim', lit != null && !lit.has(key));\n      if (key === nav.item) node.setAttribute('aria-current', 'true');\n      else node.removeAttribute('aria-current');\n    }\n    for (const edge of level.edges) {\n      const on = lit != null && lit.has(edge.from) && lit.has(edge.to);\n      edge.el.classList.toggle('am-ex-dim', lit != null && !on);\n      edge.el.classList.toggle('am-ex-lit', on);\n      for (const path of edge.el.querySelectorAll('.am-edge')) {\n        for (const attr of ['marker-start', 'marker-end']) {\n          const value = path.getAttribute(attr);\n          if (value) path.setAttribute(attr, on ? value.replace(/(-lit)?\\)$/, '-lit)') : value.replace(/-lit\\)$/, ')'));\n        }\n      }\n    }\n    main.classList.toggle('am-ex-has-sel', nav.item != null);\n    main.classList.toggle('am-ex-first', nav.level === levels[0]);\n    const step = nav.item == null ? -1 : level.stepOf.get(nav.item) ?? -1;\n    level.items.forEach((li, i) => li.classList.toggle('am-ex-cur', i === step));\n    if (nav.item != null) fillNode(level, step);\n  };\n\n  function fillNode(level, step) {\n    const node = level.nodes.get(nav.item);\n    level.nameEl.replaceChildren();\n    if (step >= 0) level.nameEl.append(make('span', 'am-ex-num', String(step + 1)));\n    level.nameEl.append(nav.item);\n    const sub = joinLines((node.dataset.sub ?? '').split('\\\\n'));\n    level.subEl.textContent = sub;\n    level.subEl.hidden = !sub;\n    const near = neighbours(level.edges, nav.item);\n    const rows = near.map((n) => {\n      const mark = { in: rtl() ? '\u2192' : '\u2190', out: rtl() ? '\u2190' : '\u2192', both: '\u2194' }[n.dir];\n      const word = { in: labels.incoming, out: labels.outgoing, both: labels.twoWay }[n.dir];\n      const row = button('am-ex-rel');\n      row.dataset.key = n.key;\n      row.dataset.dir = n.dir;\n      row.setAttribute('aria-label', `${n.key}, ${word}${n.label ? `: ${n.label}` : ''}`);\n      const name = make('span', 'am-ex-rel-name', n.key);\n      const n1 = level.stepOf.get(n.key);\n      if (n1 != null) name.prepend(make('span', 'am-ex-num', String(n1 + 1)));\n      row.append(name, make('span', 'am-ex-rel-dir', `${mark} ${word}${n.label ? ` \xB7 ${n.label}` : ''}`));\n      row.addEventListener('click', () => {\n        select(n.key);\n        level.nameEl.focus({ preventScroll: true });\n      });\n      return row;\n    });\n    level.related.replaceChildren(...(rows.length ? [make('h4', 'am-ex-related-head', labels.related), ...rows] : []));\n    const target = byId.get(level.drills.get(nav.item));\n    level.open.hidden = !target;\n    if (target) level.open.setAttribute('aria-label', fill(labels.openNamed, { title: target.title }));\n  }\n\n  const addressOf = ({ level, item }) => `#${level.id}${item == null ? '' : `/${encodeURIComponent(item)}`}`;\n  function readAddress(hash) {\n    const overview = { level: levels[0], item: null };\n    const raw = hash.slice(1);\n    const slash = raw.indexOf('/');\n    try {\n      const level = byId.get(decodeURIComponent(slash < 0 ? raw : raw.slice(0, slash)));\n      const item = slash < 0 ? null : decodeURIComponent(raw.slice(slash + 1));\n      return level && (item === null || level.nodes.has(item)) ? { level, item } : overview;\n    } catch {\n      return overview;\n    }\n  }\n  function writeAddress(mode) {\n    if (!root.classList.contains('am-ex')) return;\n    try {\n      history[`${mode}State`](null, '', addressOf(nav));\n    } catch {\n      // pushState and replaceState throw in a sandboxed frame and on a data: URL\n    }\n  }\n\n  let driving = false;\n  const driveSteps = (level, i) => {\n    if (i === level.currentStep()) return;\n    driving = true;\n    if (i < 0) level.steps.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));\n    else level.entries[i].click();\n    driving = false;\n  };\n\n  function select(key, { drive = true, announce = true, history = 'replace' } = {}) {\n    const level = nav.level;\n    const next = key != null && level.nodes.has(key) ? key : null;\n    const moved = next !== nav.item;\n    const was = nav.item;\n    nav.item = next;\n    if (drive) driveSteps(level, next == null ? -1 : level.stepOf.get(next) ?? -1);\n    paint();\n    if (!moved) return;\n    if (history) writeAddress(history);\n    layout.scrollTop = 0;\n    if (next != null) level.canvas.reveal(level.nodes.get(next));\n    if (!announce) return;\n    const quiet = (next ?? was) != null && level.stepOf.has(next ?? was);\n    if (next != null) live.textContent = quiet ? '' : fill(labels.selected, { name: next });\n    else live.textContent = quiet ? '' : labels.cleared;\n  }\n\n  function renderCrumbs() {\n    const chain = trail(nav.level);\n    const list = make('ol', 'am-ex-crumb-list');\n    list.append(...chain.map((level, i) => {\n      const here = i === chain.length - 1;\n      const crumb = here ? make('span', 'am-ex-crumb') : button('am-ex-crumb');\n      crumb.append(make('span', 'am-ex-tab-id', level.id), level.title);\n      if (here) crumb.setAttribute('aria-current', 'page');\n      else crumb.addEventListener('click', () => openLevel(level, { focus: true }));\n      const li = document.createElement('li');\n      li.append(crumb);\n      return li;\n    }));\n    crumbs.replaceChildren(list);\n  }\n\n  function openLevel(level, { item, history = 'push', focus = false } = {}) {\n    if (level !== nav.level) {\n      stopPlay();\n      nav.level.panel.classList.remove('am-ex-current');\n      select(null, { announce: false, history: null });\n      nav.level = level;\n      nav.item = level.keys[level.currentStep()] ?? null;\n      level.panel.classList.add('am-ex-current');\n      for (const l of levels) {\n        if (l === level) l.tab.setAttribute('aria-current', 'page');\n        else l.tab.removeAttribute('aria-current');\n      }\n      renderCrumbs();\n      paint();\n      layout.scrollTop = 0;\n      level.canvas.fit();\n      if (nav.item != null) level.canvas.reveal(level.nodes.get(nav.item));\n      if (history) writeAddress(history);\n      live.textContent = fill(labels.opened, { id: level.id, title: level.title });\n      if (focus) (nav.item == null ? level.listHead : level.nameEl).focus({ preventScroll: true });\n    }\n    if (item !== undefined) select(item, { announce: false, history: null });\n  }\n\n  for (const level of levels) {\n    level.frame.addEventListener('click', (e) => {\n      const node = e.target.closest('g.am-node[data-key]');\n      if (node && level === nav.level) select(node.dataset.key);\n    });\n    level.frame.addEventListener('dblclick', (e) => {\n      const target = byId.get(e.target.closest?.('g.am-node[data-drill]')?.dataset.drill);\n      if (target && level === nav.level && inExplorer()) openLevel(target);\n    });\n    level.open.addEventListener('click', () => openLevel(byId.get(level.drills.get(nav.item)), { focus: true }));\n    level.frame.addEventListener('keydown', (e) => {\n      const node = e.target.closest?.('g.am-node[data-key]');\n      if (!node || (e.key !== 'Enter' && e.key !== ' ') || e.altKey || e.ctrlKey || e.metaKey) return;\n      e.preventDefault();\n      select(node.dataset.key);\n    });\n    level.back.addEventListener('click', () => {\n      const step = nav.item == null ? undefined : level.stepOf.get(nav.item);\n      select(null);\n      layout.scrollTop = 0;\n      (step == null ? level.listHead : level.entries[step]).focus({ preventScroll: true });\n    });\n    new MutationObserver(() => {\n      if (level !== nav.level) return;\n      const step = level.currentStep();\n      if (step >= 0) {\n        if (level.keys[step] !== nav.item) select(level.keys[step], { drive: false });\n      } else if (nav.item != null && level.stepOf.has(nav.item)) {\n        select(null, { drive: false });\n      }\n    }).observe(level.list, { subtree: true, attributes: true, attributeFilter: ['class'] });\n  }\n\n  function stopPlay() {\n    clearInterval(timer);\n    timer = null;\n    play.textContent = labels.play;\n  }\n  function tick() {\n    select(nav.level.keys[playAt]);\n    playAt += 1;\n    if (playAt >= nav.level.keys.length) stopPlay();\n  }\n  play.addEventListener('click', () => {\n    if (timer != null) return stopPlay();\n    if (!nav.level.keys.length) return;\n    playAt = 0;\n    play.textContent = labels.stop;\n    timer = setInterval(tick, 1600);\n    tick();\n  });\n  const touched = (e) => {\n    if (timer != null && e.isTrusted && !play.contains(e.target)) stopPlay();\n  };\n  document.addEventListener('pointerdown', touched, true);\n  document.addEventListener('keydown', touched, true);\n\n  const escapeTo = ({ level, item }) => (item != null ? { item: null } : parentOf(level) ? { level: parentOf(level) } : null);\n  // An open image lightbox or menu closes on this Esc by itself: the lightbox listens on window, after this, and the browser closes a popover after the keydown.\n  const overlayOpen = () => document.body.classList.contains('am-image-lightbox-open')\n    || [...document.querySelectorAll('[popover], #am-export')].some((el) => el.classList.contains('is-open') || (el.popover != null && el.matches(':popover-open')));\n  let escapeFrom = nav;\n  document.addEventListener('keydown', (e) => {\n    if (!driving && e.key === 'Escape') escapeFrom = overlayOpen() ? null : { ...nav };\n  }, true);\n\n  document.addEventListener('keydown', (e) => {\n    if (driving || !root.classList.contains('am-ex') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;\n    if (e.target.closest?.('input, textarea, select')) return;\n    if (e.key === 'Escape') {\n      const to = escapeFrom && escapeTo(escapeFrom);\n      if (to?.level) openLevel(to.level, { focus: true });\n      else if (to) select(null);\n    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n      const forward = (e.key === 'ArrowRight') !== rtl();\n      nav.level.steps.querySelector(`.am-steps-bar [data-steps=\"${forward ? 'next' : 'prev'}\"]`)?.click();\n      e.preventDefault();\n    }\n  });\n\n  const SIDE_MIN = 240;\n  const sideMax = () => Math.max(SIDE_MIN, Math.min(640, innerWidth - 280));\n  const setSide = (px) => {\n    root.style.setProperty('--ex-side', `${Math.round(Math.min(sideMax(), Math.max(SIDE_MIN, px)))}px`);\n  };\n  function toggleSide() {\n    const collapsed = root.classList.toggle('am-ex-collapsed');\n    for (const level of levels) {\n      const b = level.canvas.buttons.side;\n      b.setAttribute('aria-expanded', String(!collapsed));\n      b.title = collapsed ? labels.expand : labels.collapse;\n      b.setAttribute('aria-label', b.title);\n    }\n  }\n  resizer.addEventListener('pointerdown', (e) => {\n    if (e.button !== 0) return;\n    resizer.setPointerCapture(e.pointerId);\n    resizer.classList.add('am-ex-dragging');\n  });\n  resizer.addEventListener('pointermove', (e) => {\n    if (resizer.hasPointerCapture(e.pointerId)) setSide(rtl() ? e.clientX : innerWidth - e.clientX);\n  });\n  resizer.addEventListener('pointerup', (e) => {\n    resizer.releasePointerCapture(e.pointerId);\n    resizer.classList.remove('am-ex-dragging');\n  });\n  resizer.addEventListener('dblclick', () => root.style.removeProperty('--ex-side'));\n  resizer.addEventListener('keydown', (e) => {\n    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;\n    e.preventDefault();\n    const now = layout.getBoundingClientRect().width;\n    setSide(now + ((e.key === 'ArrowLeft') !== rtl() ? 24 : -24));\n  });\n\n  let started = false;\n  function setView(on) {\n    root.classList.toggle('am-ex', on);\n    view.textContent = on ? labels.documentView : labels.explorerView;\n    for (const level of levels) {\n      for (const [key, node] of level.nodes) {\n        if (node.hasAttribute('data-link')) continue;\n        if (on) {\n          node.tabIndex = 0;\n          node.setAttribute('role', 'button');\n          node.setAttribute('aria-label', key);\n        } else {\n          for (const attr of ['tabindex', 'role', 'aria-label']) node.removeAttribute(attr);\n        }\n      }\n    }\n    if (!on) stopPlay();\n    else if (started) writeAddress('replace');\n  }\n  view.addEventListener('click', () => setView(!root.classList.contains('am-ex')));\n\n  const exportMenu = document.getElementById('am-export');\n  const exportButton = document.querySelector('[data-am=\"export\"]');\n  if (exportMenu && exportButton) {\n    let suspended = false;\n    const resume = () => {\n      if (!suspended || exportButton.hasAttribute('aria-busy')) return;\n      suspended = false;\n      setView(true);\n    };\n    exportMenu.addEventListener('click', (e) => {\n      const item = e.target.closest('[data-export=\"copy\"], [data-export=\"download\"]');\n      if (!item || item.getAttribute('aria-disabled') === 'true' || !root.classList.contains('am-ex')) return;\n      suspended = true;\n      setView(false);\n      setTimeout(resume, 400);\n    }, true);\n    new MutationObserver(resume).observe(exportButton, { attributes: true, attributeFilter: ['aria-busy'] });\n  }\n\n  const measure = () => {\n    const bar = toolbar.getBoundingClientRect();\n    root.style.setProperty('--ex-bar-w', `${Math.ceil(bar.width)}px`);\n    root.style.setProperty('--ex-bar-h', `${Math.ceil(bar.height)}px`);\n    root.style.setProperty('--ex-head-h', `${Math.ceil(head.getBoundingClientRect().height)}px`);\n  };\n  const sizes = new ResizeObserver(measure);\n  sizes.observe(head, { box: 'border-box' });\n  sizes.observe(toolbar);\n\n  nav.level.panel.classList.add('am-ex-current');\n  nav.level.tab.setAttribute('aria-current', 'page');\n  setView(true);\n  renderCrumbs();\n  paint();\n  measure();\n  const follow = () => {\n    stopPlay();\n    const to = readAddress(location.hash);\n    openLevel(to.level, { item: to.item, history: null });\n  };\n  addEventListener('hashchange', () => {\n    if (root.classList.contains('am-ex')) follow();\n  });\n  follow();\n  started = true;\n}\n})();\n";
 var UPDATE_CSS = "/* New-version button and popover (src/render.js adds this file only to a page that has the button). The popover sits under the\n   toolbar and stays hidden unless open, so a browser without native popovers never shows it. */\n.am-btn--update { color: var(--ok); border-color: var(--ok); white-space: nowrap; }\n.am-update { display: none; }\n.am-update:popover-open {\n  display: block; position: fixed; inset-block: 52px auto; inset-inline: auto 12px; margin: 0; width: min(380px, calc(100vw - 24px));\n  padding: 14px 16px; font-size: var(--am-fs-text); color: var(--ink); background: var(--paper);\n  border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 12px 40px rgba(0,0,0,.25);\n}\n.am-update p { margin: 0 0 8px; }\n.am-update-title { font-weight: 600; color: var(--ok); }\n.am-update-label { color: var(--ink-2); font-size: var(--am-fs-small); }\n.am-update-notes { margin: 0 0 12px; padding-inline-start: 18px; }\n.am-update-notes li { margin: 2px 0; }\n.am-update-notes code { font-size: var(--am-fs-small); }\n.am-update-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }\n.am-update-row > :first-child {\n  flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--am-fs-small); padding: 6px 8px;\n  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);\n}\n.am-update a { color: var(--accent); font-size: var(--am-fs-small); }\n/* A phone has no room for the words: the button keeps only its dot, and its aria-label still names the version. */\n@media (max-width: 760px) {\n  .am-btn--update .am-update-text { display: none; }\n}\n@media print {\n  .am-update { display: none !important; }\n}\n";
 var UPDATE_JS = `// Pages with a new-version button only: src/render.js adds this script after the page script.
 // The button shows where the browser has native popovers (they open and close the popover with no script). A page that am serve
@@ -1871,7 +1885,7 @@ var zh_default = {
     api: { path: "\u8DEF\u5F84\u53C2\u6570", query: "\u67E5\u8BE2\u53C2\u6570", headers: "\u8BF7\u6C42\u5934", request: "\u8BF7\u6C42", response: "\u54CD\u5E94", field: "\u5B57\u6BB5", type: "\u7C7B\u578B", description: "\u8BF4\u660E", requirement: "\u5FC5\u586B\u6027", required: "\u5FC5\u586B", optional: "\u53EF\u9009" },
     table: { filter: "\u7B5B\u9009\u8868\u683C" },
     steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u70B9\u8282\u70B9\u6216\u884C\u53F7\uFF1B\u2190 \u2192 \u5207\u6362\uFF0CEsc \u53D6\u6D88", hintExplain: "\u70B9\u8282\u70B9\u6216\u8BB2\u89E3\uFF1B\u2190 \u2192 \u5207\u6362\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9AA4\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9AA4", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" },
-    explorer: { play: "\u64AD\u653E", stop: "\u505C\u6B62", documentView: "\u6587\u6863\u89C6\u56FE", explorerView: "\u6D4F\u89C8\u89C6\u56FE", related: "\u76F8\u5173\u8282\u70B9", items: "\u6761\u76EE", back: "\u8FD4\u56DE\u5217\u8868", incoming: "\u6D41\u5165", outgoing: "\u6D41\u51FA", twoWay: "\u53CC\u5411", zoomIn: "\u653E\u5927", zoomOut: "\u7F29\u5C0F", fit: "\u9002\u5E94\u7A97\u53E3", collapse: "\u6536\u8D77\u4FA7\u680F", expand: "\u5C55\u5F00\u4FA7\u680F", resize: "\u8C03\u6574\u4FA7\u680F\u5BBD\u5EA6", selected: "\u5DF2\u9009\u4E2D\uFF1A{name}", cleared: "\u5DF2\u53D6\u6D88\u9009\u62E9" }
+    explorer: { play: "\u64AD\u653E", stop: "\u505C\u6B62", documentView: "\u6587\u6863\u89C6\u56FE", explorerView: "\u6D4F\u89C8\u89C6\u56FE", related: "\u76F8\u5173\u8282\u70B9", items: "\u6761\u76EE", back: "\u8FD4\u56DE\u5217\u8868", incoming: "\u6D41\u5165", outgoing: "\u6D41\u51FA", twoWay: "\u53CC\u5411", zoomIn: "\u653E\u5927", zoomOut: "\u7F29\u5C0F", fit: "\u9002\u5E94\u7A97\u53E3", collapse: "\u6536\u8D77\u4FA7\u680F", expand: "\u5C55\u5F00\u4FA7\u680F", resize: "\u8C03\u6574\u4FA7\u680F\u5BBD\u5EA6", selected: "\u5DF2\u9009\u4E2D\uFF1A{name}", cleared: "\u5DF2\u53D6\u6D88\u9009\u62E9", open: "\u6253\u5F00", openNamed: "\u6253\u5F00 {title}", breadcrumb: "\u5C42\u7EA7\u8DEF\u5F84", opened: "\u5DF2\u6253\u5F00\u5C42\u7EA7 {id}\uFF1A{title}" }
   },
   videoUi: {
     play: "\u64AD\u653E",
@@ -1975,7 +1989,7 @@ var zh_Hant_default = {
     api: { path: "\u8DEF\u5F91\u53C3\u6578", query: "\u67E5\u8A62\u53C3\u6578", headers: "\u8ACB\u6C42\u6A19\u982D", request: "\u8ACB\u6C42", response: "\u56DE\u61C9", field: "\u6B04\u4F4D", type: "\u578B\u5225", description: "\u8AAA\u660E", requirement: "\u5FC5\u586B\u6027", required: "\u5FC5\u586B", optional: "\u9078\u586B" },
     table: { filter: "\u7BE9\u9078\u8868\u683C" },
     steps: { prev: "\u2190 \u4E0A\u4E00\u6B65", next: "\u4E0B\u4E00\u6B65 \u2192", count: "\u7B2C {n} \u6B65\uFF0C\u5171 {m} \u6B65\uFF1A{item}", hint: "\u9EDE\u7BC0\u9EDE\u6216\u884C\u865F\uFF1B\u2190 \u2192 \u5207\u63DB\uFF0CEsc \u53D6\u6D88", hintExplain: "\u9EDE\u7BC0\u9EDE\u6216\u8B1B\u89E3\uFF1B\u2190 \u2192 \u5207\u63DB\uFF0CEsc \u53D6\u6D88", bar: "\u6B65\u9A5F\u63A7\u5236", idle: "\u5171 {m} \u6B65", node: "\u7B2C {n} \u6B65\uFF1A{item}", list: "\u6B65\u9A5F", line: "\u7B2C {n} \u884C", lines: "\u7B2C {from}-{to} \u884C" },
-    explorer: { play: "\u64AD\u653E", stop: "\u505C\u6B62", documentView: "\u6587\u4EF6\u6AA2\u8996", explorerView: "\u700F\u89BD\u6AA2\u8996", related: "\u76F8\u95DC\u7BC0\u9EDE", items: "\u9805\u76EE", back: "\u8FD4\u56DE\u6E05\u55AE", incoming: "\u6D41\u5165", outgoing: "\u6D41\u51FA", twoWay: "\u96D9\u5411", zoomIn: "\u653E\u5927", zoomOut: "\u7E2E\u5C0F", fit: "\u7B26\u5408\u8996\u7A97", collapse: "\u6536\u5408\u5074\u6B04", expand: "\u5C55\u958B\u5074\u6B04", resize: "\u8ABF\u6574\u5074\u6B04\u5BEC\u5EA6", selected: "\u5DF2\u9078\u53D6\uFF1A{name}", cleared: "\u5DF2\u53D6\u6D88\u9078\u53D6" }
+    explorer: { play: "\u64AD\u653E", stop: "\u505C\u6B62", documentView: "\u6587\u4EF6\u6AA2\u8996", explorerView: "\u700F\u89BD\u6AA2\u8996", related: "\u76F8\u95DC\u7BC0\u9EDE", items: "\u9805\u76EE", back: "\u8FD4\u56DE\u6E05\u55AE", incoming: "\u6D41\u5165", outgoing: "\u6D41\u51FA", twoWay: "\u96D9\u5411", zoomIn: "\u653E\u5927", zoomOut: "\u7E2E\u5C0F", fit: "\u7B26\u5408\u8996\u7A97", collapse: "\u6536\u5408\u5074\u6B04", expand: "\u5C55\u958B\u5074\u6B04", resize: "\u8ABF\u6574\u5074\u6B04\u5BEC\u5EA6", selected: "\u5DF2\u9078\u53D6\uFF1A{name}", cleared: "\u5DF2\u53D6\u6D88\u9078\u53D6", open: "\u958B\u555F", openNamed: "\u958B\u555F {title}", breadcrumb: "\u5C64\u7D1A\u8DEF\u5F91", opened: "\u5DF2\u958B\u555F\u5C64\u7D1A {id}\uFF1A{title}" }
   },
   videoUi: {
     play: "\u64AD\u653E",
@@ -2073,7 +2087,7 @@ var en_default = {
     api: { path: "Path parameters", query: "Query parameters", headers: "Headers", request: "Request", response: "Response", field: "Field", type: "Type", description: "Description", requirement: "Requirement", required: "Required", optional: "Optional" },
     table: { filter: "Filter table" },
     steps: { prev: "\u2190 Previous", next: "Next \u2192", count: "Step {n} of {m}: {item}", hint: "Click an item or a line number; \u2190 \u2192 to move, Esc to clear", hintExplain: "Click an item or a step; \u2190 \u2192 to move, Esc to clear", bar: "Step controls", idle: "{m} steps", node: "Step {n}: {item}", list: "Steps", line: "Line {n}", lines: "Lines {from}-{to}" },
-    explorer: { play: "Play", stop: "Stop", documentView: "Document view", explorerView: "Explorer view", related: "Related nodes", items: "Items", back: "Back to the list", incoming: "incoming", outgoing: "outgoing", twoWay: "two-way", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit", collapse: "Collapse the sidebar", expand: "Expand the sidebar", resize: "Resize the sidebar", selected: "Selected: {name}", cleared: "Selection cleared" }
+    explorer: { play: "Play", stop: "Stop", documentView: "Document view", explorerView: "Explorer view", related: "Related nodes", items: "Items", back: "Back to the list", incoming: "incoming", outgoing: "outgoing", twoWay: "two-way", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit", collapse: "Collapse the sidebar", expand: "Expand the sidebar", resize: "Resize the sidebar", selected: "Selected: {name}", cleared: "Selection cleared", open: "Open", openNamed: "Open {title}", breadcrumb: "Breadcrumb", opened: "Opened level {id}: {title}" }
   },
   // Player labels. drawn..duration are the title block cells; sheet is the scene header, with {n} and {total} the zero-padded numbers.
   videoUi: {
@@ -2177,7 +2191,7 @@ var ja_default = {
     api: { path: "\u30D1\u30B9\u30D1\u30E9\u30E1\u30FC\u30BF\u30FC", query: "\u30AF\u30A8\u30EA\u30D1\u30E9\u30E1\u30FC\u30BF\u30FC", headers: "\u30D8\u30C3\u30C0\u30FC", request: "\u30EA\u30AF\u30A8\u30B9\u30C8", response: "\u30EC\u30B9\u30DD\u30F3\u30B9", field: "\u30D5\u30A3\u30FC\u30EB\u30C9", type: "\u578B", description: "\u8AAC\u660E", requirement: "\u5FC5\u9808\u30FB\u4EFB\u610F", required: "\u5FC5\u9808", optional: "\u4EFB\u610F" },
     table: { filter: "\u8868\u3092\u7D5E\u308A\u8FBC\u3080" },
     steps: { prev: "\u2190 \u524D\u3078", next: "\u6B21\u3078 \u2192", count: "\u30B9\u30C6\u30C3\u30D7 {n} / {m}\uFF1A{item}", hint: "\u9805\u76EE\u304B\u884C\u756A\u53F7\u3092\u30AF\u30EA\u30C3\u30AF\u3002\u2190 \u2192 \u3067\u79FB\u52D5\u3001Esc \u3067\u89E3\u9664", hintExplain: "\u9805\u76EE\u304B\u89E3\u8AAC\u3092\u30AF\u30EA\u30C3\u30AF\u3002\u2190 \u2192 \u3067\u79FB\u52D5\u3001Esc \u3067\u89E3\u9664", bar: "\u30B9\u30C6\u30C3\u30D7\u306E\u64CD\u4F5C", idle: "\u5168 {m} \u30B9\u30C6\u30C3\u30D7", node: "\u30B9\u30C6\u30C3\u30D7 {n}\uFF1A{item}", list: "\u30B9\u30C6\u30C3\u30D7", line: "{n} \u884C\u76EE", lines: "{from}-{to} \u884C\u76EE" },
-    explorer: { play: "\u518D\u751F", stop: "\u505C\u6B62", documentView: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u8868\u793A", explorerView: "\u30A8\u30AF\u30B9\u30D7\u30ED\u30FC\u30E9\u30FC\u8868\u793A", related: "\u95A2\u9023\u30CE\u30FC\u30C9", items: "\u9805\u76EE", back: "\u4E00\u89A7\u306B\u623B\u308B", incoming: "\u5165\u529B", outgoing: "\u51FA\u529B", twoWay: "\u53CC\u65B9\u5411", zoomIn: "\u62E1\u5927", zoomOut: "\u7E2E\u5C0F", fit: "\u5168\u4F53\u8868\u793A", collapse: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u9589\u3058\u308B", expand: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u958B\u304F", resize: "\u30B5\u30A4\u30C9\u30D0\u30FC\u306E\u5E45\u3092\u5909\u66F4", selected: "\u9078\u629E\u4E2D: {name}", cleared: "\u9078\u629E\u3092\u89E3\u9664\u3057\u307E\u3057\u305F" }
+    explorer: { play: "\u518D\u751F", stop: "\u505C\u6B62", documentView: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u8868\u793A", explorerView: "\u30A8\u30AF\u30B9\u30D7\u30ED\u30FC\u30E9\u30FC\u8868\u793A", related: "\u95A2\u9023\u30CE\u30FC\u30C9", items: "\u9805\u76EE", back: "\u4E00\u89A7\u306B\u623B\u308B", incoming: "\u5165\u529B", outgoing: "\u51FA\u529B", twoWay: "\u53CC\u65B9\u5411", zoomIn: "\u62E1\u5927", zoomOut: "\u7E2E\u5C0F", fit: "\u5168\u4F53\u8868\u793A", collapse: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u9589\u3058\u308B", expand: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u958B\u304F", resize: "\u30B5\u30A4\u30C9\u30D0\u30FC\u306E\u5E45\u3092\u5909\u66F4", selected: "\u9078\u629E\u4E2D: {name}", cleared: "\u9078\u629E\u3092\u89E3\u9664\u3057\u307E\u3057\u305F", open: "\u958B\u304F", openNamed: "{title}\u3092\u958B\u304F", breadcrumb: "\u30D1\u30F3\u304F\u305A\u30EA\u30B9\u30C8", opened: "\u30EC\u30D9\u30EB {id} \u3092\u958B\u304D\u307E\u3057\u305F: {title}" }
   },
   videoUi: {
     play: "\u518D\u751F",
@@ -2279,7 +2293,7 @@ var he_default = {
     api: { path: "\u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D1\u05E0\u05EA\u05D9\u05D1", query: "\u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D1\u05E9\u05D0\u05D9\u05DC\u05EA\u05D4", headers: "\u05DB\u05D5\u05EA\u05E8\u05D5\u05EA", request: "\u05D1\u05E7\u05E9\u05D4", response: "\u05EA\u05D2\u05D5\u05D1\u05D4", field: "\u05E9\u05D3\u05D4", type: "\u05D8\u05D9\u05E4\u05D5\u05E1", description: "\u05EA\u05D9\u05D0\u05D5\u05E8", requirement: "\u05D3\u05E8\u05D9\u05E9\u05D4", required: "\u05D7\u05D5\u05D1\u05D4", optional: "\u05E8\u05E9\u05D5\u05EA" },
     table: { filter: "\u05E1\u05D9\u05E0\u05D5\u05DF \u05D4\u05D8\u05D1\u05DC\u05D4" },
     steps: { prev: "\u2192 \u05D4\u05E7\u05D5\u05D3\u05DD", next: "\u05D4\u05D1\u05D0 \u2190", count: "\u05E9\u05DC\u05D1 {n} \u05DE\u05EA\u05D5\u05DA {m}: {item}", hint: "\u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D0\u05D5 \u05E2\u05DC \u05DE\u05E1\u05E4\u05E8 \u05E9\u05D5\u05E8\u05D4; \u2190 \u2192 \u05DC\u05DE\u05E2\u05D1\u05E8, Esc \u05DC\u05D1\u05D9\u05D8\u05D5\u05DC", hintExplain: "\u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D0\u05D5 \u05E2\u05DC \u05E9\u05DC\u05D1; \u2190 \u2192 \u05DC\u05DE\u05E2\u05D1\u05E8, Esc \u05DC\u05D1\u05D9\u05D8\u05D5\u05DC", bar: "\u05D1\u05E7\u05E8\u05EA \u05E9\u05DC\u05D1\u05D9\u05DD", idle: "{m} \u05E9\u05DC\u05D1\u05D9\u05DD", node: "\u05E9\u05DC\u05D1 {n}: {item}", list: "\u05E9\u05DC\u05D1\u05D9\u05DD", line: "\u05E9\u05D5\u05E8\u05D4 {n}", lines: "\u05E9\u05D5\u05E8\u05D5\u05EA {from}-{to}" },
-    explorer: { play: "\u05D4\u05E4\u05E2\u05DC\u05D4", stop: "\u05E2\u05E6\u05D9\u05E8\u05D4", documentView: "\u05EA\u05E6\u05D5\u05D2\u05EA \u05DE\u05E1\u05DE\u05DA", explorerView: "\u05EA\u05E6\u05D5\u05D2\u05EA \u05E1\u05D9\u05D9\u05E8", related: "\u05E6\u05DE\u05EA\u05D9\u05DD \u05E7\u05E9\u05D5\u05E8\u05D9\u05DD", items: "\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", back: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05E8\u05E9\u05D9\u05DE\u05D4", incoming: "\u05E0\u05DB\u05E0\u05E1", outgoing: "\u05D9\u05D5\u05E6\u05D0", twoWay: "\u05D3\u05D5-\u05DB\u05D9\u05D5\u05D5\u05E0\u05D9", zoomIn: "\u05D4\u05D2\u05D3\u05DC\u05D4", zoomOut: "\u05D4\u05E7\u05D8\u05E0\u05D4", fit: "\u05D4\u05EA\u05D0\u05DE\u05D4 \u05DC\u05DE\u05E1\u05DA", collapse: "\u05DB\u05D9\u05D5\u05D5\u05E5 \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", expand: "\u05D4\u05E8\u05D7\u05D1\u05EA \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", resize: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E8\u05D5\u05D7\u05D1 \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", selected: "\u05E0\u05D1\u05D7\u05E8: {name}", cleared: "\u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E0\u05D5\u05E7\u05EA\u05D4" }
+    explorer: { play: "\u05D4\u05E4\u05E2\u05DC\u05D4", stop: "\u05E2\u05E6\u05D9\u05E8\u05D4", documentView: "\u05EA\u05E6\u05D5\u05D2\u05EA \u05DE\u05E1\u05DE\u05DA", explorerView: "\u05EA\u05E6\u05D5\u05D2\u05EA \u05E1\u05D9\u05D9\u05E8", related: "\u05E6\u05DE\u05EA\u05D9\u05DD \u05E7\u05E9\u05D5\u05E8\u05D9\u05DD", items: "\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", back: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05E8\u05E9\u05D9\u05DE\u05D4", incoming: "\u05E0\u05DB\u05E0\u05E1", outgoing: "\u05D9\u05D5\u05E6\u05D0", twoWay: "\u05D3\u05D5-\u05DB\u05D9\u05D5\u05D5\u05E0\u05D9", zoomIn: "\u05D4\u05D2\u05D3\u05DC\u05D4", zoomOut: "\u05D4\u05E7\u05D8\u05E0\u05D4", fit: "\u05D4\u05EA\u05D0\u05DE\u05D4 \u05DC\u05DE\u05E1\u05DA", collapse: "\u05DB\u05D9\u05D5\u05D5\u05E5 \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", expand: "\u05D4\u05E8\u05D7\u05D1\u05EA \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", resize: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E8\u05D5\u05D7\u05D1 \u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3", selected: "\u05E0\u05D1\u05D7\u05E8: {name}", cleared: "\u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E0\u05D5\u05E7\u05EA\u05D4", open: "\u05E4\u05EA\u05D9\u05D7\u05D4", openNamed: "\u05E4\u05EA\u05D9\u05D7\u05EA {title}", breadcrumb: "\u05E4\u05D9\u05E8\u05D5\u05E8\u05D9 \u05DC\u05D7\u05DD", opened: "\u05E0\u05E4\u05EA\u05D7\u05D4 \u05E8\u05DE\u05D4 {id}: {title}" }
   },
   // Names for the frontmatter keys an agent writes most (`author: …`), shown under the title. Other keys show as written.
   metaKeys: {
@@ -2393,7 +2407,7 @@ var tr_default = {
     api: { path: "Yol parametreleri", query: "Sorgu parametreleri", headers: "Ba\u015Fl\u0131klar", request: "\u0130stek", response: "Yan\u0131t", field: "Alan", type: "T\xFCr", description: "A\xE7\u0131klama", requirement: "Gereklilik", required: "Zorunlu", optional: "\u0130ste\u011Fe ba\u011Fl\u0131" },
     table: { filter: "Tabloyu filtrele" },
     steps: { prev: "\u2190 \xD6nceki", next: "Sonraki \u2192", count: "Ad\u0131m {n} / {m}: {item}", hint: "Bir \xF6\u011Feye veya sat\u0131r numaras\u0131na t\u0131klay\u0131n; \u2190 \u2192 ile gezin, Esc ile temizleyin", hintExplain: "Bir \xF6\u011Feye veya ad\u0131ma t\u0131klay\u0131n; \u2190 \u2192 ile gezin, Esc ile temizleyin", bar: "Ad\u0131m denetimleri", idle: "{m} ad\u0131m", node: "Ad\u0131m {n}: {item}", list: "Ad\u0131mlar", line: "Sat\u0131r {n}", lines: "Sat\u0131r {from}-{to}" },
-    explorer: { play: "Oynat", stop: "Durdur", documentView: "Belge g\xF6r\xFCn\xFCm\xFC", explorerView: "Gezgin g\xF6r\xFCn\xFCm\xFC", related: "\u0130lgili d\xFC\u011F\xFCmler", items: "\xD6\u011Feler", back: "Listeye d\xF6n", incoming: "gelen", outgoing: "giden", twoWay: "\xE7ift y\xF6nl\xFC", zoomIn: "Yak\u0131nla\u015Ft\u0131r", zoomOut: "Uzakla\u015Ft\u0131r", fit: "S\u0131\u011Fd\u0131r", collapse: "Kenar \xE7ubu\u011Funu daralt", expand: "Kenar \xE7ubu\u011Funu geni\u015Flet", resize: "Kenar \xE7ubu\u011Funu yeniden boyutland\u0131r", selected: "Se\xE7ildi: {name}", cleared: "Se\xE7im temizlendi" },
+    explorer: { play: "Oynat", stop: "Durdur", documentView: "Belge g\xF6r\xFCn\xFCm\xFC", explorerView: "Gezgin g\xF6r\xFCn\xFCm\xFC", related: "\u0130lgili d\xFC\u011F\xFCmler", items: "\xD6\u011Feler", back: "Listeye d\xF6n", incoming: "gelen", outgoing: "giden", twoWay: "\xE7ift y\xF6nl\xFC", zoomIn: "Yak\u0131nla\u015Ft\u0131r", zoomOut: "Uzakla\u015Ft\u0131r", fit: "S\u0131\u011Fd\u0131r", collapse: "Kenar \xE7ubu\u011Funu daralt", expand: "Kenar \xE7ubu\u011Funu geni\u015Flet", resize: "Kenar \xE7ubu\u011Funu yeniden boyutland\u0131r", selected: "Se\xE7ildi: {name}", cleared: "Se\xE7im temizlendi", open: "A\xE7", openNamed: "A\xE7: {title}", breadcrumb: "Gezinti yolu", opened: "{id} d\xFCzeyi a\xE7\u0131ld\u0131: {title}" },
     export: {
       button: "D\u0131\u015Fa aktar",
       copy: "G\xF6rsel olarak kopyala",
@@ -5804,7 +5818,7 @@ function parseSteps(text2, mode = "code") {
 var normalize = (text2) => String(text2).replace(/`/g, "").replace(/\s+/g, " ").trim();
 var labels = (ui) => ui?.steps ?? en_default.ui.steps;
 var fill = (text2, values) => text2.replace(/\{(\w+)\}/g, (m, key) => key in values ? String(values[key]) : m);
-function makeLink(steps2, ui, { names: names2 = false } = {}) {
+function makeLink(steps2, ui, { explorer: explorer2 = null } = {}) {
   const t = labels(ui);
   const keys = steps2.map((s) => normalize(s.item));
   const matches = steps2.map(() => 0);
@@ -5813,6 +5827,8 @@ function makeLink(steps2, ui, { names: names2 = false } = {}) {
   return {
     matches,
     seen,
+    explorer: explorer2 !== null,
+    drill: (label) => explorer2?.drills.get(label),
     node(label) {
       seen.push(label);
       const i = index(label);
@@ -5824,7 +5840,7 @@ function makeLink(steps2, ui, { names: names2 = false } = {}) {
     ends(from, to) {
       const [a, b2] = [index(from), index(to)];
       const ends = a < 0 && b2 < 0 ? "" : ` data-ends="${a < 0 ? "-" : a} ${b2 < 0 ? "-" : b2}"`;
-      return names2 ? `${ends} data-from="${esc(from)}" data-to="${esc(to)}"` : ends;
+      return explorer2 ? `${ends} data-from="${esc(from)}" data-to="${esc(to)}"` : ends;
     }
   };
 }
@@ -6876,7 +6892,7 @@ function ee2(e, n, t) {
   let a = (h = i[1].order) != null ? h : NaN, l3 = (g = s[1].order) != null ? g : NaN;
   return isNaN(a - l3) ? 0 : a - l3;
 }
-var ue2 = "3.1.3";
+var ue2 = "3.1.4";
 var ce = class {
   constructor() {
     je2(this, "_sentinel");
@@ -7090,19 +7106,24 @@ function vt2(e, n, t) {
   i.cutvalue = nn(e, n, t);
 }
 function nn(e, n, t) {
-  let o = e.node(t).parent, i = true, s = n.edge(t, o), a = 0;
+  let o = e.node(t).parent, i = true, s = n.edge(t, o), a;
   s || (i = false, s = n.edge(o, t)), a = s.weight;
-  let l3 = n.nodeEdges(t);
-  return l3 && l3.forEach((u) => {
-    let d2 = u.v === t, c = d2 ? u.w : u.v;
-    if (c !== o) {
-      let f2 = d2 === i, h = n.edge(u).weight;
-      if (a += f2 ? h : -h, xt2(e, t, c)) {
-        let m = e.edge(t, c).cutvalue;
-        a += f2 ? -m : m;
+  let l3 = n.inEdges(t) || [], u = n.outEdges(t) || [], d2 = l3.length, c = d2 + u.length;
+  for (let f2 = 0; f2 < c; f2++) {
+    let h = f2 < d2 ? l3[f2] : u[f2 - d2], g = h.v === t;
+    if (f2 >= d2 && h.w === t) continue;
+    let m = g ? h.w : h.v;
+    if (m !== o) {
+      let L = g === i, y2 = n.edge(h).weight;
+      a += L ? y2 : -y2;
+      let b2 = e.edge(t, m);
+      if (b2) {
+        let p = b2.cutvalue;
+        a += L ? -p : p;
       }
     }
-  }), a;
+  }
+  return a;
 }
 function pe2(e, n) {
   arguments.length < 2 && (n = e.nodes()[0]), tn(e, {}, 1, n);
@@ -7137,14 +7158,11 @@ function kt2(e, n) {
     a || (a = n.edge(s, o), l3 = true), n.node(o).rank = n.node(s).rank + (l3 ? a.minlen : -a.minlen);
   });
 }
-function xt2(e, n, t) {
-  return e.hasEdge(n, t);
-}
 function Ze2(e, n, t) {
   return t.low <= n.lim && n.lim <= t.lim;
 }
-var dn = _t2;
-function _t2(e) {
+var dn = xt2;
+function xt2(e) {
   let n = e.graph().ranker;
   if (typeof n == "function") return n(e);
   switch (n) {
@@ -7152,10 +7170,10 @@ function _t2(e) {
       an(e);
       break;
     case "tight-tree":
-      Ct2(e);
+      Ot2(e);
       break;
     case "longest-path":
-      Ot2(e);
+      _t2(e);
       break;
     case "none":
       break;
@@ -7163,19 +7181,19 @@ function _t2(e) {
       an(e);
   }
 }
-var Ot2 = U2;
-function Ct2(e) {
+var _t2 = U2;
+function Ot2(e) {
   U2(e), ne2(e);
 }
 function an(e) {
   en(e);
 }
-var ln = Tt2;
-function Tt2(e) {
-  let n = Rt2(e), t = e.graph();
+var ln = Ct2;
+function Ct2(e) {
+  let n = jt2(e), t = e.graph();
   if (!Array.isArray(t.dummyChains)) return;
   t.dummyChains.forEach((o) => {
-    let i = e.node(o), s = i.edgeObj, a = jt2(e, n, s.v, s.w), l3 = a.path, u = a.lca, d2 = 0, c = l3[d2], f2 = true;
+    let i = e.node(o), s = i.edgeObj, a = Tt2(e, n, s.v, s.w), l3 = a.path, u = a.lca, d2 = 0, c = l3[d2], f2 = true;
     for (; o !== s.w; ) {
       if (i = e.node(o), f2) {
         for (; (c = l3[d2]) !== u && e.node(c).maxRank < i.rank; ) d2++;
@@ -7189,7 +7207,7 @@ function Tt2(e) {
     }
   });
 }
-function jt2(e, n, t, r) {
+function Tt2(e, n, t, r) {
   let o = [], i = [], s = Math.min(n[t].low, n[r].low), a = Math.max(n[t].lim, n[r].lim), l3;
   l3 = t;
   do
@@ -7199,7 +7217,7 @@ function jt2(e, n, t, r) {
   for (; (d2 = e.parent(d2)) !== u; ) i.push(d2);
   return { path: o.concat(i.reverse()), lca: u };
 }
-function Rt2(e) {
+function jt2(e) {
   let n = {}, t = 0;
   function r(o) {
     let i = t;
@@ -7208,9 +7226,9 @@ function Rt2(e) {
   return e.children(V2).forEach(r), n;
 }
 function un(e) {
-  let n = M2(e, "root", {}, "_root"), t = It2(e), r = Object.values(t), o = S(Math.max, r) - 1, i = 2 * o + 1;
+  let n = M2(e, "root", {}, "_root"), t = Rt2(e), r = Object.values(t), o = S(Math.max, r) - 1, i = 2 * o + 1;
   e.graph().nestingRoot = n, e.edges().forEach((a) => e.edge(a).minlen *= i);
-  let s = St2(e) + 1;
+  let s = It2(e) + 1;
   e.children(V2).forEach((a) => {
     cn(e, n, i, s, o, t, a);
   }), e.graph().nodeRankFactor = i;
@@ -7230,7 +7248,7 @@ function cn(e, n, t, r, o, i, s) {
     e.setEdge(l3, g, { weight: L, minlen: y2, nestingEdge: true }), e.setEdge(m, u, { weight: L, minlen: y2, nestingEdge: true });
   }), e.parent(s) || e.setEdge(n, l3, { weight: 0, minlen: o + ((c = i[s]) != null ? c : 0) });
 }
-function It2(e) {
+function Rt2(e) {
   let n = {};
   function t(r, o) {
     let i = e.children(r);
@@ -7238,7 +7256,7 @@ function It2(e) {
   }
   return e.children(V2).forEach((r) => t(r, 1)), n;
 }
-function St2(e) {
+function It2(e) {
   return e.edges().reduce((n, t) => n + e.edge(t).weight, 0);
 }
 function fn(e) {
@@ -7247,8 +7265,8 @@ function fn(e) {
     e.edge(t).nestingEdge && e.removeEdge(t);
   });
 }
-var bn = Pt2;
-function Pt2(e) {
+var bn = Mt2;
+function Mt2(e) {
   function n(t) {
     let r = e.children(t), o = e.node(t);
     if (r.length && r.forEach(n), o && Object.hasOwn(o, "minRank")) {
@@ -7270,7 +7288,7 @@ function pn(e) {
 function mn(e) {
   var t;
   let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
-  (n === "bt" || n === "rl") && Ft2(e), (n === "lr" || n === "rl") && (Dt2(e), En(e));
+  (n === "bt" || n === "rl") && Pt2(e), (n === "lr" || n === "rl") && (Ft2(e), En(e));
 }
 function En(e) {
   e.nodes().forEach((n) => gn(e.node(n))), e.edges().forEach((n) => gn(e.edge(n)));
@@ -7279,7 +7297,7 @@ function gn(e) {
   let n = e.width;
   e.width = e.height, e.height = n;
 }
-function Ft2(e) {
+function Pt2(e) {
   e.nodes().forEach((n) => me2(e.node(n))), e.edges().forEach((n) => {
     var r;
     let t = e.edge(n);
@@ -7289,7 +7307,7 @@ function Ft2(e) {
 function me2(e) {
   e.y = -e.y;
 }
-function Dt2(e) {
+function Ft2(e) {
   e.nodes().forEach((n) => Ee2(e.node(n))), e.edges().forEach((n) => {
     var r;
     let t = e.edge(n);
@@ -7319,10 +7337,10 @@ function Le2(e, n = null) {
 }
 function ye2(e, n) {
   let t = 0;
-  for (let r = 1; r < n.length; ++r) t += Vt2(e, n[r - 1], n[r]);
+  for (let r = 1; r < n.length; ++r) t += At2(e, n[r - 1], n[r]);
   return t;
 }
-function Vt2(e, n, t) {
+function At2(e, n, t) {
   let r = He2(t, t.map((u, d2) => d2)), o = n.flatMap((u) => {
     let d2 = e.outEdges(u);
     return d2 ? d2.map((c) => ({ pos: r[c.w], weight: e.edge(c).weight })).sort((c, f2) => c.pos - f2.pos) : [];
@@ -7362,13 +7380,13 @@ function Ne2(e, n) {
     i !== void 0 && s !== void 0 && (s.indegree++, i.out.push(s));
   });
   let r = Object.values(t).filter((o) => !o.indegree);
-  return Yt2(r);
+  return Vt2(r);
 }
-function Yt2(e) {
+function Vt2(e) {
   let n = [];
   function t(o) {
     return (i) => {
-      i.merged || (i.barycenter === void 0 || o.barycenter === void 0 || i.barycenter >= o.barycenter) && Bt2(o, i);
+      i.merged || (i.barycenter === void 0 || o.barycenter === void 0 || i.barycenter >= o.barycenter) && Yt2(o, i);
     };
   }
   function r(o) {
@@ -7382,7 +7400,7 @@ function Yt2(e) {
   }
   return n.filter((o) => !o.merged).map((o) => W2(o, ["vs", "i", "barycenter", "weight"]));
 }
-function Bt2(e, n) {
+function Yt2(e, n) {
   let t = 0, r = 0;
   e.weight && (t += e.barycenter * e.weight, r += e.weight), n.weight && (t += n.barycenter * n.weight, r += n.weight), e.vs = n.vs.concat(e.vs), e.barycenter = t / r, e.weight = r, e.i = Math.min(n.i, e.i), n.merged = true;
 }
@@ -7390,7 +7408,7 @@ function Ge2(e, n, t, r, o) {
   let i = {}, s = null, a = null, l3 = o;
   typeof n == "boolean" ? (l3 = n, i = {}) : n && (i = n, s = t != null ? t : null, a = r != null ? r : null);
   let u = ze2(e, (y2) => Object.hasOwn(y2, "barycenter")), d2 = u.lhs, c = u.rhs.sort((y2, b2) => b2.i - y2.i), f2 = [], h = 0, g = 0, m = 0;
-  d2.sort(Wt2(a, s, !!l3));
+  d2.sort(Bt2(a, s, !!l3));
   for (let [y2, b2] of Object.entries(i)) {
     let p = d2.findIndex((E2) => E2.vs[0] === y2);
     d2.splice(p + 1, 0, b2);
@@ -7406,7 +7424,7 @@ function Ln(e, n, t) {
   for (; n.length && (r = n[n.length - 1]).i <= t; ) n.pop(), e.push(r.vs), t++;
   return t;
 }
-function Wt2(e, n, t) {
+function Bt2(e, n, t) {
   return (r, o) => {
     if (r.barycenter < o.barycenter) return -1;
     if (r.barycenter > o.barycenter) return 1;
@@ -7427,11 +7445,11 @@ function te2(e, n, t, r, o) {
   f2.forEach((v2) => {
     if (e.children(v2.v).length) {
       let { result: x } = te2(e, v2.v, t, i, s);
-      c[v2.v] = x, Object.hasOwn(x, "barycenter") && zt2(v2, x);
+      c[v2.v] = x, Object.hasOwn(x, "barycenter") && Xt2(v2, x);
     }
   });
   let h = Ne2(f2, t);
-  Xt2(h, c);
+  Wt2(h, c);
   let g = {}, m = false;
   for (let v2 = 0; v2 < h.length; v2++) for (let x = v2 + 1; x < h.length; x++) if (!(!h[v2] || !h[x] || !((y2 = h[v2]) != null && y2.barycenter) || !((b2 = h[x]) != null && b2.barycenter)) && ((p = h[v2]) == null ? void 0 : p.barycenter) === h[x].barycenter) {
     let G2 = (w2 = (E2 = h[v2]) == null ? void 0 : E2.vs[0]) != null ? w2 : "", N2 = (_2 = (k = h[x]) == null ? void 0 : k.vs[0]) != null ? _2 : "", C = e.node(G2), B = e.node(N2);
@@ -7452,17 +7470,17 @@ function te2(e, n, t, r, o) {
   }
   return Object.defineProperty(L, "result", { value: L, enumerable: false, configurable: true, writable: true }), Object.defineProperty(L, "usedBias", { value: m, enumerable: false, configurable: true, writable: true }), L;
 }
-function Xt2(e, n) {
+function Wt2(e, n) {
   e.forEach((t) => {
     t.vs = t.vs.flatMap((r) => n[r] ? n[r].vs : r);
   });
 }
-function zt2(e, n) {
+function Xt2(e, n) {
   e.barycenter !== void 0 ? (e.barycenter = (e.barycenter * e.weight + n.barycenter * n.weight) / (e.weight + n.weight), e.weight += n.weight) : (e.barycenter = n.barycenter, e.weight = n.weight);
 }
 function ve2(e, n, t, r) {
   r || (r = e.nodes());
-  let o = Ht2(e), i = new T2({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
+  let o = zt2(e), i = new T2({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
   return r.forEach((s) => {
     let a = e.node(s), l3 = e.parent(s);
     if (a.rank === n || a.minRank <= n && n <= a.maxRank) {
@@ -7475,7 +7493,7 @@ function ve2(e, n, t, r) {
     }
   }), i;
 }
-function Ht2(e) {
+function zt2(e) {
   let n;
   for (; e.hasNode(n = $2("_root")); ) ;
   return n;
@@ -7498,11 +7516,11 @@ function re(e, n = {}, t = null) {
     n.customOrder(e, re);
     return;
   }
-  let r = de2(e), o = yn(e, D2(1, r + 1), "inEdges"), i = yn(e, D2(r - 1, -1, -1), "outEdges"), s = Le2(e, t);
+  let r = de2(e), o = yn(e, D2(1, r + 1), "inEdges"), i = yn(e, D2(r, -1, -1), "outEdges"), s = Le2(e, t);
   if (wn(e, s), n.disableOptimalOrderHeuristic) return;
   let a = Number.POSITIVE_INFINITY, l3, u = n.constraints || [];
   for (let d2 = 0, c = 0; c < 4; ++d2, ++c) {
-    qt2(d2 % 2 ? o : i, d2 % 4 >= 2, u, t), s = P2(e);
+    Ht2(d2 % 2 ? o : i, d2 % 4 >= 2, u, t), s = P2(e);
     let f2 = ye2(e, s);
     f2 < a ? (c = 0, l3 = Object.assign({}, s), a = f2) : f2 === a && (l3 = structuredClone(s));
   }
@@ -7520,7 +7538,7 @@ function yn(e, n, t) {
     return ve2(e, i, t, r.get(i) || []);
   });
 }
-function qt2(e, n, t, r) {
+function Ht2(e, n, t, r) {
   let o = true, i = new T2();
   e.forEach(function(s) {
     t.forEach((d2) => i.setEdge(d2.left, d2.right));
@@ -7531,12 +7549,12 @@ function qt2(e, n, t, r) {
 function wn(e, n) {
   Object.values(n).forEach((t) => t.forEach((r, o) => e.node(r).order = o));
 }
-function $t2(e, n) {
+function qt2(e, n) {
   let t = {};
   function r(o, i) {
     let s = 0, a = 0, l3 = o.length, u = i[i.length - 1];
     return i.forEach((d2, c) => {
-      let f2 = Jt2(e, d2), h = f2 ? e.node(f2).order : l3;
+      let f2 = Ut2(e, d2), h = f2 ? e.node(f2).order : l3;
       (f2 || d2 === u) && (i.slice(a, c + 1).forEach((g) => {
         let m = e.predecessors(g);
         m && m.forEach((L) => {
@@ -7548,7 +7566,7 @@ function $t2(e, n) {
   }
   return n.length && n.reduce(r), t;
 }
-function Ut2(e, n) {
+function $t2(e, n) {
   let t = {};
   function r(a) {
     var l3;
@@ -7584,7 +7602,7 @@ function Ut2(e, n) {
   }
   return n.length && n.reduce(s), t;
 }
-function Jt2(e, n) {
+function Ut2(e, n) {
   if (e.node(n).dummy) {
     let t = e.predecessors(n);
     if (t) return t.find((r) => e.node(r).dummy);
@@ -7598,7 +7616,7 @@ function Gn2(e, n, t) {
   let r = e[n];
   r || (e[n] = r = {}), r[t] = true;
 }
-function Kt2(e, n, t) {
+function Jt2(e, n, t) {
   if (n > t) {
     let o = n;
     n = t, t = o;
@@ -7606,7 +7624,7 @@ function Kt2(e, n, t) {
   let r = e[n];
   return r !== void 0 && Object.hasOwn(r, t);
 }
-function Qt2(e, n, t, r, o) {
+function Kt2(e, n, t, r, o) {
   let i = {}, s = {}, a = {};
   return n.forEach((l3) => {
     l3.forEach((u, d2) => {
@@ -7627,7 +7645,7 @@ function Qt2(e, n, t, r, o) {
           let w2 = y2[p];
           if (w2 === void 0) continue;
           let k = a[w2];
-          if (k !== void 0 && s[g] === g && u < k && a[w2] !== d2 && !Kt2(t, g, w2)) {
+          if (k !== void 0 && s[g] === g && u < k && a[w2] !== d2 && !Jt2(t, g, w2)) {
             let _2 = i[w2];
             _2 !== void 0 && (s[w2] = g, s[g] = i[g] = _2, u = k, c && (u = -1, d2 = (L = a[w2]) != null ? L : -1, c = false));
           }
@@ -7636,8 +7654,8 @@ function Qt2(e, n, t, r, o) {
     });
   }), { root: i, align: s };
 }
-function Zt2(e, n, t, r, o = false) {
-  let i = {}, s = er(e, n, t, o), a = o ? "borderLeft" : "borderRight";
+function Qt2(e, n, t, r, o = false) {
+  let i = {}, s = Zt2(e, n, t, o), a = o ? "borderLeft" : "borderRight";
   function l3(h, g) {
     let m = s.nodes().slice(), L = {}, y2 = m.pop();
     for (; y2; ) {
@@ -7678,8 +7696,8 @@ function Zt2(e, n, t, r, o = false) {
     g !== void 0 && (i[h] = (m = i[g]) != null ? m : 0);
   }), i;
 }
-function er(e, n, t, r) {
-  let o = new T2(), i = e.graph(), s = or(i.nodesep, i.edgesep, r);
+function Zt2(e, n, t, r) {
+  let o = new T2(), i = e.graph(), s = rr(i.nodesep, i.edgesep, r);
   return n.forEach((a) => {
     let l3;
     a.forEach((u) => {
@@ -7697,18 +7715,18 @@ function er(e, n, t, r) {
     });
   }), o;
 }
-function nr(e, n) {
+function er(e, n) {
   return Object.values(n).reduce((t, r) => {
     let o = Number.NEGATIVE_INFINITY, i = Number.POSITIVE_INFINITY;
     Object.entries(r).forEach(([a, l3]) => {
-      let u = ir(e, a) / 2;
+      let u = or(e, a) / 2;
       o = Math.max(l3 + u, o), i = Math.min(l3 - u, i);
     });
     let s = o - i;
     return s < t[0] && (t = [s, r]), t;
   }, [Number.POSITIVE_INFINITY, null])[1];
 }
-function tr(e, n) {
+function nr(e, n) {
   let t = Object.values(n), r = S(Math.min, t), o = S(Math.max, t);
   ["u", "d"].forEach((i) => {
     ["l", "r"].forEach((s) => {
@@ -7719,7 +7737,7 @@ function tr(e, n) {
     });
   });
 }
-function rr(e, n = void 0) {
+function tr(e, n = void 0) {
   let t = e.ul;
   return t ? X(t, (r, o) => {
     var s, a;
@@ -7735,18 +7753,18 @@ function rr(e, n = void 0) {
   }) : {};
 }
 function vn(e, n) {
-  let t = P2(e), r = Object.assign($t2(e, t), Ut2(e, t)), o = {}, i;
+  let t = P2(e), r = Object.assign(qt2(e, t), $t2(e, t)), o = {}, i;
   ["u", "d"].forEach((a) => {
     i = a === "u" ? t : Object.values(t).reverse(), ["l", "r"].forEach((l3) => {
       l3 === "r" && (i = i.map((f2) => Object.values(f2).reverse()));
-      let d2 = Qt2(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = Zt2(e, i, d2.root, d2.align, l3 === "r");
+      let d2 = Kt2(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = Qt2(e, i, d2.root, d2.align, l3 === "r");
       l3 === "r" && (c = X(c, (f2) => -f2)), o[a + l3] = c;
     });
   });
-  let s = nr(e, o);
-  return tr(o, s), rr(o, e.graph().align);
+  let s = er(e, o);
+  return nr(o, s), tr(o, e.graph().align);
 }
-function or(e, n, t) {
+function rr(e, n, t) {
   return (r, o, i) => {
     let s = r.node(o), a = r.node(i), l3 = 0, u;
     if (l3 += s.width / 2, Object.hasOwn(s, "labelpos")) switch (s.labelpos.toLowerCase()) {
@@ -7768,7 +7786,7 @@ function or(e, n, t) {
     return u && (l3 += t ? u : -u), l3;
   };
 }
-function ir(e, n) {
+function or(e, n) {
   return e.node(n).width;
 }
 function Nn2(e, n, t) {
@@ -7780,9 +7798,9 @@ function Nn2(e, n, t) {
   return o !== -1 && i !== -1 && o === (i + 1) % t.length || o === (i - 1) % t.length;
 }
 function kn(e, n) {
-  e = Z2(e), sr(e), Object.entries(vn(e, n)).forEach(([t, r]) => e.node(t).x = r);
+  e = Z2(e), ir(e), Object.entries(vn(e, n)).forEach(([t, r]) => e.node(t).x = r);
 }
-function sr(e) {
+function ir(e) {
   let n = P2(e), t = e.graph(), r = t.ranksep, o = t.rankalign, i = 0;
   n.forEach((s) => {
     let a = s.reduce((l3, u) => {
@@ -7930,9 +7948,9 @@ function On(e, n, t, r) {
 function Cn(e, n, t, r = null) {
   var l3, u;
   let o = (t == null ? void 0 : t.useDynamic) !== false, i = o && (l3 = r == null ? void 0 : r.graph) != null ? l3 : null, s = o && (u = r == null ? void 0 : r.rawNodes) != null ? u : null;
-  n("    makeSpaceForEdgeLabels", () => br(e)), n("    removeSelfEdges", () => Gr(e)), n("    acyclic", () => Ue2(e, i)), n("    nestingGraph.run", () => un(e)), n("    rank", () => dn(Z2(e))), n("    injectEdgeLabelProxies", () => gr(e)), n("    removeEmptyRanks", () => We(e)), n("    nestingGraph.cleanup", () => fn(e)), n("    normalizeRanks", () => Be2(e)), n("    assignRankMinMax", () => pr(e)), n("    removeEdgeLabelProxies", () => mr(e)), n("    normalize.run", () => Ke2(e)), n("    parentDummyChains", () => ln(e)), n("    addBorderSegments", () => bn(e)), n("    order", () => re(e, t, s)), n("    insertSelfEdges", () => vr(e)), n("    adjustCoordinateSystem", () => pn(e)), n("    position", () => kn(e, t.corePath)), n("    positionSelfEdges", () => kr(e));
+  n("    makeSpaceForEdgeLabels", () => hr(e)), n("    removeSelfEdges", () => Nr(e)), n("    acyclic", () => Ue2(e, i)), n("    nestingGraph.run", () => un(e)), n("    rank", () => dn(Z2(e))), n("    injectEdgeLabelProxies", () => br(e)), n("    removeEmptyRanks", () => We(e)), n("    nestingGraph.cleanup", () => fn(e)), n("    normalizeRanks", () => Be2(e)), n("    assignRankMinMax", () => gr(e)), n("    removeEdgeLabelProxies", () => pr(e)), n("    normalize.run", () => Ke2(e)), n("    parentDummyChains", () => ln(e)), n("    addBorderSegments", () => bn(e)), n("    order", () => re(e, t, s)), n("    insertSelfEdges", () => Gr(e)), n("    adjustCoordinateSystem", () => pn(e)), n("    position", () => kn(e, t.corePath)), n("    positionSelfEdges", () => vr(e));
   let a = JSON.parse(JSON.stringify(e._nodes));
-  return n("    removeBorderNodes", () => Nr(e)), n("    normalize.undo", () => Qe2(e)), n("    fixupEdgeLabelCoords", () => yr(e)), n("    undoCoordinateSystem", () => mn(e)), n("    translateGraph", () => Er(e)), n("    assignNodeIntersects", () => Lr(e)), n("    reversePoints", () => wr(e)), n("    acyclic.undo", () => Je2(e)), { graph: e, rawNodes: a };
+  return n("    removeBorderNodes", () => wr(e)), n("    normalize.undo", () => Qe2(e)), n("    fixupEdgeLabelCoords", () => Lr(e)), n("    undoCoordinateSystem", () => mn(e)), n("    translateGraph", () => mr(e)), n("    assignNodeIntersects", () => Er(e)), n("    reversePoints", () => yr(e)), n("    acyclic.undo", () => Je2(e)), { graph: e, rawNodes: a };
 }
 function Tn(e, n) {
   e.nodes().forEach((t) => {
@@ -7943,18 +7961,18 @@ function Tn(e, n) {
     r.points = o.points, Object.hasOwn(o, "x") && (r.x = o.x, r.y = o.y);
   }), e.graph().width = n.graph().width, e.graph().height = n.graph().height;
 }
-var ar = ["nodesep", "edgesep", "ranksep", "marginx", "marginy"];
-var dr = { ranksep: 50, edgesep: 20, nodesep: 50, rankdir: "TB", rankalign: "center" };
-var lr = ["acyclicer", "ranker", "rankdir", "align", "rankalign"];
-var ur = ["width", "height", "rank"];
+var sr = ["nodesep", "edgesep", "ranksep", "marginx", "marginy"];
+var ar = { ranksep: 50, edgesep: 20, nodesep: 50, rankdir: "TB", rankalign: "center" };
+var dr = ["acyclicer", "ranker", "rankdir", "align", "rankalign"];
+var lr = ["width", "height", "rank"];
 var jn = { width: 0, height: 0 };
-var cr = ["minlen", "weight", "width", "height", "labeloffset"];
-var fr = { minlen: 1, weight: 1, width: 0, height: 0, labeloffset: 10, labelpos: "r" };
-var hr = ["labelpos"];
+var ur = ["minlen", "weight", "width", "height", "labeloffset"];
+var cr = { minlen: 1, weight: 1, width: 0, height: 0, labeloffset: 10, labelpos: "r" };
+var fr = ["labelpos"];
 function Rn(e) {
   let n = new T2({ multigraph: true, compound: true }), t = _e2(e.graph());
-  return n.setGraph(Object.assign({}, dr, xe2(t, ar), W2(t, lr))), e.nodes().forEach((r) => {
-    let o = _e2(e.node(r)), i = xe2(o, ur);
+  return n.setGraph(Object.assign({}, ar, xe2(t, sr), W2(t, dr))), e.nodes().forEach((r) => {
+    let o = _e2(e.node(r)), i = xe2(o, lr);
     Object.keys(jn).forEach((a) => {
       i[a] === void 0 && (i[a] = jn[a]);
     }), n.setNode(r, i);
@@ -7962,10 +7980,10 @@ function Rn(e) {
     s !== void 0 && n.setParent(r, s);
   }), e.edges().forEach((r) => {
     let o = _e2(e.edge(r));
-    n.setEdge(r, Object.assign({}, fr, xe2(o, cr), W2(o, hr)));
+    n.setEdge(r, Object.assign({}, cr, xe2(o, ur), W2(o, fr)));
   }), n;
 }
-function br(e) {
+function hr(e) {
   let n = e.graph();
   n.ranksep /= 2, e.edges().forEach((t) => {
     var o;
@@ -7973,7 +7991,7 @@ function br(e) {
     r.minlen *= 2, ((o = r.labelpos) != null ? o : "r").toLowerCase() !== "c" && (n.rankdir === "TB" || n.rankdir === "BT" ? r.width += r.labeloffset : r.height += r.labeloffset);
   });
 }
-function gr(e) {
+function br(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     if (t.width && t.height) {
@@ -7982,14 +8000,14 @@ function gr(e) {
     }
   });
 }
-function pr(e) {
+function gr(e) {
   let n = 0;
   e.nodes().forEach((t) => {
     let r = e.node(t);
     r.borderTop && (r.minRank = e.node(r.borderTop).rank, r.maxRank = e.node(r.borderBottom).rank, n = Math.max(n, r.maxRank));
   }), e.graph().maxRank = n;
 }
-function mr(e) {
+function pr(e) {
   e.nodes().forEach((n) => {
     let t = e.node(n);
     if (t.dummy === "edge-proxy") {
@@ -7998,7 +8016,7 @@ function mr(e) {
     }
   });
 }
-function Er(e) {
+function mr(e) {
   let n = Number.POSITIVE_INFINITY, t = 0, r = Number.POSITIVE_INFINITY, o = 0, i = e.graph(), s = i.marginx || 0, a = i.marginy || 0;
   function l3(u) {
     let d2 = u.x, c = u.y, f2 = u.width, h = u.height;
@@ -8017,14 +8035,14 @@ function Er(e) {
     }), Object.hasOwn(d2, "x") && (d2.x -= n), Object.hasOwn(d2, "y") && (d2.y -= r);
   }), i.width = t - n + s, i.height = o - r + a;
 }
-function Lr(e) {
+function Er(e) {
   e.edges().forEach((n) => {
     if (n.v === n.w) return;
     let t = e.edge(n), r = e.node(n.v), o = e.node(n.w), i, s;
     t.points ? (i = t.points[0], s = t.points[t.points.length - 1]) : (t.points = [], i = o, s = r), t.points.unshift(se(r, i)), t.points.push(se(o, s));
   });
 }
-function yr(e) {
+function Lr(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     if (Object.hasOwn(t, "x")) switch ((t.labelpos === "l" || t.labelpos === "r") && (t.width -= t.labeloffset), t.labelpos) {
@@ -8037,13 +8055,13 @@ function yr(e) {
     }
   });
 }
-function wr(e) {
+function yr(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     t.reversed && t.points.reverse();
   });
 }
-function Nr(e) {
+function wr(e) {
   e.nodes().forEach((n) => {
     if (e.children(n).length) {
       let t = e.node(n), r = e.node(t.borderTop), o = e.node(t.borderBottom), i = e.node(t.borderLeft[t.borderLeft.length - 1]), s = e.node(t.borderRight[t.borderRight.length - 1]);
@@ -8053,7 +8071,7 @@ function Nr(e) {
     e.node(n).dummy === "border" && e.removeNode(n);
   });
 }
-function Gr(e) {
+function Nr(e) {
   e.edges().forEach((n) => {
     if (n.v === n.w) {
       let t = e.node(n.v);
@@ -8061,7 +8079,7 @@ function Gr(e) {
     }
   });
 }
-function vr(e) {
+function Gr(e) {
   P2(e).forEach((t) => {
     let r = 0;
     t.forEach((o, i) => {
@@ -8072,7 +8090,7 @@ function vr(e) {
     });
   });
 }
-function kr(e) {
+function vr(e) {
   e.nodes().forEach((n) => {
     let t = e.node(n), r = (o) => typeof o == "number" && isFinite(o);
     if (t.dummy === "selfedge") {
@@ -8104,8 +8122,8 @@ function Ce2(e) {
     t.setNode(i, { rank: "same" }), r.reduce((s, a) => (t.setEdge(s, a, { style: "invis" }), a));
   }), t;
 }
-var xr = { graphlib: ie2, version: ue2, layout: Oe2, debug: Ce2, util: { time: le2, notime: q } };
-var Uo = xr;
+var kr = { graphlib: ie2, version: ue2, layout: Oe2, debug: Ce2, util: { time: le2, notime: q } };
+var $o = kr;
 
 // src/svg/geometry.js
 var overlaps = (a, b2) => a[0] < b2[2] && b2[0] < a[2] && a[1] < b2[3] && b2[1] < a[3];
@@ -8186,6 +8204,7 @@ function crossingWarnings(model, rankdir, run2, relayout) {
 var FS2 = DRAWING.node;
 var LH2 = 17;
 var SUB_LH = 14;
+var STACK = 5;
 var TEXT_MAX = 150;
 var EDGE_MAX = 240;
 var EDGE_FS = DRAWING.edge;
@@ -8442,7 +8461,7 @@ var nodeKey = (i) => `n${i}`;
 var gkey = (i) => `g${i}`;
 var reserveKey = (i) => `r${i}`;
 function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
-  const g = new Uo.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
+  const g = new $o.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
   g.setGraph({ rankdir, nodesep: 36, ranksep: 46, marginx: 14, marginy: groups.length ? 26 : 14 });
   g.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...nodes.keys()].map((name2, i) => [name2, nodeKey(i)]));
@@ -8459,7 +8478,7 @@ function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
     if (!reserve.has(i) || !vertical) return;
     g.setNode(reserveKey(i), { width: widths[i] + 4, height: CLUSTER_LABEL_H });
     g.setParent(reserveKey(i), gkey(i));
-    const down = edges.map((e) => rankdir === "TB" ? [e.from, e.to] : [e.to, e.from]);
+    const down = edges.map((e) => rankdir === "TB" !== Boolean(e.back) ? [e.from, e.to] : [e.to, e.from]);
     const link = (a, b2, name2) => rankdir === "TB" ? g.setEdge(a, b2, {}, name2) : g.setEdge(b2, a, {}, name2);
     const inside2 = new Set(grp.members);
     const first = grp.members.filter((m) => !down.some(([a, b2]) => b2 === m && a !== m && inside2.has(a)));
@@ -8474,9 +8493,16 @@ function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
   edges.forEach((e, i) => {
     const size = labels2[i];
     const label = size ? { label: e.label, width: size.width + 2, height: size.height, labelpos: "c" } : {};
-    g.setEdge(key.get(e.from), key.get(e.to), label, `e${i}`);
+    g.setEdge(key.get(e.back ? e.to : e.from), key.get(e.back ? e.from : e.to), label, `e${i}`);
   });
-  Uo.layout(g, { customOrder: orderRanks });
+  $o.layout(g, { customOrder: orderRanks });
+  edges.forEach((e, i) => {
+    if (!e.back) return;
+    const name2 = `e${i}`;
+    const data = g.edge({ v: key.get(e.to), w: key.get(e.from), name: name2 });
+    g.removeEdge(key.get(e.to), key.get(e.from), name2);
+    g.setEdge(key.get(e.from), key.get(e.to), { ...data, points: [...data.points].reverse() }, name2);
+  });
   if (rtl) mirrorLayout(g);
   if (!vertical) {
     for (const [i, side] of reserve) {
@@ -8586,7 +8612,18 @@ function reservedLayout(model, rankdir, rtl, widths) {
   }
   return { run: run2, spots, reserve };
 }
-function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
+function markLoops(model) {
+  const next = /* @__PURE__ */ new Map();
+  const reaches = (from, to, seen = /* @__PURE__ */ new Set()) => from === to || !seen.has(from) && seen.add(from) && (next.get(from) ?? []).some((n) => reaches(n, to, seen));
+  const edges = model.edges.map((e) => {
+    if (e.from !== e.to && reaches(e.to, e.from)) return { ...e, back: true };
+    next.set(e.from, [...next.get(e.from) ?? [], e.to]);
+    return e;
+  });
+  return { ...model, edges };
+}
+function layout2(plain, rankdir, id, ui, pageDir = "ltr", warn, link) {
+  const model = link?.explorer ? markLoops(plain) : plain;
   const { nodes, edges, groups } = model;
   const rtl = pageDir === "rtl";
   const widths = groups.map((grp) => labelWidth(grp.name, pageDir));
@@ -8609,7 +8646,8 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
     const path = `<path class="am-edge${e.dashed ? " am-edge--dashed" : ""}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ""} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : "";
-    const open = `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
+    const source = link?.explorer && e.label ? ` data-label="${esc(e.label)}"` : "";
+    const open = `<g data-step="${stepOf2.get(e.line)}"${deltaAttr(e.state)}${ends}${source}>`;
     if (!e.label) return `${open}${path}</g>`;
     const { lines, width: w2, height: h } = edgeText(e.label);
     return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w2 / 2)}" y="${f(data.y - h / 2)}" width="${f(w2)}" height="${f(h)}" rx="3"/>${textLines(lines, data.x, data.y, LH2, "", pageDir)}</g></g>`;
@@ -8621,8 +8659,11 @@ function layout2(model, rankdir, id, ui, pageDir = "ltr", warn, link) {
     const step = link?.node(n.label);
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y2, w2, h, !rtl)) : "";
     const cy = y2 + (n.shape === "db" ? 4 : 0);
+    const drill = link?.drill(n.label);
+    const stack = drill ? shapeSvg(n.shape, x + (rtl ? -STACK : STACK), y2 + STACK, w2, h).replaceAll("am-node-shape", "am-node-stack") : "";
+    const attrs = `${drill ? ` data-drill="${esc(drill)}"` : ""}${link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : ""}`;
     const sub = subLines.length ? textLines(subLines, x, cy + lines.length * LH2 / 2, SUB_LH, ' class="am-node-sub"', pageDir) : "";
-    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}>${shapeSvg(n.shape, x, y2, w2, h)}${textLines(lines, x, cy - subLines.length * SUB_LH / 2, LH2, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
+    return `<g class="am-node am-node--${n.shape}${n.hi ? " am-node--hi" : ""}" data-key="${esc(n.label)}" data-step="${stepOf2.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ""}${attrs}>${stack}${shapeSvg(n.shape, x, y2, w2, h)}${textLines(lines, x, cy - subLines.length * SUB_LH / 2, LH2, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
   const { width, height } = g.graph();
   const label = diagramLabel(ui, "flow", [...nodes.keys()].slice(0, 8));
@@ -9184,7 +9225,7 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
   const { entities } = model;
   const rels = relationships(model);
   const loops = rels.filter((rel) => rel.from === rel.to);
-  const g = new Uo.graphlib.Graph({ multigraph: true });
+  const g = new $o.graphlib.Graph({ multigraph: true });
   g.setGraph({ rankdir, nodesep: 44, ranksep: 62, marginx: 14, marginy: 14 });
   g.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...entities.keys()].map((name2, i) => [name2, `n${i}`]));
@@ -9210,7 +9251,7 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
     const label2 = rel.label ? { label: rel.label, width: measure(rel.label, EDGE_FS2) + 10, height: 18, labelpos: "c" } : {};
     g.setEdge(key.get(rel.from), key.get(rel.to), label2, `e${i}`);
   });
-  Uo.layout(g, { customOrder: orderRanks });
+  $o.layout(g, { customOrder: orderRanks });
   const rtl = pageDir === "rtl";
   if (rtl) mirrorLayout(g);
   const steps2 = [.../* @__PURE__ */ new Set([...[...entities.values()].map((e) => e.line), ...rels.map((r) => r.line)])].sort((a, b2) => a - b2);
@@ -9400,7 +9441,7 @@ User ..|> Store: implements
   render(text2, { args = "", uid, ui, dir = "ltr" }) {
     const { classes, relations } = parseClass(text2);
     const id = uid();
-    const g = new Uo.graphlib.Graph({ multigraph: true });
+    const g = new $o.graphlib.Graph({ multigraph: true });
     g.setGraph({ rankdir: args.match(/\b(TB|LR|BT|RL)\b/i)?.[1].toUpperCase() ?? "TB", nodesep: 44, ranksep: 64, marginx: 18, marginy: 18 });
     g.setDefaultEdgeLabel(() => ({}));
     const keys = new Map([...classes.keys()].map((name2, i) => [name2, `n${i}`]));
@@ -9420,7 +9461,7 @@ User ..|> Store: implements
         labelpos: "c"
       }, `e${i}`);
     });
-    Uo.layout(g, { customOrder: orderRanks });
+    $o.layout(g, { customOrder: orderRanks });
     if (dir === "rtl") mirrorLayout(g);
     const edges = g.edges().map((edge) => {
       const rel = g.edge(edge);
@@ -10767,7 +10808,7 @@ var explorer = (page) => {
     mainAttrs: ` data-ex="${labels2}"`,
     lead: introHtml ? `<div class="am-intro am-md am-doc-lead">${introHtml}</div>
 ` : "",
-    panelAttrs: (p) => ` data-level="${esc(p.id)}"`
+    panelAttrs: (p) => ` data-level="${esc(p.id)}"${p.parent ? ` data-parent="${esc(p.parent)}"` : ""}`
   });
 };
 
@@ -12000,9 +12041,40 @@ function parseExplorer({ intro, panels }, problem) {
       }
     }
     const text2 = own.filter((b2) => b2 !== flow && b2 !== stepsFence && !moreFlows.includes(b2) && !moreSteps.includes(b2));
-    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text: text2, flow: flow ?? null, steps: steps2, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps] };
+    return { id: panel.id, title: panel.title, line: panel.line, attrs: panel.attrs, text: text2, flow: flow ?? null, steps: steps2, stepsFence: stepsFence ?? null, details, sections, extra: [...moreFlows, ...moreSteps], drills: /* @__PURE__ */ new Map(), parent: null };
   });
+  linkLevels(levels);
   return { intro, levels };
+}
+function linkLevels(levels) {
+  const byTitle = /* @__PURE__ */ new Map();
+  for (const level of levels) if (!byTitle.has(normalize(level.title))) byTitle.set(normalize(level.title), level);
+  for (const level of levels) {
+    if (!level.flow) continue;
+    let model;
+    try {
+      model = parseFlow(level.flow.text);
+    } catch (err) {
+      if (!(err instanceof ComponentError)) throw err;
+      continue;
+    }
+    for (const node of model.nodes.values()) {
+      const target = byTitle.get(normalize(node.label));
+      if (target && target !== level) level.drills.set(node.label, target.id);
+    }
+  }
+  if (!levels.length) return;
+  const reached = /* @__PURE__ */ new Set([levels[0]]);
+  const queue = [levels[0]];
+  for (const level of queue) {
+    const next = levels.filter((l3) => !reached.has(l3) && [...level.drills.values()].includes(l3.id));
+    for (const child of next) {
+      child.parent = level.id;
+      reached.add(child);
+      queue.push(child);
+    }
+  }
+  for (const level of levels) if (!reached.has(level)) level.parent = levels[0].id;
 }
 function explorerWarnings({ panels }, source, warn) {
   const cols = frontmatterLine(source, "cols");
@@ -12023,7 +12095,7 @@ function renderLevel(level, ctx, host, problem) {
   const plain = (withFlow = true) => [text2, renderBlocks2([...level.sections.flatMap((s) => s.blocks), ...level.extra, ...withFlow && level.flow ? [level.flow] : []], ctx)].filter(Boolean).join("\n");
   if (!level.flow || !level.stepsFence || !level.steps.length) return plain();
   ctx.stats.components.steps = (ctx.stats.components.steps ?? 0) + 1;
-  const link = makeLink(level.steps, ctx.ui, { names: true });
+  const link = makeLink(level.steps, ctx.ui, { explorer: { drills: level.drills } });
   let diagram;
   try {
     diagram = renderBlock2({ ...level.flow, link }, ctx);
@@ -12051,8 +12123,10 @@ Rules:
 - Every ## panel is a level; the first level is the overview. A level holds one flow and one steps block, before its first ### line.
 - The steps block (<item>: <explanation>, one line per item) sets the order of the list and gives each item a one-line summary. Each item is a node of the flow, written as the node is.
 - A ### <item> line starts the details of that item, up to the next ### line or the end of the level. Details can hold any component: kv, a smaller flow, a table, a list, a code block.
+- A node whose name equals the title of another level opens that level: in the example, the node Fulfilment of level A opens level B.
 
-The page is a one-column Document view with every level, diagram and detail (also in print, export and without JavaScript). cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
+With JavaScript the page opens in the explorer view: a canvas with the diagram of one level, a sidebar, and the levels as tabs. A node that opens a level has a second outline behind it. A double-click on it, or Open in the sidebar, opens the level; the breadcrumb shows where you are, and a click on a level above opens it; Esc clears the selection, then opens the parent level. The address follows the page: page.html#B opens level B and page.html#B/Pack selects Pack in it.
+Print, export and a page without JavaScript show the Document view instead: one column with every level, diagram and detail. cols, span, rows and bare have no effect. An explorer draft is not a video: am video refuses it.
 
 am render reports, with the draft line: a level without a flow or a steps block, or with a second one; a ### section that names no step, or a second one for the same step; two levels with the same title; a step written with line numbers; a draft with no ## level.
 
@@ -12069,12 +12143,14 @@ Every order goes through the checkout service.
 \`\`\`flow LR
 Shopper -> Storefront -> Checkout API
 Checkout API -> Payments
+Checkout API -> Fulfilment
 \`\`\`
 
 \`\`\`steps
 Storefront: The shopper fills the cart and presses Pay.
 Checkout API: Prices the order and asks for the payment.
 Payments: Authorizes the card.
+Fulfilment: Picks, packs and ships the parcel.
 \`\`\`
 
 ### Checkout API
@@ -12082,6 +12158,18 @@ Payments: Authorizes the card.
 \`\`\`kv
 Input: cart, shipping address
 Timeout: 10 s for each call to Payments
+\`\`\`
+
+## B Fulfilment
+
+\`\`\`flow TB
+Pick -> Pack -> Ship
+\`\`\`
+
+\`\`\`steps
+Pick: A picker collects the items.
+Pack: The packer boxes them.
+Ship: The carrier collects the box.
 \`\`\`
 \`\`\`\``;
 
@@ -12131,7 +12219,7 @@ function renderDoc(source, overrides = {}, defaults2 = {}, { themes: themes2 = B
   if (explorer2) explorerWarnings(doc2, source, (w2) => stats.componentWarnings.push({ ...w2, component: "explorer" }));
   const levels = explorer2 ? parseExplorer(doc2, draftError).levels : [];
   if (explorer2 && !levels.length) draftError("an explorer page needs at least one ## level: every ## heading is a level with its own flow and steps block", frontmatterLine(source, "template") || 1);
-  const panels = explorer2 ? levels.map((level) => ({ id: level.id, title: level.title, line: level.line, attrs: level.attrs.meta === void 0 ? {} : { meta: level.attrs.meta }, html: renderLevel(level, ctx, host, draftError) })) : doc2.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
+  const panels = explorer2 ? levels.map((level) => ({ id: level.id, title: level.title, line: level.line, attrs: level.attrs.meta === void 0 ? {} : { meta: level.attrs.meta }, parent: level.parent, html: renderLevel(level, ctx, host, draftError) })) : doc2.panels.map((p) => ({ ...p, html: renderPanel(p.blocks, ctx, host) }));
   raiseAll(errors);
   const page = TEMPLATES[doc2.meta.template]({ meta: doc2.meta, introHtml, panels, ui, language });
   const body = language.dir === "rtl" ? isolateLtrRuns(page) : page;
