@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openPage } from '../src/chrome.js';
 import { writePngSlices } from '../src/export.js';
 import { renderDoc } from '../src/render.js';
@@ -417,6 +417,41 @@ D: Fourth.
 \`\`\`
 `;
 
+const IMAGE = fileURLToPath(new URL('../docs/images/text-vs-page.png', import.meta.url));
+const LIGHTBOX = `---
+template: explorer
+lang: en
+style: off
+---
+## A Overview
+
+\`\`\`flow LR
+Gateway -> Worker
+\`\`\`
+
+\`\`\`steps
+Gateway: Takes the requests.
+Worker: Does the work.
+\`\`\`
+
+### Gateway
+
+![The gateway](${IMAGE})
+
+## B Worker
+
+![The worker](${IMAGE})
+
+\`\`\`flow LR
+Queue -> Job
+\`\`\`
+
+\`\`\`steps
+Queue: Holds the work.
+Job: Runs it.
+\`\`\`
+`;
+
 let browser;
 const pages = {};
 const send = (method, params) => browser.page(method, params);
@@ -426,7 +461,7 @@ const q = (sel) => JSON.stringify(sel);
 
 before(async () => {
   if (SKIP) return;
-  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS, labelsRtl: LABELS.replace('lang: en', 'lang: he'), deep: DEEP, deepHebrew: DEEP.replace('lang: en', 'lang: he') };
+  const sources = { example: EXAMPLE, hebrew: EXAMPLE.replace('lang: en', 'lang: he'), groups: GROUPS, changes: CHANGES, labels: LABELS, labelsRtl: LABELS.replace('lang: en', 'lang: he'), deep: DEEP, deepHebrew: DEEP.replace('lang: en', 'lang: he'), lightbox: LIGHTBOX };
   for (const [name, source] of Object.entries(sources)) {
     pages[name] = join(tmp, `${name}.html`);
     writeFileSync(pages[name], renderDoc(source, {}, {}).html);
@@ -1182,7 +1217,7 @@ test('on a right-to-left page the breadcrumb mirrors with the header', { skip: S
   const at = await ev("[...document.querySelectorAll('.am-ex-crumbs li')].map((li) => { const r = li.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })");
   assert.equal(at.length, 3);
   assert.ok(at[0][0] > at[1][0] && at[1][0] > at[2][0], `the first crumb is on the right: ${JSON.stringify(at)}`);
-  assert.equal(await ev("getComputedStyle(document.querySelector('.am-ex-crumbs li + li'), '::before').content"), '"\u2039"');
+  assert.equal(await ev("getComputedStyle(document.querySelector('.am-ex-crumbs li + li'), '::before').content"), '"\u203A"', 'the left-to-right separator, which the bidi algorithm mirrors on a right-to-left page');
   assert.equal(await ev(LIVE), 'נפתחה רמה C: Ledger');
 });
 
@@ -1203,4 +1238,47 @@ test('with reduced motion opening a level runs no transition, and Tab reaches ev
   await ev("document.querySelector('.am-ex-current .am-ex-back').focus()");
   await key('Tab', 9);
   assert.deepEqual(await ev(focused), ['am-ex-open am-btn', 'Open']);
+});
+
+test('an open image lightbox or Export menu takes Esc for itself: the level and the selection stay', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('lightbox');
+  const open = "!document.querySelector('.am-image-lightbox').hidden";
+  const menuOpen = "document.getElementById('am-export').matches(':popover-open')";
+  const showImage = async () => {
+    await ev("document.querySelector('.am-ex-current img').scrollIntoView({ block: 'center' })");
+    await click('.am-ex-current img');
+    assert.equal(await ev(open), true, 'the image opens in the lightbox');
+  };
+  await click(node('Gateway'));
+  await showImage();
+  await ESC();
+  assert.equal(await ev(open), false, 'Esc closes the lightbox');
+  assert.equal(await ev(SELECTED), 'Gateway', 'and the node stays selected');
+  await click('.am-ex-tabs button:nth-child(2)');
+  await showImage();
+  await ESC();
+  assert.equal(await ev(open), false);
+  assert.deepEqual([await ev(LEVEL), await ev('location.hash')], ['B', '#B'], 'level B stays open');
+  await click('[data-am="export"]');
+  assert.equal(await ev(menuOpen), true, 'the Export menu opens');
+  await ESC();
+  assert.equal(await ev(menuOpen), false, 'Esc closes the menu');
+  assert.equal(await ev(LEVEL), 'B', 'and level B stays open');
+  await ESC();
+  assert.equal(await ev(LEVEL), 'A', 'the next Esc opens the parent level');
+});
+
+test('Back stops Play, also when the address it restores is on the same level', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { hash: '#A' });
+  await ev("location.hash = '#A/Payments'");
+  for (const until = Date.now() + 3000; (await ev(SELECTED)) !== 'Payments' && Date.now() < until; await wait(50));
+  assert.equal(await ev(SELECTED), 'Payments');
+  await click('.am-ex-play');
+  assert.equal(await text('.am-ex-play'), 'Stop', 'Play runs');
+  await ev('history.back()');
+  for (const until = Date.now() + 3000; (await ev('location.hash')) !== '#A' && Date.now() < until; await wait(50));
+  await wait(2000);
+  assert.equal(await ev('location.hash'), '#A', 'no step of Play replaces the address that Back restored');
+  assert.equal(await ev(SELECTED), null);
+  assert.equal(await text('.am-ex-play'), 'Play', 'Play stopped');
 });

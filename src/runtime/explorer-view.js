@@ -336,16 +336,19 @@ if (main) {
   document.addEventListener('keydown', touched, true);
 
   const escapeTo = ({ level, item }) => (item != null ? { item: null } : parentOf(level) ? { level: parentOf(level) } : null);
+  // An open image lightbox or menu closes on this Esc by itself: the lightbox listens on window, after this, and the browser closes a popover after the keydown.
+  const overlayOpen = () => document.body.classList.contains('am-image-lightbox-open')
+    || [...document.querySelectorAll('[popover], #am-export')].some((el) => el.classList.contains('is-open') || (el.popover != null && el.matches(':popover-open')));
   let escapeFrom = nav;
   document.addEventListener('keydown', (e) => {
-    if (!driving && e.key === 'Escape') escapeFrom = { ...nav };
+    if (!driving && e.key === 'Escape') escapeFrom = overlayOpen() ? null : { ...nav };
   }, true);
 
   document.addEventListener('keydown', (e) => {
     if (driving || !root.classList.contains('am-ex') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target.closest?.('input, textarea, select')) return;
     if (e.key === 'Escape') {
-      const to = escapeTo(escapeFrom);
+      const to = escapeFrom && escapeTo(escapeFrom);
       if (to?.level) openLevel(to.level, { focus: true });
       else if (to) select(null);
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -446,6 +449,7 @@ if (main) {
   paint();
   measure();
   const follow = () => {
+    stopPlay();
     const to = readAddress(location.hash);
     openLevel(to.level, { item: to.item, history: null });
   };
