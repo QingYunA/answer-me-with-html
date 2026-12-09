@@ -118,7 +118,7 @@ const endsInNumber = (text) => /\s\d+(?:\s*-\s*\d+)?$/.test(text);
 
 // One problem at most per step, in the order a reader fixes them: the item, then the lines, then the overlap with an earlier step.
 // codeHtml is null in explain mode: the steps have no lines to check.
-function checkSteps(steps, { link, hasDiagram, codeHtml }, report) {
+export function checkSteps(steps, { link, hasDiagram, codeHtml }, report) {
   const shown = codeHtml === null ? null : shownLines(codeHtml);
   const taken = new Map();
   steps.forEach((step, i) => {

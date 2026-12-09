@@ -11,15 +11,17 @@ function outlineRail(panels, where, label) {
   return `<nav class="am-toc" aria-label="${name}" data-side="${where}" data-flow="in"><details class="am-outline"><summary aria-label="${name}"><span class="am-ticks" aria-hidden="true">${ticks}</span></summary><ol class="am-outline-list">${links}</ol></details></nav>\n`;
 }
 
-export function doc({ meta, introHtml, panels, ui, language }) {
+// main: the class of the <main> element; mainAttrs: more attributes for it; lead: markup that opens the body, before the first panel; panelAttrs:
+// more attributes for the <section> of a panel. The explorer template sets them (src/templates/explorer.js).
+export function doc({ meta, introHtml, panels, ui, language }, { main = 'am-doc', mainAttrs = '', lead = '', panelAttrs = () => '' } = {}) {
   const withToc = panels.length >= 3;
   const where = meta.outline === 'left' ? 'start' : 'end';
   const toc = withToc ? outlineRail(panels, where, ui?.toc ?? 'Contents') : '';
-  return `<main class="am-doc">
+  return `<main class="${main}"${mainAttrs}>
 ${headHtml(meta, introHtml, language)}
 <div class="am-doc-layout${withToc ? ` am-doc-layout--rail-${where}` : ''}">
 ${toc}<div class="am-doc-body">
-${panels.map((p) => panelHtml(p, { grid: false })).join('\n')}
+${lead}${panels.map((p) => panelHtml(p, { grid: false, attrs: panelAttrs(p) })).join('\n')}
 </div>
 </div>
 </main>`;
