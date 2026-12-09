@@ -189,6 +189,28 @@ if (main) {
     if (target) level.open.setAttribute('aria-label', fill(labels.openNamed, { title: target.title }));
   }
 
+  const addressOf = ({ level, item }) => `#${level.id}${item == null ? '' : `/${encodeURIComponent(item)}`}`;
+  function readAddress(hash) {
+    const overview = { level: levels[0], item: null };
+    const raw = hash.slice(1);
+    const slash = raw.indexOf('/');
+    try {
+      const level = byId.get(decodeURIComponent(slash < 0 ? raw : raw.slice(0, slash)));
+      const item = slash < 0 ? null : decodeURIComponent(raw.slice(slash + 1));
+      return level && (item === null || level.nodes.has(item)) ? { level, item } : overview;
+    } catch {
+      return overview;
+    }
+  }
+  function writeAddress(mode) {
+    if (!root.classList.contains('am-ex')) return;
+    try {
+      history[`${mode}State`](null, '', addressOf(nav));
+    } catch {
+      // pushState and replaceState throw in a sandboxed frame and on a data: URL
+    }
+  }
+
   let driving = false;
   const driveSteps = (level, i) => {
     if (i === level.currentStep()) return;
@@ -198,7 +220,7 @@ if (main) {
     driving = false;
   };
 
-  function select(key, { drive = true, announce = true } = {}) {
+  function select(key, { drive = true, announce = true, history = 'replace' } = {}) {
     const level = nav.level;
     const next = key != null && level.nodes.has(key) ? key : null;
     const moved = next !== nav.item;
@@ -207,6 +229,7 @@ if (main) {
     if (drive) driveSteps(level, next == null ? -1 : level.stepOf.get(next) ?? -1);
     paint();
     if (!moved) return;
+    if (history) writeAddress(history);
     layout.scrollTop = 0;
     if (next != null) level.canvas.reveal(level.nodes.get(next));
     if (!announce) return;
@@ -231,11 +254,11 @@ if (main) {
     crumbs.replaceChildren(list);
   }
 
-  function openLevel(level, { item, focus = false } = {}) {
+  function openLevel(level, { item, history = 'push', focus = false } = {}) {
     if (level !== nav.level) {
       stopPlay();
       nav.level.panel.classList.remove('am-ex-current');
-      select(null, { announce: false });
+      select(null, { announce: false, history: null });
       nav.level = level;
       nav.item = level.keys[level.currentStep()] ?? null;
       level.panel.classList.add('am-ex-current');
@@ -248,10 +271,11 @@ if (main) {
       layout.scrollTop = 0;
       level.canvas.fit();
       if (nav.item != null) level.canvas.reveal(level.nodes.get(nav.item));
+      if (history) writeAddress(history);
       live.textContent = fill(labels.opened, { id: level.id, title: level.title });
       if (focus) (nav.item == null ? level.listHead : level.nameEl).focus({ preventScroll: true });
     }
-    if (item !== undefined) select(item, { announce: false });
+    if (item !== undefined) select(item, { announce: false, history: null });
   }
 
   for (const level of levels) {
@@ -365,6 +389,7 @@ if (main) {
     setSide(now + ((e.key === 'ArrowLeft') !== rtl() ? 24 : -24));
   });
 
+  let started = false;
   function setView(on) {
     root.classList.toggle('am-ex', on);
     view.textContent = on ? labels.documentView : labels.explorerView;
@@ -381,6 +406,7 @@ if (main) {
       }
     }
     if (!on) stopPlay();
+    else if (started) writeAddress('replace');
   }
   view.addEventListener('click', () => setView(!root.classList.contains('am-ex')));
 
@@ -419,4 +445,13 @@ if (main) {
   renderCrumbs();
   paint();
   measure();
+  const follow = () => {
+    const to = readAddress(location.hash);
+    openLevel(to.level, { item: to.item, history: null });
+  };
+  addEventListener('hashchange', () => {
+    if (root.classList.contains('am-ex')) follow();
+  });
+  follow();
+  started = true;
 }

@@ -435,11 +435,15 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function load(name, { width = 1440, height = 900, reduced = true } = {}) {
+async function load(name, { width = 1440, height = 900, reduced = true, hash = '' } = {}) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+  if (hash) {
+    await send('Page.navigate', { url: 'about:blank' });
+    await wait(100);
+  }
   await ev('window.amOld = true');
-  await send('Page.navigate', { url: pathToFileURL(pages[name]).href });
+  await send('Page.navigate', { url: pathToFileURL(pages[name]).href + hash });
   const ready = "window.amOld !== true && document.readyState === 'complete' && document.documentElement.classList.contains('am-ex')";
   for (const until = Date.now() + 10000; !(await ev(ready).catch(() => false)); await wait(50)) {
     assert.ok(Date.now() < until, 'the explorer page loaded within 10 s');
@@ -1002,6 +1006,7 @@ test('opening a level adopts the step its steps block already holds', { skip: SK
 const LEVEL = "document.querySelector('.am-ex-current')?.dataset.level";
 const CRUMBS = "[...document.querySelectorAll('.am-ex-crumbs li > *')].map((c) => [c.tagName.toLowerCase(), c.textContent, c.getAttribute('aria-current')])";
 const TABS = "[...document.querySelectorAll('.am-ex-tabs button')].map((b) => b.getAttribute('aria-current'))";
+const HASH = 'decodeURIComponent(location.hash)';
 const LIVE = "document.querySelector('main > [aria-live]').textContent";
 const STACK = (name) => `(() => { const s = document.querySelector(${q(`g.am-node[data-key=${JSON.stringify(name)}] .am-node-stack`)}); return !!s && getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().height > 0; })()`;
 
@@ -1095,6 +1100,79 @@ test('Esc clears the selection first, then opens the parent level, and does noth
   await ESC();
   await ESC();
   assert.equal(await ev(LEVEL), 'A');
+});
+
+test('the address holds the level and the node: opening a level pushes an entry, selecting a node replaces it, and Back and Forward restore without pushing', { skip: SKIP, timeout: 120000 }, async () => {
+  await send('Page.resetNavigationHistory');
+  await load('example');
+  const length = () => ev('history.length');
+  const first = await length();
+  await click(node('Fulfilment'));
+  assert.equal(await ev(HASH), '#A/Fulfilment');
+  assert.equal(await length(), first, 'a selection replaces the entry');
+  await click('.am-ex-current .am-ex-open');
+  assert.equal(await ev(HASH), '#B');
+  assert.equal(await length(), first + 1, 'opening a level pushes one');
+  await click(node('Pick list'));
+  assert.equal(await ev('location.hash'), '#B/Pick%20list', 'the node is encoded');
+  assert.equal(await length(), first + 1);
+  await ev('history.back()');
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', 'Fulfilment'], 'Back restores the level and the node');
+  assert.equal(await length(), first + 1, 'and pushes nothing');
+  assert.deepEqual(await ev(TABS), ['page', null]);
+  assert.deepEqual(await ev(CRUMBS), [['span', 'AOrder path', 'page']]);
+  await ev('history.forward()');
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pick list']);
+  await ESC();
+  assert.equal(await ev(HASH), '#B', 'clearing the selection writes the level');
+  await ESC();
+  assert.equal(await ev(HASH), '#A', 'Esc to the parent writes it');
+  assert.equal(await length(), first + 2);
+});
+
+test('an address opens its level and selects its node; an unknown level or node opens the overview with nothing selected', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { hash: '#B/Pack' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pack']);
+  assert.equal(await text('.am-ex-current .am-ex-name'), '3Pack');
+  assert.deepEqual(await ev(CRUMBS), [['button', 'AOrder path', null], ['span', 'BFulfilment', 'page']]);
+  assert.ok(await shown('.am-ex-current g.am-node.am-ex-sel'));
+  await load('example', { hash: '#B/Pick%20list' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pick list']);
+  await load('example', { hash: '#A/Fulfilment' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', 'Fulfilment']);
+  await load('example', { hash: '#B' });
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', null]);
+  for (const hash of ['#Z', '#B/Nope', '#B/%E0%A4%A', '#panel-B', '#']) {
+    await load('example', { hash });
+    assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', null], hash);
+  }
+  await load('example');
+  await ev("location.hash = '#B/Pack'");
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['B', 'Pack'], 'an address typed into the page follows too');
+  await ev("location.hash = '#nowhere'");
+  await wait(200);
+  assert.deepEqual([await ev(LEVEL), await ev(SELECTED)], ['A', null]);
+});
+
+test('in the Document view the page leaves the address alone, and its anchors work', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('deep');
+  await click(node('Billing'), 2);
+  assert.equal(await ev(HASH), '#B');
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  assert.equal(await ev(HASH), '#B');
+  await ev("document.querySelector('.am-toc a[href=\"#panel-C\"]').click()");
+  await wait(300);
+  assert.equal(await ev('location.hash'), '#panel-C', 'the outline link keeps its own address');
+  assert.equal(await ev(LEVEL), 'B', 'the explorer state is not touched');
+  assert.ok(await ev("document.getElementById('panel-C').getBoundingClientRect().top < innerHeight"), 'and the page scrolled to the level');
+  await ev("location.hash = '#D'");
+  await wait(200);
+  assert.equal(await ev(LEVEL), 'B', 'an address change is not followed in the Document view');
+  await ev("document.querySelector('[data-am=\"view\"]').click()");
+  assert.equal(await ev(HASH), '#B', 'back in the explorer view the address says where the page is');
 });
 
 test('on a right-to-left page the breadcrumb mirrors with the header', { skip: SKIP, timeout: 120000 }, async () => {
