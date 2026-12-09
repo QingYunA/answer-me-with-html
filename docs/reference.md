@@ -359,7 +359,7 @@ Ship: The carrier collects the box.
 The draft stays ordinary Markdown. Four rules make it an explorer page:
 
 - Every `##` panel is a level, and the first is the overview. A level holds one `flow` and one `steps` block, before its first `###` line.
-- The `steps` block (`<item>: <explanation>`, one line per item) sets the order of the item list and of **Play**, and gives each item a one-line summary. Each item is a node of the `flow`, written as the node is.
+- The `steps` block (`<item>: <explanation>`, one line per item) sets the order of **Play** and of the item list within each `group`, and gives each item a one-line summary. Each item is a node of the `flow`, written as the node is.
 - A `### <item>` line starts the details of that item, up to the next `###` line or the end of the level. Details can use any component: `kv`, a smaller `flow`, a table, a list or a code block. A `flow` inside details is not the diagram of the level. In `sheet` and `doc` pages `###` stays an ordinary heading.
 - A node whose name equals the title of another level opens that level, with no link syntax. In the draft above, `Fulfilment` in level A opens level B.
 
@@ -381,7 +381,7 @@ What the reader can do:
 | **Document view** | Shows every level and every detail in one column. **Explorer view** switches back. |
 
 - The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order. A level that this walk does not reach has the overview as its parent. Esc goes up one parent.
-- With nothing selected, the sidebar lists every item of the level in `steps` order, with a heading for each `group` of the diagram, and shows the text of the level.
+- With nothing selected, the sidebar lists every item of the level and shows the text of the level. The items stand under a heading for each `group` of the diagram: the groups in the order of their first step, the items of a group in `steps` order, and the items outside any group last.
 - When the edges of a level form a loop, the layout keeps the chain you wrote first in reading order, and the edge written later is the one drawn backwards. In level B above, Pick list, Pick, Pack, Label and Ship read from top to bottom although `Ship --> Pick list` closes a loop. Only explorer pages do this.
 - The diagram fits the canvas when a level opens. It never scales node text below about 11 px, so a large diagram opens at that scale and the reader pans. Selecting a node by any means brings it into view.
 - Below 760 px of width the canvas sits above the sidebar and the tabs scroll sideways. On a right-to-left page the sidebar sits on the left and the header mirrors. With reduced motion, panning and dimming have no animation.
@@ -391,10 +391,10 @@ The **Document view** is one column, like a `doc` page, with every level, every 
 
 `am render` reports these errors, each with its draft line:
 
-- A level without a `flow`, or with a second `flow` outside its `###` sections; a level without a `steps` block, or with a second one. A `flow` or a `steps` block under a `###` line is reported with the hint that the line reads as the details of a step.
+- A level without a `flow`, or with a second `flow` outside its `###` sections; a level without a `steps` block, or with a second one, also under a `###` line. When the level's only `flow` or `steps` block is under a `###` line, the error adds that the line makes it read as the details of a step. A `flow` in the details of a level that has its own `flow` is no error.
 - A `### <item>` section whose item is not a step of its level, or a second section for the same item.
 - Two levels with the same title, because a node opens a level by its title.
-- A step written with line numbers (`Item 3-4: ...`): explorer steps link no code.
+- A step written with line numbers, such as `Pick 3-4: ...`: the whole text before the colon is the item, so it is reported as an item that is not in the diagram, with a hint that explorer steps have no line numbers. If a node is named `Pick 3-4`, the step is fine.
 - A draft with no `##` level.
 - An explorer draft given to `am video`.
 - The `steps` errors above, such as an item that is not in the diagram.
