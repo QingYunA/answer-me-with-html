@@ -381,7 +381,7 @@ What the reader can do:
 | **Document view** | Shows every level and every detail in one column. **Explorer view** switches back. |
 
 - The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order. A level that this walk does not reach has the overview as its parent. Esc goes up one parent.
-- With nothing selected, the sidebar lists every item of the level and shows the text of the level. The items stand under a heading for each `group` of the diagram: the groups in the order of their first step, the items of a group in `steps` order, and the items outside any group last.
+- With nothing selected, the sidebar lists every item of the level and shows the text of the level. The items stand under a heading for each `group` of the diagram that holds a step: the groups in the order of their first step, the items of a group in `steps` order, and the items outside any group last.
 - When the edges of a level form a loop, the layout keeps the chain you wrote first in reading order, and the edge written later is the one drawn backwards. In level B above, Pick list, Pick, Pack, Label and Ship read from top to bottom although `Ship --> Pick list` closes a loop. Only explorer pages do this.
 - The diagram fits the canvas when a level opens. It never scales node text below about 11 px, so a large diagram opens at that scale and the reader pans. Selecting a node by any means brings it into view.
 - Below 760 px of width the canvas sits above the sidebar and the tabs scroll sideways. On a right-to-left page the sidebar sits on the left and the header mirrors. With reduced motion, panning and dimming have no animation.
