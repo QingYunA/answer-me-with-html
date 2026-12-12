@@ -48,7 +48,7 @@ export function readPage(html) {
     source: m ? unescapeHtml(m[1]) : null,
     video,
     // A <main class="am-doc"> in the body does not count; the template's <main> always comes before the body.
-    template: video ? 'video' : s.match(/<main class="am-(doc|sheet)\b/)?.[1],
+    template: video ? 'video' : s.match(/<main class="am-(sheet|doc am-explorer|doc)\b/)?.[1]?.replace('doc am-explorer', 'explorer'),
     theme: attr('data-theme'),
     mode: attr('data-mode'),
     style: attr('data-style'),

@@ -65,7 +65,8 @@ const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, key) => (key in va
 // What a diagram asks while it draws. node(label) answers for one drawn item: null when no step names it, else the attributes that
 // make it a button and the step number for its badge; it also counts the matches, so the caller can tell an item that is not in the
 // diagram (0) from one that matches several (2 or more), and keeps every label it was asked about. ends(from, to) marks an edge with the steps at its two ends.
-export function makeLink(steps, ui) {
+// explorer ({ drills }): the level of an explorer page. Its edges carry their node names (data-from, data-to) for the explorer view, and drill(label) answers the level a node opens.
+export function makeLink(steps, ui, { explorer = null } = {}) {
   const t = labels(ui);
   const keys = steps.map((s) => normalize(s.item));
   const matches = steps.map(() => 0);
@@ -74,6 +75,8 @@ export function makeLink(steps, ui) {
   return {
     matches,
     seen,
+    explorer: explorer !== null,
+    drill: (label) => explorer?.drills.get(label),
     node(label) {
       seen.push(label);
       const i = index(label);
@@ -84,7 +87,8 @@ export function makeLink(steps, ui) {
     },
     ends(from, to) {
       const [a, b] = [index(from), index(to)];
-      return a < 0 && b < 0 ? '' : ` data-ends="${a < 0 ? '-' : a} ${b < 0 ? '-' : b}"`;
+      const ends = a < 0 && b < 0 ? '' : ` data-ends="${a < 0 ? '-' : a} ${b < 0 ? '-' : b}"`;
+      return explorer ? `${ends} data-from="${esc(from)}" data-to="${esc(to)}"` : ends;
     },
   };
 }
@@ -117,9 +121,10 @@ export function stepsList(steps, ui) {
 
 // Explain mode: the list is the other side of the pair. Each entry is the step's lead ("1. Item" in bold) and its explanation; the live
 // page makes the entry a button, so a page with no script keeps a plain list. The numbers are text, not list markers (src/themes/steps.css).
-export function explainList(steps, ui) {
+// entries[i]: { attrs, details } for the explorer template (src/explorer.js): attributes of the <li>, and the markup of the step's details after the entry.
+export function explainList(steps, ui, entries = []) {
   const t = labels(ui);
-  const items = steps.map((s, i) => `<li><div class="am-steps-entry" data-link="${i}"><strong class="am-steps-lead">${i + 1}. <span class="am-steps-item">${mdInline(s.item)}</span></strong>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ''}</div></li>`);
+  const items = steps.map((s, i) => `<li${entries[i]?.attrs ?? ''}><div class="am-steps-entry" data-link="${i}"><strong class="am-steps-lead">${i + 1}. <span class="am-steps-item">${mdInline(s.item)}</span></strong>${s.note ? ` <span class="am-steps-text">${mdInline(s.note)}</span>` : ''}</div>${entries[i]?.details ?? ''}</li>`);
   return `<ol class="am-steps-list am-steps-list--explain" aria-label="${esc(t.list)}">${items.join('')}</ol>`;
 }
 

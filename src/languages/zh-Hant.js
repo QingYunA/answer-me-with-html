@@ -50,6 +50,7 @@ export default {
     api: { path: '路徑參數', query: '查詢參數', headers: '請求標頭', request: '請求', response: '回應', field: '欄位', type: '型別', description: '說明', requirement: '必填性', required: '必填', optional: '選填' },
     table: { filter: '篩選表格' },
     steps: { prev: '← 上一步', next: '下一步 →', count: '第 {n} 步，共 {m} 步：{item}', hint: '點節點或行號；← → 切換，Esc 取消', hintExplain: '點節點或講解；← → 切換，Esc 取消', bar: '步驟控制', idle: '共 {m} 步', node: '第 {n} 步：{item}', list: '步驟', line: '第 {n} 行', lines: '第 {from}-{to} 行' },
+    explorer: { play: '播放', stop: '停止', documentView: '文件檢視', explorerView: '瀏覽檢視', related: '相關節點', items: '項目', back: '返回清單', incoming: '流入', outgoing: '流出', twoWay: '雙向', zoomIn: '放大', zoomOut: '縮小', fit: '符合視窗', collapse: '收合側欄', expand: '展開側欄', resize: '調整側欄寬度', selected: '已選取：{name}', cleared: '已取消選取', open: '開啟', openNamed: '開啟 {title}', breadcrumb: '層級路徑', opened: '已開啟層級 {id}：{title}' },
   },
   videoUi: {
     play: '播放', pause: '暫停', chapters: '章節', speed: '速度', export: '匯出',

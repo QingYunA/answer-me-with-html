@@ -6,14 +6,14 @@
 
 ````markdown
 ---
-template: sheet        # sheet = grid of panels (default), doc = one column with an outline rail
+template: sheet        # sheet = grid of panels (default), doc = one column with an outline rail, explorer = interactive architecture viewer (see Explorer pages)
 theme: auto            # auto (default) picks paper for long text, blueprint for diagrams; or blueprint, shadcn, paper, your own theme
 title: Page title
 subtitle: One line
 file: tcp-handshake    # the file name, when the title has few or no ASCII letters (see Output)
 cols: 3                # columns for sheet (a whole number)
 outline: right         # doc with 3 or more sections: the side of the outline rail, left or right (default right)
-source: RFC 9293       # any other field shows under the title
+source: RFC 9293       # any other field shows under the title, unless its value is a hex color with a letter (#1d4ed8): a draft picks colors with theme:
 ---
 A sentence or two with the main point.
 
@@ -27,10 +27,11 @@ A -> B: label
 
 - Every `## ` heading is a panel. The ID is optional and added for you: A to Z for the first 26 panels, then `P27`, `P28` and so on. An ID you write yourself must be unique, and it is the same ID the automatic series would give: `## P27 Title` declares `P27`, and a later automatic panel cannot also be `P27`.
 - `span=2` makes a panel two columns wide, `rows=2` makes it two rows tall, and `bare` removes its title bar. `span` and `rows` are whole numbers; a fraction such as `span=2.5` is an error. `span` is a hint: the page sizes each panel to its content, so wide tables and diagrams need no `span`. Write `span` only for a panel that must stand out. `rows` applies only to the plain grid (without JavaScript, in print and on narrow screens); the justified layout in a browser ignores it.
-- A component can also be written as a `:::name args` … `:::` block, as in VitePress and Docusaurus. It reads exactly like the fenced block, for a component name only; `:::note` and a bare `:::` stay text, and the block ends at a line of at least as many colons.
+- A component can also be written as a `:::name args` … `:::` block, as in VitePress and Docusaurus. It reads exactly like the fenced block, for a component name only; `:::note` and a bare `:::` stay text (`am render` warns about a `:::name` block whose name is not a component), and the block ends at a line of at least as many colons.
 - Put `{table sort}` immediately after a Markdown table to let the reader click a header to sort, clicking again to reverse the order. Right-aligned columns and columns whose cells are all numbers or valid ISO dates sort by value; other columns sort as text. Numbers may use commas as thousands separators and a `$` prefix or `%` suffix, as in `1,200`, `$900` and `12%`. In a value column, parseable values sort before other text, numbers sort by value (including integers larger than 2^53), and ties keep their original order; impossible dates such as `2024-02-31` sort as text. `{table filter}` adds a case-insensitive text filter over every cell, and `{table sort filter}` enables both. The controls work from the keyboard, are hidden in print and PNG/PDF export, and do not appear without JavaScript; the full table still renders without JavaScript. Tables without the attribute stay static.
 - When no component fits, use a ```` ```html ```` or ```` ```svg ```` block to embed raw markup. The page carries a Content-Security-Policy, so a script or an inline event handler in the block does not run and nothing loads from the network. A `<script>` in an `html` or `svg` block also makes `am render` warn with its draft line.
 - When an edge of a `flow` diagram would run through another node or through the label of another edge, `am render` warns with the draft line and a fix (usually the other direction, such as ```` ```flow TB ````, or a split diagram); the page is still written.
+- A `flow` node can take a subtitle, a smaller second line: `Storefront | web app`. The separator is a space, a bar and a space; the text before it is the name, and later lines, `group` and `steps` use the name alone. A later mention may leave the subtitle out; a second, different subtitle for the same node is a warning with the draft line, and the first stays. Write `\|` for a literal bar. `A <-> B` draws one edge with an arrowhead at each end; it takes a label, change markers, chains and fan-out like `->`, and the layout treats it as `A -> B`.
 - A placeholder such as `<host>` is shown as text. Inside a sentence only text-level tags stay (`b`, `kbd`, `sup`, `a`, `span`, `br`, `img` ...), and tags that break the page (`script`, `style`, `iframe` ...) are shown as text too. Put raw markup in an `html` or `svg` block and code in backticks. The render lists every tag it changed.
 - A `doc` page with 3 or more panels gets an outline rail: one short tick per section beside the body, on the side `outline:` names (`left` or `right`, default `right`; on a right-to-left page the sides mirror). Hover or focus a tick to see its title; dwell on the rail, or click or tap it, to open the full list; the current section is marked as you scroll. Arrow keys move through the list and Esc closes it. Without JavaScript the list still opens and the links still jump. Print hides the rail.
 
@@ -171,6 +172,7 @@ To show a change, paste a unified diff in a `diff` fence and the CLI draws it:
 
 - Lines starting with `+` are added (green), `-` removed (red), a space is context. `@@ -60,3 +60,3 @@` starts a hunk: it shows as a thin row and sets the line numbers, in two gutters (old and new). Without `@@`, `start=N` numbers from N; with neither, the block has no numbers.
 - `file=` names the file in the header, and the language label comes from its extension. A `+++ b/path` line names it when `file=` is missing. The header also shows a stat such as `+1 −1`. Copy copies the diff as written.
+- When a `-` line and a `+` line differ in a few words, the changed words are marked: removed words struck through, added words highlighted. Each `-` line pairs with the first unpaired `+` line of the run after it that shares at least half of its text. A pair of very long lines, or a pair in a block with many long lines, is not compared and stays whole. Long lines wrap.
 - `hl=` uses new-side numbers. `diff --git`, `---`, `+++` and `\ No newline at end of file` lines are accepted and not drawn.
 - A line that does not start with `+`, `-`, a space or `@@` is an error, and so is a cut (`...`): split the diff into two hunks. A hunk whose counts do not match its `@@` header is a warning. `src=` is not supported with `diff`: paste the diff. The limits are the same as for other code blocks.
 
@@ -296,6 +298,110 @@ Postgres    | 28  | 95
 - A line that has the wrong number of cells, a value that is not a number, a negative or all-zero pie, and a table over the limits are errors with the line number and a correct example.
 
 Full syntax: `am help chart`.
+
+## Explorer pages
+
+For a system with many parts, write `template: explorer`. The page is an interactive architecture viewer: a diagram of the current level fills the canvas, a sidebar holds the details, and the reader selects a node, plays through the steps, or opens the level below it. A complete example is [explorer.md](../examples/explorer.md).
+
+Choose it for a system with an overview and at least one level below it, or for a diagram whose parts each need more than one line of explanation. A short answer, or one diagram with one line per part, stays a `sheet` or `doc` page with a `steps` block.
+
+````markdown
+---
+template: explorer
+title: Checkout service
+subtitle: How an order goes from the cart to a parcel
+---
+Every order in the web shop goes through the checkout service. Select a node to see what it does.
+
+## A Order path
+
+```flow LR
+(Shopper) -> Storefront | web app -> *Checkout API | order rules
+Checkout API <-> Payments | cards and wallets
+Checkout API -> Fulfilment | pick, pack, ship
+Checkout API --> [(Orders DB)]: write
+group Edge: Shopper, Storefront
+group Core: Checkout API, Payments, Orders DB
+```
+
+```steps
+Storefront: The shopper fills the cart and presses Pay.
+Checkout API: Checks the stock, prices the order, and asks for the payment.
+Payments: Authorizes the card and returns a payment ID.
+Fulfilment: Picks, packs, and ships the parcel.
+```
+
+### Checkout API
+
+```kv
+Input: cart, shipping address
+Output: order ID, payment ID
+Timeout: 10 s for each call to Payments
+```
+
+## B Fulfilment
+
+```flow TB
+Pick list -> Pick -> Pack -> Label -> Ship
+Scanner <-> Pack: scan
+Ship --> Pick list: next order
+```
+
+```steps
+Pick list: The warehouse prints the items of one order.
+Pick: A picker collects the items.
+Pack: The packer checks the items and boxes them.
+Label: The carrier label goes on the box.
+Ship: The carrier collects the box.
+```
+````
+
+The draft stays ordinary Markdown. Four rules make it an explorer page:
+
+- Every `##` panel is a level, and the first is the overview. A level holds one `flow` and one `steps` block, before its first `###` line.
+- The `steps` block (`<item>: <explanation>`, one line per item) sets the order of **Play** and of the item list within each `group`, and gives each item a one-line summary. Each item is a node of the `flow`, written as the node is.
+- A `### <item>` line starts the details of that item, up to the next `###` line or the end of the level. Details can use any component: `kv`, a smaller `flow`, a table, a list or a code block. A `flow` inside details is not the diagram of the level. In `sheet` and `doc` pages `###` stays an ordinary heading.
+- A node whose name equals the title of another level opens that level, with no link syntax. In the draft above, `Fulfilment` in level A opens level B.
+
+Text of a level outside its `flow`, its `steps` block and its `###` sections (a short introduction, key numbers) shows in the sidebar when nothing is selected. The text before the first `##` is the page lead. `Name | subtitle` and `A <-> B` work in the `flow` of every template (see [Draft format](#draft-format)).
+
+What the reader can do:
+
+| Reader action | Result |
+|---|---|
+| Click or tap a node, or an entry in the item list | Selects it. The node, its direct neighbors and the edges between them stay at full strength and the rest dims. The sidebar shows the summary, the details and the related nodes, each with the direction and the label of its edge. |
+| Click a related node in the sidebar | Selects that node. |
+| Double-click a node that opens a level, or press **Open** in the sidebar | Opens that level, and the breadcrumb shows its chain of parents. A node that opens a level has a second outline behind it, like a stack of cards. |
+| ← or →, **Previous** or **Next** | Moves through the steps in `steps` order. |
+| **Play** | Selects each step in turn, every 1.6 seconds. Any click, tap or key press stops it. |
+| Esc | Clears the selection. With nothing selected, opens the parent level. |
+| Wheel, pinch, **+**, **−**, or dragging the canvas | Zooms or pans. **Fit**, or a double-click on an empty part of the canvas, shows the whole diagram. |
+| Dragging the edge of the sidebar | Resizes it. A double-click on the edge resets the width; a button collapses it. |
+| An address such as `page.html#B/Pack` | Opens level B with Pack selected. Opening a level adds a history entry, so Back returns to the level before. |
+| **Document view** | Shows every level and every detail in one column. **Explorer view** switches back. |
+
+- The header has one tab for each level and a breadcrumb. The parent of a level is the level from which the drill links first reach it, counting from the overview in draft order. A level that this walk does not reach has the overview as its parent. Esc goes up one parent.
+- With nothing selected, the sidebar lists every item of the level and shows the text of the level. The items stand under a heading for each `group` of the diagram that holds a step: the groups in the order of their first step, the items of a group in `steps` order, and the items outside any group last.
+- When the edges of a level form a loop, the layout keeps the chain you wrote first in reading order, and the edge written later is the one drawn backwards. In level B above, Pick list, Pick, Pack, Label and Ship read from top to bottom although `Ship --> Pick list` closes a loop. Only explorer pages do this.
+- The diagram fits the canvas when a level opens. It never scales node text below about 11 px, so a large diagram opens at that scale and the reader pans. Selecting a node by any means brings it into view.
+- Below 760 px of width the canvas sits above the sidebar and the tabs scroll sideways. On a right-to-left page the sidebar sits on the left and the header mirrors. With reduced motion, panning and dimming have no animation.
+- Every node, tab, sidebar control and zoom control is reachable with Tab and works with Enter or Space. A node is announced by its name.
+
+The **Document view** is one column, like a `doc` page, with every level, every diagram at full width and every detail. Print, **Export** (Copy as image, Download PNG, Save as PDF), `am export` and a browser without JavaScript all show it, so no detail is lost. With 3 or more levels it has an outline rail (`outline:` sets the side). **Reply** and **Remark** work in the Document view, and an `ask` block works in both views and answers into the reply. The explorer view has no Reply or Remark.
+
+`am render` reports these errors, each with its draft line:
+
+- A level without a `flow`, or with a second `flow` outside its `###` sections; a level without a `steps` block, or with a second one, also under a `###` line. When the level's only `flow` or `steps` block is under a `###` line, the error adds that the line makes it read as the details of a step. A `flow` in the details of a level that has its own `flow` is no error.
+- A `### <item>` section whose item is not a step of its level, or a second section for the same item.
+- Two levels with the same title, because a node opens a level by its title.
+- A step written with line numbers, such as `Pick 3-4: ...`: the whole text before the colon is the item, so it is reported as an item that is not in the diagram, with a hint that explorer steps have no line numbers. If a node is named `Pick 3-4`, the step is fine.
+- A draft with no `##` level.
+- An explorer draft given to `am video`.
+- The `steps` errors above, such as an item that is not in the diagram.
+
+`cols`, `span`, `rows` and `bare` have no effect in an explorer draft, and `am render` warns with the draft line. A second, different subtitle for the same `flow` node is a warning in every template, and the first stays.
+
+An explorer page uses only the existing theme tokens, so a theme needs no change. Its labels (Play, Document view, Open and the rest) are in every language file; other languages fall back to English. Full syntax: `am help explorer`.
 
 ## Use the CLI directly, without an agent
 
@@ -517,7 +623,8 @@ am serve --tailscale  # listen on your Tailscale address only; open the links fr
 | `pages_dir` | empty | Folder for generated pages. Empty means `pages/` in the data directory; a leading `~` is your home folder, and a relative path is inside the data directory. `am render`, `am theme check`, `--replace` and `am serve` all follow it. `am clean` deletes only the `<slug>-<stamp>.html` files it generated there, so other files in your folder stay |
 | `update_check` | `on` | Check GitHub for a new version once a day and mention it. Never updates by itself |
 | `close_after_reply` | `off` | Close the page tab 3 seconds after you copy the reply, with a countdown and a Keep open button. See the note below |
-| `resize` | `off` | Add reader-controlled page width to newly generated doc and sheet pages. Drag a content edge or use the Page width menu. The setting survives `am patch` |
+| `comments_open` | `off` | Open the comment box of every panel on a new page, even when it is empty. The reader can still close a box; an empty box is not counted as a comment. `am render` and `am patch` follow the setting at the time they run |
+| `resize` | `off` | Drag a content edge or use the Page width menu on doc and sheet pages and in the Document view of explorer pages. The canvas keeps its own sidebar controls. `am patch` preserves the page's setting |
 | `colophon` | `on` | Show the "Generated by Answer me with HTML · time · ★ Star on GitHub" line above the title. `off` leaves it out of pages made or patched afterwards; the `generator` meta tag stays |
 | `voice` | `auto` | Video narration: `auto` (ElevenLabs if `ELEVENLABS_API_KEY` is set, else system voice), `elevenlabs`, `local`, `cmd` (the command-line TTS in `AM_TTS_CMD`, see [Command voice](video.md)), `system` or `off` |
 

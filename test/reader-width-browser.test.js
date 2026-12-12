@@ -93,8 +93,8 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     assert.ok(dragged < before - 50, `${before} -> ${dragged}`);
     await key('Escape', 'Escape', 27);
     assert.ok(Math.abs(await width() - dragged) < 2, 'Escape after pointerup must not undo the drag');
-    for (let i = 0; i < 60 && await reservation() === originalReservation; i++) await new Promise(resolve => setTimeout(resolve, 25));
-    assert.ok(await reservation() < originalReservation, 'header reservation must track the narrowed content');
+    const narrowedReservation = await reservation();
+    assert.ok(narrowedReservation < originalReservation, `header reservation must track the narrowed content: ${originalReservation} -> ${narrowedReservation}`);
     await open({ reload: true });
     assert.ok(Math.abs(await width() - dragged) < 2);
     await evaluate("document.querySelector('.am-width-handle[data-side=right]').focus()");

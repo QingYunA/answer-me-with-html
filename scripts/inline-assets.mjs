@@ -1,7 +1,7 @@
 // esbuild plugin shared by the CLI bundle (scripts/build.mjs) and the website's browser engine (site/build.mjs).
 // It replaces src/assets.js with inline strings, removing the runtime dependency on files on disk.
 import { readFileSync } from 'node:fs';
-import { composeRuntime, unexport } from '../src/runtime/compose.js';
+import { composeRuntime, composeExplorer, unexport } from '../src/runtime/compose.js';
 import { composeMathCss } from '../src/themes/math-css.js';
 import { composeFontCss, FONT_NAMES } from '../src/themes/font-css.js';
 
@@ -25,6 +25,7 @@ export const inlineAssets = {
         `export const DELTA_CSS = ${JSON.stringify(read('../src/themes/delta.css'))};`,
         `export const RTL_CSS = ${JSON.stringify(read('../src/themes/rtl.css'))};`,
         `export const CHART_CSS = ${JSON.stringify(read('../src/themes/chart.css'))};`,
+        `export const SUBTITLE_CSS = ${JSON.stringify(read('../src/themes/subtitle.css'))};`,
         `export const IMAGE_LIGHTBOX_CSS = ${JSON.stringify(read('../src/themes/image-lightbox.css'))};`,
         `export const MATH_CSS = ${JSON.stringify(composeMathCss(read('../src/themes/math.css')))};`,
         `export const FONT_CSS = ${JSON.stringify(Object.fromEntries(FONT_NAMES.map((name) => [name, composeFontCss(name)])))};`,
@@ -32,6 +33,8 @@ export const inlineAssets = {
         `export const IMAGE_LIGHTBOX_JS = ${JSON.stringify(read('../src/runtime/image-lightbox.js'))};`,
         `export const STEPS_CSS = ${JSON.stringify(read('../src/themes/steps.css'))};`,
         `export const STEPS_JS = ${JSON.stringify(read('../src/runtime/steps.js'))};`,
+        `export const EXPLORER_CSS = ${JSON.stringify(read('../src/themes/explorer.css'))};`,
+        `export const EXPLORER_JS = ${JSON.stringify(composeExplorer((file) => read(`../src/runtime/${file}`)))};`,
         `export const UPDATE_CSS = ${JSON.stringify(read('../src/themes/update.css'))};`,
         `export const UPDATE_JS = ${JSON.stringify(read('../src/runtime/update.js'))};`,
         `export const LIVE_JS = ${JSON.stringify(read('../src/runtime/live.js'))};`,

@@ -45,6 +45,7 @@ export default {
     api: { path: '路径参数', query: '查询参数', headers: '请求头', request: '请求', response: '响应', field: '字段', type: '类型', description: '说明', requirement: '必填性', required: '必填', optional: '可选' },
     table: { filter: '筛选表格' },
     steps: { prev: '← 上一步', next: '下一步 →', count: '第 {n} 步，共 {m} 步：{item}', hint: '点节点或行号；← → 切换，Esc 取消', hintExplain: '点节点或讲解；← → 切换，Esc 取消', bar: '步骤控制', idle: '共 {m} 步', node: '第 {n} 步：{item}', list: '步骤', line: '第 {n} 行', lines: '第 {from}-{to} 行' },
+    explorer: { play: '播放', stop: '停止', documentView: '文档视图', explorerView: '浏览视图', related: '相关节点', items: '条目', back: '返回列表', incoming: '流入', outgoing: '流出', twoWay: '双向', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', collapse: '收起侧栏', expand: '展开侧栏', resize: '调整侧栏宽度', selected: '已选中：{name}', cleared: '已取消选择', open: '打开', openNamed: '打开 {title}', breadcrumb: '层级路径', opened: '已打开层级 {id}：{title}' },
   },
   videoUi: {
     play: '播放', pause: '暂停', chapters: '章节', speed: '速度', export: '导出',

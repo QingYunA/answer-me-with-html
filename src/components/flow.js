@@ -12,6 +12,8 @@ import { stepBadgeSvg } from '../steps.js';
 
 const FS = DRAWING.node;
 const LH = 17;
+const SUB_LH = 14;
+const STACK = 5;
 const TEXT_MAX = 150;
 const EDGE_MAX = 240;
 const EDGE_FS = DRAWING.edge;
@@ -28,7 +30,8 @@ const BRACKETS = [
   { open: '(', close: ')', shape: 'round' },
   { open: '{', close: '}', shape: 'diamond' },
 ];
-const ARROW = /^\s*(-->|->)\s*/;
+const ARROW = /^\s*(<->|-->|->)\s*/;
+const SUBTITLE = /^(.*?)\s+\|\s+(.*)$/;
 // Mermaid writes a node as an ID followed by its text in shape brackets, e.g. B{OK?}. flow has no node IDs, so that
 // form splits into two nodes; it is only unambiguous when the ID is also a node of its own. Mermaid always has text in the
 // brackets, so empty ones such as init() are not an ID.
@@ -55,13 +58,16 @@ export default {
 A -> B: label                 ← solid line; text after the colon is the edge label
 A -> B: first\\nsecond line    ← a literal \\n in a node or edge label forces a line break
 A --> C                       ← dashed line
+A <-> B                       ← arrowhead at both ends; takes a label, markers, chains and fan-out like ->
 A -> B -> C                   ← chain
 A -> B & C                    ← fan-out
 (Start)  {Valid?}  [(Database)]  [text with: a colon]   ← rounded / diamond / cylinder / rectangle
 *Key node                     ← * prefix highlights
+Name | subtitle               ← a smaller second line under the name; the name alone is the node's identity
 group Group name: B, C        ← draw a group box around nodes
 \`\`\`
 - The text inside the brackets is the node's identity; later lines can refer to the node by that text alone. The default direction is TB (top to bottom).
+- A subtitle works with every shape and with *. A subtitle that holds : or & goes in brackets: [Cache | TTL: 60 s]. Write \\| for a literal bar; a bar without a space on each side stays part of the text. A later line may leave the subtitle out; a second, different subtitle for the same node is a warning and the first stays.
 - Mermaid node IDs are not accepted: write the text alone, [Start] rather than A[Start], and refer to it later as Start.
 - When an edge would run through another node or through another edge's label, \`am render\` warns with the draft line; the page is still written. Follow the fix in the warning: usually the other direction, or a split diagram.
 - Change markers show what a plan adds, removes and changes. A line can start with + (added), - (removed) or ~ (changed), followed by a space:
@@ -78,8 +84,8 @@ Client -> Gateway
   - The Changes view draws added in the theme's ok color, removed faded with a struck-through label, changed with a warn outline, and each marked node with a +, − or ~ badge. A count row and a Before / Changes / After switch sit under the diagram: Before and After show the diagram as it was and as it will be, plain and without the items that are not in that view.
   - A line that starts with a marker and a space is always read as a marker. A marker inside the line, before a node ("A -> + B"), is an error: write it at the start, "+ A -> B". To keep a node name that starts with "- ", write it in brackets: [- Gateway].`,
   example: '```flow LR\n(User) -> Gateway: HTTPS\nGateway -> Auth & *Service\nService -> [(Database)]\ngroup Backend: Auth, Service\n```',
-  render(text, { args, uid, ui, warn, video, link, dir: pageDir = 'ltr' }) {
-    const model = parseFlow(text);
+  render(text, { args, uid, ui, warn, video, link, line, dir: pageDir = 'ltr' }) {
+    const model = parseFlow(text, line);
     model.warnings.forEach((w) => warn?.(w));
     const flowDir = (args.match(/\b(TB|LR|BT|RL)\b/i)?.[1] ?? 'TB').toUpperCase();
     const html = `<figure class="am-diagram am-flow">${layout(model, DIRS.has(flowDir) ? flowDir : 'TB', uid(), ui, pageDir, video ? undefined : warn, link)}</figure>`;
@@ -87,18 +93,24 @@ Client -> Gateway
   },
 };
 
-export function parseFlow(text) {
+// base: the draft line of the fence, so a message can name a draft line; without it a message says "an earlier line".
+export function parseFlow(text, base) {
   const nodes = new Map();
   const edges = [];
   const groups = [];
+  const subtitleWarnings = [];
   // before / after: whether the node exists before and after the change; tilde: a "~ Node" line marked it changed.
   const upsert = (spec, line, mark) => {
     const prev = nodes.get(spec.id);
     const seen = { before: mark !== '+', after: mark !== '-', tilde: mark === '~' };
-    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line });
+    if (!prev) nodes.set(spec.id, { ...spec, ...seen, line, ...(spec.sub && { subLine: line }) });
     else {
       const merged = { before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde };
-      nodes.set(spec.id, { ...prev, ...merged, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
+      if (prev.sub && spec.sub && prev.sub !== spec.sub) {
+        subtitleWarnings.push({ line, message: `the node "${spec.id}" has the subtitle "${spec.sub}" here and "${prev.sub}" on ${base === undefined ? 'an earlier line' : `line ${base + prev.subLine}`}; the first one stays` });
+      }
+      const subtitle = !prev.sub && spec.sub ? { sub: spec.sub, subLine: line } : {};
+      nodes.set(spec.id, { ...prev, ...merged, ...subtitle, explicit: prev.explicit || spec.explicit, shape: spec.explicit ? spec.shape : prev.shape, hi: prev.hi || spec.hi });
     }
     return spec.id;
   };
@@ -109,7 +121,7 @@ export function parseFlow(text) {
     if (g) {
       if (mark === '~') throw new ComponentError('flow: ~ marks a node, not a group. Use + group or - group to add or remove a group box', line);
       const state = markState(mark);
-      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => s.trim()).filter(Boolean), line, ...(state && { state }) });
+      groups.push({ name: g[1], members: g[2].split(/[,，]/).map((s) => unbar(s.trim())).filter(Boolean), line, ...(state && { state }) });
       continue;
     }
     const { chain, label } = parseChain(t, line);
@@ -124,7 +136,7 @@ export function parseFlow(text) {
       for (const from of ids[k - 1].ids) {
         for (const to of ids[k].ids) {
           const state = markState(mark);
-          edges.push({ from, to, dashed: ids[k].arrow === '-->', label: isLast ? label : '', line, ...(state && { state }) });
+          edges.push({ from, to, dashed: ids[k].arrow === '-->', ...(ids[k].arrow === '<->' && { both: true }), label: isLast ? label : '', line, ...(state && { state }) });
         }
       }
     }
@@ -140,7 +152,7 @@ export function parseFlow(text) {
     const state = nodeState(n);
     return [id, state ? { ...n, state } : n];
   }));
-  return { nodes: settled, edges, groups, warnings: [...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
+  return { nodes: settled, edges, groups, warnings: [...subtitleWarnings, ...groupWarnings(groups, settled), ...mermaidIdWarnings(settled)] };
 }
 
 // A node written as an ID plus shape brackets, while that ID is also a node of its own, is a Mermaid node ID that
@@ -247,12 +259,21 @@ function parseNode(t, start, line) {
     label = t.slice(pos + bracket.open.length, close).trim();
     end = close + bracket.close.length;
   } else {
-    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:-->|->|&|[:：]|$))/);
+    const m = t.slice(pos).match(/^(.*?)(?=\s*(?:<->|-->|->|&|[:：]|$))/);
     label = m[1].trim();
     end = pos + m[0].length;
   }
   if (!label) throw new ComponentError(`flow has an empty node: "${t}"`, line);
-  return { node: { id: label, label, shape: bracket?.shape ?? 'rect', explicit: Boolean(bracket), hi }, end };
+  const [name, sub] = splitSubtitle(label);
+  return { node: { id: name, label: name, ...(sub && { sub }), shape: bracket?.shape ?? 'rect', explicit: Boolean(bracket), hi }, end };
+}
+
+const unbar = (text) => text.replaceAll('\\|', '|');
+
+// "Name | subtitle": the first space-bar-space ends the name. \| is a literal bar in either part.
+function splitSubtitle(label) {
+  const m = label.match(SUBTITLE);
+  return m ? [unbar(m[1]), unbar(m[2])] : [unbar(label)];
 }
 
 // A literal \n forces a line break; each forced line still wraps by width as before.
@@ -275,8 +296,9 @@ export function nodeSize(node) {
   // A component can give a node its own box (the pseudo-states of `state`), which is drawn as it is.
   if (node.size) return { lines: [], width: node.size[0], height: node.size[1] };
   const lines = labelLines(node.label, TEXT_MAX, FS);
-  const tw = Math.max(...lines.map((l) => measure(l, FS)));
-  const th = lines.length * LH;
+  const subLines = node.sub ? labelLines(node.sub, TEXT_MAX, EDGE_FS) : [];
+  const tw = Math.max(...lines.map((l) => measure(l, FS)), ...subLines.map((l) => measure(l, EDGE_FS)));
+  const th = lines.length * LH + subLines.length * SUB_LH;
   const w = Math.max(tw + 28, 64);
   const h = th + 18;
   const size = {
@@ -285,7 +307,7 @@ export function nodeSize(node) {
     diamond: [(tw + 28) * 1.5, h * 1.6],
     db: [w, h + 14],
   }[node.shape];
-  return { lines, width: size[0], height: size[1] };
+  return { lines, subLines, width: size[0], height: size[1] };
 }
 
 const nodeKey = (i) => `n${i}`;
@@ -318,7 +340,7 @@ export function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserv
     g.setParent(reserveKey(i), gkey(i));
     // Seen from the top of the drawing (BT reverses every edge): the room goes above the group's first members, those no other
     // member points to, and below every node outside the group that points to one of them, so their edges pass beside it.
-    const down = edges.map((e) => (rankdir === 'TB' ? [e.from, e.to] : [e.to, e.from]));
+    const down = edges.map((e) => (rankdir === 'TB' !== Boolean(e.back) ? [e.from, e.to] : [e.to, e.from]));
     const link = (a, b, name) => (rankdir === 'TB' ? g.setEdge(a, b, {}, name) : g.setEdge(b, a, {}, name));
     const inside = new Set(grp.members);
     const first = grp.members.filter((m) => !down.some(([a, b]) => b === m && a !== m && inside.has(a)));
@@ -334,9 +356,16 @@ export function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserv
     const size = labels[i];
     // Dagre reserves 2px more than the drawn label box, as it always did.
     const label = size ? { label: e.label, width: size.width + 2, height: size.height, labelpos: 'c' } : {};
-    g.setEdge(key.get(e.from), key.get(e.to), label, `e${i}`);
+    g.setEdge(key.get(e.back ? e.to : e.from), key.get(e.back ? e.from : e.to), label, `e${i}`);
   });
   dagre.layout(g, { customOrder: orderRanks });
+  edges.forEach((e, i) => {
+    if (!e.back) return;
+    const name = `e${i}`;
+    const data = g.edge({ v: key.get(e.to), w: key.get(e.from), name });
+    g.removeEdge(key.get(e.to), key.get(e.from), name);
+    g.setEdge(key.get(e.from), key.get(e.to), { ...data, points: [...data.points].reverse() }, name);
+  });
   // A right-to-left page mirrors the finished layout: every direction then reads from the right, and LR runs right to left.
   if (rtl) mirrorLayout(g);
   if (!vertical) {
@@ -470,8 +499,22 @@ export function reservedLayout(model, rankdir, rtl, widths) {
   return { run, spots, reserve };
 }
 
+// The edges in the order they are written: an edge that closes a cycle of the edges before it is a back edge, which dagre ranks against its direction.
+function markLoops(model) {
+  const next = new Map();
+  const reaches = (from, to, seen = new Set()) => from === to || (!seen.has(from) && seen.add(from) && (next.get(from) ?? []).some((n) => reaches(n, to, seen)));
+  const edges = model.edges.map((e) => {
+    if (e.from !== e.to && reaches(e.to, e.from)) return { ...e, back: true };
+    next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+    return e;
+  });
+  return { ...model, edges };
+}
+
 // link: the steps of a steps block (src/steps.js); the items it names become buttons with a number, and each edge learns the steps at its ends.
-function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
+// An explorer level (link.explorer) also keeps the source text of its subtitles and edge labels, marks the nodes that open a level, and lays a loop out in written order.
+function layout(plain, rankdir, id, ui, pageDir = 'ltr', warn, link) {
+  const model = link?.explorer ? markLoops(plain) : plain;
   const { nodes, edges, groups } = model;
   const rtl = pageDir === 'rtl';
   const widths = groups.map((grp) => labelWidth(grp.name, pageDir));
@@ -497,9 +540,10 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
     const data = g.edge({ v: key.get(e.from), w: key.get(e.to), name: `e${i}` });
     const pts = clipEnds(data.points, g.node(key.get(e.from)), nodes.get(e.from).shape, g.node(key.get(e.to)), nodes.get(e.to).shape);
     const head = e.state ? `${id}-arrow-${e.state}` : `${id}-arrow`;
-    const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}" marker-end="url(#${head})"/>`;
+    const path = `<path class="am-edge${e.dashed ? ' am-edge--dashed' : ''}" d="${smoothPath(pts)}"${e.both ? ` marker-start="url(#${head})"` : ''} marker-end="url(#${head})"/>`;
     const ends = link ? link.ends(nodes.get(e.from).label, nodes.get(e.to).label) : '';
-    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}>`;
+    const source = link?.explorer && e.label ? ` data-label="${esc(e.label)}"` : '';
+    const open = `<g data-step="${stepOf.get(e.line)}"${deltaAttr(e.state)}${ends}${source}>`;
     if (!e.label) return `${open}${path}</g>`;
     const { lines, width: w, height: h } = edgeText(e.label);
     return `${open}${path}<g class="am-edge-label"><rect x="${f(data.x - w / 2)}" y="${f(data.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="3"/>${textLines(lines, data.x, data.y, LH, '', pageDir)}</g></g>`;
@@ -507,12 +551,17 @@ function layout(model, rankdir, id, ui, pageDir = 'ltr', warn, link) {
 
   const nodeSvg = [...nodes.values()].map((n) => {
     const { x, y } = g.node(key.get(n.id));
-    const { width: w, height: h, lines } = sizes.get(n.id);
+    const { width: w, height: h, lines, subLines = [] } = sizes.get(n.id);
     const badge = badgeSvg(n.state, ...badgePoint(n.shape, x, y, w, h, rtl));
     const step = link?.node(n.label);
     // The step number takes the corner opposite the change badge.
     const number = step ? stepBadgeSvg(step.n, ...badgePoint(n.shape, x, y, w, h, !rtl)) : '';
-    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}>${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, y + (n.shape === 'db' ? 4 : 0), LH, ' class="am-node-text"', pageDir)}${badge}${number}</g>`;
+    const cy = y + (n.shape === 'db' ? 4 : 0);
+    const drill = link?.drill(n.label);
+    const stack = drill ? shapeSvg(n.shape, x + (rtl ? -STACK : STACK), y + STACK, w, h).replaceAll('am-node-shape', 'am-node-stack') : '';
+    const attrs = `${drill ? ` data-drill="${esc(drill)}"` : ''}${link?.explorer && n.sub ? ` data-sub="${esc(n.sub)}"` : ''}`;
+    const sub = subLines.length ? textLines(subLines, x, cy + (lines.length * LH) / 2, SUB_LH, ' class="am-node-sub"', pageDir) : '';
+    return `<g class="am-node am-node--${n.shape}${n.hi ? ' am-node--hi' : ''}" data-key="${esc(n.label)}" data-step="${stepOf.get(n.line)}"${deltaAttr(n.state)}${step?.attrs ?? ''}${attrs}>${stack}${shapeSvg(n.shape, x, y, w, h)}${textLines(lines, x, cy - (subLines.length * SUB_LH) / 2, LH, ' class="am-node-text"', pageDir)}${sub}${badge}${number}</g>`;
   });
 
   const { width, height } = g.graph();

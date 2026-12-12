@@ -8,7 +8,10 @@
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
+      if (document.documentElement.classList.contains('am-ex')) return;
       const outer = box.getBoundingClientRect();
+      const width = Math.round(outer.width);
+      if (range.valueAsNumber !== width || Number(range.max) !== max()) syncControls(width);
       const rects = cards.map(card => card.getBoundingClientRect()).filter(rect => rect.width && rect.height);
       if (!rects.length) rects.push(box.querySelector('.am-frame, .am-doc-body')?.getBoundingClientRect() ?? outer);
       const top = Math.min(...rects.map(rect => rect.top));
@@ -37,9 +40,11 @@
     box.toggleAttribute('data-am-width-full', value === 'full');
     if (typeof value === 'number') box.style.setProperty('--am-reader-width', clamp(value) + 'px');
     else box.style.removeProperty('--am-reader-width');
-    if (box.classList.contains('am-sheet')) dispatchEvent(new Event('am-reader-width'));
+    dispatchEvent(new Event('am-reader-width'));
     positionHandles();
-    const width = typeof value === 'number' ? Math.round(clamp(value)) : Math.round(box.getBoundingClientRect().width);
+    syncControls(typeof value === 'number' ? Math.round(clamp(value)) : Math.round(box.getBoundingClientRect().width));
+  }
+  function syncControls(width) {
     for (const input of [range, number]) { input.min = min(); input.max = max(); input.value = clamp(width); }
     for (const h of handles) { h.hidden = max() < 344; h.setAttribute('aria-valuemin', min()); h.setAttribute('aria-valuemax', max()); h.setAttribute('aria-valuenow', clamp(width)); }
   }

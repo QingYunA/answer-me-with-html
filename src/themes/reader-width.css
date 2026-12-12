@@ -1,4 +1,5 @@
 main[data-am-resizable] { position: relative; }
+.am-ex .am-width-handle, .am-ex .am-width-trigger, .am-ex .am-width-panel { display: none; }
 .am-doc[data-am-resizable] { max-width: var(--am-reader-width, 916px); }
 .am-sheet[data-am-resizable] { max-width: var(--am-reader-width, 1680px); }
 .am-sheet[data-am-resizable] .am-panel-head h2 { min-width: 0; overflow-wrap: anywhere; }

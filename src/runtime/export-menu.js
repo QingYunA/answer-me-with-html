@@ -200,7 +200,6 @@
 
   async function rasterize() {
     await document.fonts?.ready;
-    const scrollPosition = { left: scrollX, top: scrollY };
     const { scrollX: left, scrollY: top } = window;
     // A steps block that is live on screen shows its static look in a picture, not the reader's selection (src/export.js does the same
     // for image export); the page goes live again right after.
@@ -209,14 +208,13 @@
     // The comment boxes and buttons are print chrome too. Hidden on the live page while the picture is measured and cloned, they leave
     // no blank space: the inlined computed heights then match a page with no box open.
     const hideComments = document.createElement('style');
-    hideComments.textContent = '.am-comment-btn, .am-comment { display: none !important; }';
+    hideComments.textContent = '.am-comment-btn, .am-comment, .am-width-handle { display: none !important; }';
     document.head.append(hideComments);
     let width;
     let height;
     let svg;
     const readerWidth = main.style.getPropertyValue('--am-reader-width');
     const fullWidth = main.hasAttribute('data-am-width-full');
-    const handles = [...main.querySelectorAll('.am-width-handle')].map(handle => ({ handle, hidden: handle.hidden }));
     const settle = async () => {
       let previous = '', stable = 0;
       for (let frame = 0; frame < 60; frame++) {
@@ -230,24 +228,26 @@
       throw new Error('page layout did not settle for image export');
     };
     try {
-      for (const { handle } of handles) handle.hidden = true;
-      main.style.removeProperty('--am-reader-width');
-      main.removeAttribute('data-am-width-full');
-      dispatchEvent(new Event('am-reader-width'));
-      await settle();
+      if (readerWidth || fullWidth) {
+        main.style.removeProperty('--am-reader-width');
+        main.removeAttribute('data-am-width-full');
+        dispatchEvent(new Event('am-reader-width'));
+        await settle();
+      }
       const rect = main.getBoundingClientRect();
       width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
       svg = buildSvg(width, height);
     } finally {
       hideComments.remove();
-      for (const { handle, hidden } of handles) handle.hidden = hidden;
-      if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
-      main.toggleAttribute('data-am-width-full', fullWidth);
-      dispatchEvent(new Event('am-reader-width'));
       for (const el of live) el.classList.add('am-steps--live');
-      await settle();
-      scrollTo({ ...scrollPosition, behavior: 'instant' });
+      if (readerWidth || fullWidth) {
+        if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
+        main.toggleAttribute('data-am-width-full', fullWidth);
+        dispatchEvent(new Event('am-reader-width'));
+        await settle();
+      }
+      window.scrollTo({ left, top, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = new Image();
