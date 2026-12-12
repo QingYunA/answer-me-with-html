@@ -468,6 +468,8 @@ before(async () => {
   }
   pages.commentsOpen = join(tmp, 'comments-open.html');
   writeFileSync(pages.commentsOpen, renderDoc(EXAMPLE, {}, {}, { commentsOpen: true }).html);
+  pages.resizable = join(tmp, 'resizable.html');
+  writeFileSync(pages.resizable, renderDoc(EXAMPLE, {}, {}, { resize: true, commentsOpen: true }).html);
   browser = await openPage('about:blank', { width: 1440, height: 900 });
 });
 after(async () => { await browser?.close(); });
@@ -797,6 +799,34 @@ test('Document view and Explorer view switch with a class and copy no element', 
   assert.equal(await ev("document.documentElement.classList.contains('am-ex')"), true);
   assert.deepEqual(await ev(census), before);
   assert.equal(await text('[data-am="view"]'), 'Document view');
+});
+
+test('reader width controls belong to Document view and retain their width across views', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('resizable');
+  const trigger = '.am-width-trigger';
+  const handle = (side) => `.am-width-handle[data-side="${side}"]`;
+  const width = () => ev("document.querySelector('main[data-am-resizable]').getBoundingClientRect().width");
+  for (const sel of [trigger, handle('left'), handle('right')]) assert.equal(await shown(sel), false, `${sel} is hidden in Explorer view`);
+  await click(node('Fulfilment'));
+  await click('.am-ex-current .am-ex-open');
+  assert.equal(await ev("document.querySelector('.am-ex-current')?.dataset.level"), 'B', 'drill-down still works');
+  await resize(1280, 900);
+  await click('[data-am="view"]');
+  assert.ok(await shown('.am-comment'), 'Document view retains open comments');
+  assert.ok(await shown(trigger), 'Document view shows the reader width button');
+  await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  for (const side of ['left', 'right']) assert.ok(await shown(handle(side)), `${side} handle is visible`);
+  const before = await width();
+  await click(trigger);
+  assert.ok(await shown('.am-width-panel'), 'the width menu opens');
+  assert.equal(await ev("document.querySelector('.am-width-panel input[type=number]').valueAsNumber"), before, 'menu reflects actual document width after resizing the canvas');
+  await click('.am-width-panel [data-width="full"]');
+  const adjusted = await width();
+  assert.ok(adjusted > before + 50, `the actual width grows: ${before} -> ${adjusted}`);
+  await click('[data-am="view"]');
+  for (const sel of [trigger, handle('left'), handle('right')]) assert.equal(await shown(sel), false, `${sel} is hidden again`);
+  await click('[data-am="view"]');
+  assert.ok(Math.abs(await width() - adjusted) < 2, 'Document view retains the adjusted width');
 });
 
 test('with comments_open on, Explorer view keeps the comment boxes hidden and Document view shows them open', { skip: SKIP, timeout: 120000 }, async () => {
