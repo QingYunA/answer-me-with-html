@@ -114,6 +114,13 @@ response 200 Order
   status OrderStatus required | Current state of the order
   refund_amount number optional
 \`\`\`
+
+## K Column widths
+| Id | Description | Status |
+| --- | --- | --- |
+| 1 | A long description that needs most of the room in this table, more than the other two columns together | done |
+| 2 | Short | open |
+{table widths="1,3,1"}
 `;
 
 let tmp;
@@ -409,4 +416,51 @@ test('e2e api: field names and types wrap only between their words', { skip: SKI
     await send('Emulation.clearDeviceMetricsOverride', {});
     await reload();
   }
+});
+
+// {table widths="1,3,1"}: the columns keep the author's 1:3:1 on a wide window, the table stops at 96px a column and scrolls on a
+// narrow phone, and in print it fits the page again with the same proportions.
+test('e2e table: author widths hold on a wide window, scroll on a phone and fit the page in print', { skip: SKIP }, async () => {
+  const reloadAt = async (width) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    const loaded = cdp.once('Page.loadEventFired');
+    await send('Page.reload', {});
+    await loaded;
+    await evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))');
+  };
+  const state = () => evaluate(`(() => {
+    const wrap = document.querySelector('#panel-K .am-table-wrap');
+    const table = wrap.querySelector('table');
+    const cols = [...table.tHead.rows[0].cells].map((cell) => cell.getBoundingClientRect().width);
+    return { cols, table: table.getBoundingClientRect().width, wrap: wrap.clientWidth, scroll: wrap.scrollWidth - wrap.clientWidth };
+  })()`);
+  const shares = (cols) => {
+    const total = cols.reduce((sum, width) => sum + width, 0);
+    return cols.map((width) => Math.round((width / total) * 100));
+  };
+  try {
+    await reloadAt(1400);
+    const wide = await state();
+    assert.deepEqual(shares(wide.cols), [20, 60, 20]);
+    assert.ok(Math.abs(wide.table - wide.wrap) <= 1, 'the table fills its panel');
+    assert.equal(wide.scroll, 0);
+
+    await reloadAt(240);
+    const phone = await state();
+    assert.ok(phone.table >= 3 * 96 - 1, `the table keeps 96px a column, got ${phone.table}`);
+    assert.ok(phone.scroll > 0, 'a window narrower than the columns scrolls sideways');
+    assert.deepEqual(shares(phone.cols), [20, 60, 20]);
+
+    await send('Emulation.setEmulatedMedia', { media: 'print' });
+    const paper = await state();
+    assert.equal(paper.scroll, 0, 'paper does not scroll');
+    assert.deepEqual(shares(paper.cols), [20, 60, 20]);
+  } finally {
+    await send('Emulation.setEmulatedMedia', { media: 'screen' });
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    const loaded = cdp.once('Page.loadEventFired');
+    await send('Page.reload', {});
+    await loaded;
+  }
+  assert.deepEqual(await evaluate('window.__csp'), []);
 });
