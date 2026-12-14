@@ -4,22 +4,6 @@
 
 <h1 align="center">Answer me with HTML</h1>
 
-## Sponsored by Zapply
-
-<a href="https://app.zapply.jobs/onboarding/?ref=github-cta-qingyuna" rel="nofollow sponsored">
-    <img src="apply-faster-banner.png" alt="Apply to jobs in seconds with Zapply.">
-</a>
-
-Explore Zapply's Chrome extension for autofilling job applications, dedicated job board featuring the latest openings, multiple profiles for different resumes and roles, and application tracking with streaks and commitment awards.
-
-<p align="center">
- <a href="https://app.zapply.jobs/onboarding/?ref=github-cta-qingyuna" rel="nofollow sponsored">
-     <img src="get-started-button.png" alt="Get Started with Zapply" width="260">
-    </a>
-</p>
-
-<h1 align="center">Answer me with HTML</h1>
-
 <p align="center">
   <b>一个 Agent Skill：遇到复杂问题，Agent 不再甩给你一堵文字墙，而是给你一页能看懂的 HTML。<br>模型要写的 token，只有它直接手写 HTML 的约 1/8。</b>
 </p>
