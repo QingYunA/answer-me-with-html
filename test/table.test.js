@@ -120,7 +120,7 @@ test('table: the opted-in runtime is covered by the exact CSP script hash', () =
 
 test('table: widths give each column its share of the table as a <col> percentage', () => {
   const weights = renderDoc(draft('widths="1,2,1"')).html;
-  assert.match(weights, /<div class="am-table-wrap"><table data-am-widths style="--am-table-cols: 3">\n<colgroup><col style="width: 25%"><col style="width: 50%"><col style="width: 25%"><\/colgroup>\n<thead>/);
+  assert.match(weights, /<div class="am-table-wrap"><table data-am-widths style="--am-table-min: 384">\n<colgroup><col style="width: 25%"><col style="width: 50%"><col style="width: 25%"><\/colgroup>\n<thead>/);
   assert.doesNotMatch(weights, /data-am-table=/);
   assert.doesNotMatch(weights, /<td[^>]*>\{table/);
   assert.ok(!weights.includes(TABLE_JS), 'widths alone are plain layout and need no table script');
@@ -131,10 +131,25 @@ test('table: widths give each column its share of the table as a <col> percentag
   assert.match(thirds, /<col style="width: 33.33%"><col style="width: 33.33%"><col style="width: 33.33%">/);
 });
 
+test('table: widths set a minimum table width that keeps the narrowest column at 96px', () => {
+  assert.match(renderDoc(draft('widths="1,3,1"')).html, /<table data-am-widths style="--am-table-min: 480">/);
+  assert.match(renderDoc(draft('widths="10%, 45%, 45%"')).html, /<table data-am-widths style="--am-table-min: 960">/);
+  assert.match(md('| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n{table widths="1,1,1"}\n'), /--am-table-min: 289"/);
+});
+
+test('table: an author attribute named columnWidths renders like a plain {table sort}', () => {
+  for (const source of [draft('sort columnWidths="1,2,1"'), draft('sort columnWidths="1,2,1"').replace('\n{table', '\n\n{table')]) {
+    const { html, stats } = renderDoc(source);
+    assert.match(html, /<table data-am-table="sort">\n<thead>/);
+    assert.doesNotMatch(html, /<table[^>]*data-am-widths|<colgroup>/);
+    assert.deepEqual(stats.htmlWarnings, []);
+  }
+});
+
 test('table: widths combine with sort and filter, also on a separate line', () => {
   for (const source of [draft('sort filter widths="1,3,1"'), draft('widths="1,3,1" sort filter').replace('\n{table', '\n\n{table')]) {
     const { html, stats } = renderDoc(source);
-    assert.match(html, /<div class="am-table-controls" hidden>.*<div class="am-table-wrap"><table data-am-table="sort filter" data-am-widths style="--am-table-cols: 3">\n<colgroup><col style="width: 20%"><col style="width: 60%"><col style="width: 20%"><\/colgroup>/);
+    assert.match(html, /<div class="am-table-controls" hidden>.*<div class="am-table-wrap"><table data-am-table="sort filter" data-am-widths style="--am-table-min: 480">\n<colgroup><col style="width: 20%"><col style="width: 60%"><col style="width: 20%"><\/colgroup>/);
     assert.ok(html.includes(TABLE_JS));
     assert.deepEqual(stats.htmlWarnings, []);
   }
@@ -162,14 +177,14 @@ test('table: bad widths warn with the draft line and leave the table at the brow
 
 test('table: a video scene keeps the widths and leaves out the interactive controls', () => {
   const scene = md('| A | B |\n| --- | --- |\n| a | b |\n{table sort filter widths="3,1"}\n', { interactive: false });
-  assert.match(scene, /<div class="am-table-wrap"><table data-am-widths style="--am-table-cols: 2">\n<colgroup><col style="width: 75%"><col style="width: 25%"><\/colgroup>/);
+  assert.match(scene, /<div class="am-table-wrap"><table data-am-widths style="--am-table-min: 384">\n<colgroup><col style="width: 75%"><col style="width: 25%"><\/colgroup>/);
   assert.doesNotMatch(scene, /data-am-table=|am-table-controls/);
 });
 
 test('table: widths use a fixed layout that scrolls below a readable column width and fits the page in print', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../src/themes/base.css', import.meta.url), 'utf8');
-  assert.match(css, /\.am-table-wrap > table\[data-am-widths\] \{ table-layout: fixed; min-width: calc\(var\(--am-table-cols, 1\) \* 96px \* var\(--am-scale, 1\)\); \}/);
+  assert.match(css, /\.am-table-wrap > table\[data-am-widths\] \{ table-layout: fixed; min-width: calc\(var\(--am-table-min, 96\) \* 1px \* var\(--am-scale, 1\)\); \}/);
   assert.match(css, /@media print \{[^}]*(?:\{[^}]*\}[^}]*)*\.am-table-wrap > table\[data-am-widths\] \{ min-width: 0; \}/);
   const layout = readFileSync(new URL('../src/runtime/layout-dom.js', import.meta.url), 'utf8');
   assert.match(layout, /querySelectorAll\('\.am-table-wrap > table:not\(\[data-am-widths\]\)'\)\];/);

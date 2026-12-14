@@ -464,3 +464,86 @@ test('e2e table: author widths hold on a wide window, scroll on a phone and fit 
   }
   assert.deepEqual(await evaluate('window.__csp'), []);
 });
+
+const SHORT_WORDS = (title) => `## ${title}
+| Status | Notes | Due |
+| --- | --- | --- |
+| blocked | Wire the export endpoint to the queue and write the retry rules for failed jobs | 2026-12-20 |
+| review | Short note | 2026-12-21 |
+| done | Another note | 2026-12-22 |
+{table widths="1,3,1"}
+`;
+const SHEET = `---\ntitle: Widths\nlang: en\n---\n${SHORT_WORDS('A One')}\n${SHORT_WORDS('B Two')}\n${SHORT_WORDS('C Three')}`;
+const NARROW = `---\ntitle: Widths\nlang: en\n---\n## A Phone\n| Id | Description | Status |\n| --- | --- | --- |\n| 1 | A long description that needs most of the room in this table, more than the other two columns together | blocked |\n| 2 | Short | Medium |\n| 3 | Another | 2026-12-20 |\n{table widths="1,3,1"}\n`;
+
+const openDraft = async (source, name, width) => {
+  writeFileSync(join(tmp, `${name}.md`), source);
+  const out = join(tmp, `${name}.html`);
+  execFileSync(process.execPath, [join(ROOT, 'bin/am.js'), 'render', join(tmp, `${name}.md`), '-o', out, '--no-open'], {
+    env: { ...process.env, AM_NO_UPDATE_CHECK: '1', AM_HOME: join(tmp, 'home') }, stdio: 'pipe',
+  });
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  const loaded = cdp.once('Page.loadEventFired');
+  await send('Page.navigate', { url: pathToFileURL(out).href });
+  await loaded;
+  await evaluate('new Promise((resolve) => setTimeout(resolve, 600))');
+};
+const backToMain = async () => {
+  await send('Emulation.clearDeviceMetricsOverride', {});
+  const loaded = cdp.once('Page.loadEventFired');
+  await send('Page.navigate', { url: pathToFileURL(file).href });
+  await loaded;
+};
+const BROKEN_WORDS = `const broken = (root) => [...root.querySelectorAll('th, td')].filter((cell) => {
+  const text = cell.textContent.trim();
+  if (!text || /\\s/.test(text)) return false;
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  return range.getClientRects().length > 1;
+}).map((cell) => cell.textContent.trim());`;
+
+test('e2e table: widths never break a short word at a phone width and keep their shares', { skip: SKIP }, async () => {
+  try {
+    await openDraft(NARROW, 'narrow', 390);
+    const phone = await evaluate(`(() => {
+      ${BROKEN_WORDS}
+      const wrap = document.querySelector('.am-table-wrap');
+      const table = wrap.querySelector('table');
+      return { cols: [...table.tHead.rows[0].cells].map((cell) => cell.getBoundingClientRect().width), table: table.getBoundingClientRect().width, scroll: wrap.scrollWidth - wrap.clientWidth, broken: broken(wrap) };
+    })()`);
+    console.log(`  390px: columns ${phone.cols.map(Math.round)}, table ${Math.round(phone.table)}, broken ${JSON.stringify(phone.broken)}`);
+    assert.deepEqual(phone.broken, []);
+    const total = phone.cols.reduce((sum, width) => sum + width, 0);
+    assert.deepEqual(phone.cols.map((width) => Math.round((width / total) * 100)), [20, 60, 20]);
+    assert.ok(Math.min(...phone.cols) >= 95.5, `the narrowest column keeps 96px, got ${Math.min(...phone.cols)}`);
+    assert.ok(phone.table >= 479, `the table keeps its minimum width, got ${phone.table}`);
+    assert.ok(phone.scroll > 0, 'the wrapper scrolls sideways');
+  } finally {
+    await backToMain();
+  }
+});
+
+test('e2e table: a sheet gives each panel with widths its table minimum, with no broken word and no sideways scroll', { skip: SKIP }, async () => {
+  try {
+    await openDraft(SHEET, 'sheet', 1440);
+    const panels = await evaluate(`(() => {
+      ${BROKEN_WORDS}
+      return [...document.querySelectorAll('.am-panel')].map((panel) => {
+        const wrap = panel.querySelector('.am-table-wrap');
+        const table = wrap.querySelector('table');
+        const width = panel.getBoundingClientRect().width;
+        return { id: panel.id, width, wrap: wrap.clientWidth, min: parseFloat(table.style.getPropertyValue('--am-table-min')), pad: width - wrap.clientWidth, scroll: wrap.scrollWidth - wrap.clientWidth, broken: broken(wrap) };
+      });
+    })()`);
+    console.log(`  1440px: panels ${panels.map((panel) => `${Math.round(panel.width)}px (table room ${Math.round(panel.wrap)}, minimum ${panel.min})`).join(', ')}`);
+    assert.equal(panels.length, 3);
+    for (const panel of panels) {
+      assert.equal(panel.min, 480, `${panel.id} minimum`);
+      assert.ok(panel.width >= panel.min + panel.pad - 1, `${panel.id} is ${panel.width}px, the table minimum plus padding is ${panel.min + panel.pad}`);
+      assert.equal(panel.scroll, 0, `${panel.id} does not scroll sideways`);
+      assert.deepEqual(panel.broken, [], `${panel.id} breaks no word`);
+    }
+  } finally {
+    await backToMain();
+  }
+});
