@@ -2,6 +2,11 @@
   const box = document.querySelector('main[data-am-resizable]');
   const panel = document.querySelector('.am-width-panel'), handles = [...document.querySelectorAll('.am-width-handle')];
   if (!box || !panel || !handles.length) return;
+  // A browser without popovers ignores the popover attribute, so the panel would stay open over the page; the edge handles still work.
+  if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+    panel.hidden = true;
+    document.querySelector('.am-width-trigger').hidden = true;
+  }
   const cards = [...box.querySelectorAll('.am-panel')].filter(card => !card.parentElement.closest('.am-panel'));
   let frame = 0;
   function positionHandles() {

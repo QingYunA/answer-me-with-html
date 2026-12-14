@@ -272,3 +272,52 @@ test('reader width carries from one doc page to the next, apart from sheets', { 
     }
   }
 });
+
+test('reader width menu stays hidden without popovers, and the edge handles still work', { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'am-reader-width-nopopover-'));
+  let chrome, cdp;
+  try {
+    const file = join(dir, 'page.html');
+    writeFileSync(file, renderDoc('---\ntitle: No popover\ntemplate: doc\n---\n\n## Panel\n\nSome content.', {}, {}, { resize: true }).html);
+    chrome = spawn(chromePath, ['--headless=new', '--window-size=1440,900', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    cdp = await connect(await devtoolsUrl(chrome, 35000));
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    await cdp.send('Target.activateTarget', { targetId });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const send = (method, params) => cdp.send(method, params, sessionId);
+    const evaluate = async expression => {
+      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+      return result.result.value;
+    };
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'delete HTMLElement.prototype.popover;' });
+    const loaded = cdp.once('Page.loadEventFired');
+    await send('Page.navigate', { url: pathToFileURL(file).href });
+    await loaded;
+    for (let i = 0; i < 60 && !(await evaluate("document.querySelector('.am-width-handle')?.hasAttribute('aria-valuenow')")); i++) await new Promise(resolve => setTimeout(resolve, 50));
+
+    const shown = await evaluate("[...document.querySelectorAll('.am-width-trigger, .am-width-panel')].map(el => ({ hidden: el.hidden, display: getComputedStyle(el).display }))");
+    assert.deepEqual(shown, [{ hidden: true, display: 'none' }, { hidden: true, display: 'none' }]);
+    const width = () => evaluate("Math.round(document.querySelector('main[data-am-resizable]').getBoundingClientRect().width)");
+    assert.equal(await width(), 916);
+    await evaluate("document.querySelector('.am-width-handle[data-side=right]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))");
+    assert.equal(await width(), 900, 'the edge handles still set the width');
+  } finally {
+    cdp?.close();
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 3000);
+        chrome.once('close', () => { clearTimeout(timeout); resolve(); });
+        chrome.kill();
+      });
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (error) {
+      if (error.code !== 'ENOTEMPTY') throw error;
+    }
+  }
+});
