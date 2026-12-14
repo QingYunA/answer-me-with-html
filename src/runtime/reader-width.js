@@ -29,7 +29,7 @@
     for (const element of [box, ...cards]) borders.observe(element);
   }
   const range = panel.querySelector('[type=range]'), number = panel.querySelector('[type=number]');
-  const key = 'am:reader-width:v1:' + location.origin + location.pathname;
+  const key = 'am-reader-width:' + (box.classList.contains('am-sheet') ? 'sheet' : 'doc');
   const max = () => Math.max(1, document.documentElement.clientWidth);
   const min = () => Math.max(1, Math.min(320, Math.floor(max() * 0.75)));
   const clamp = n => Math.min(max(), Math.max(min(), n));

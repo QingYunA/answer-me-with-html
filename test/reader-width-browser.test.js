@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { connect, devtoolsUrl, findChrome } from '../src/video/export.js';
 import { renderDoc } from '../src/render.js';
 
+const storedWidth = "localStorage.getItem('am-reader-width:' + (document.querySelector('main[data-am-resizable]').classList.contains('am-sheet') ? 'sheet' : 'doc'))";
 const chromePath = findChrome();
 const skip = process.env.AM_E2E !== '1' ? 'set AM_E2E=1' : !chromePath ? 'Chrome not found' : typeof WebSocket === 'undefined' ? 'Node 22 required' : false;
 
@@ -87,7 +88,7 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     await key('ArrowLeft', 'ArrowLeft', 37);
     await key('End', 'End', 35);
     assert.equal(await width(), draft);
-    assert.equal(await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)"), null);
+    assert.equal(await evaluate(storedWidth), null);
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x - 80, y: handle.y, button: 'left', buttons: 0, clickCount: 1 });
     const dragged = await width();
     assert.ok(dragged < before - 50, `${before} -> ${dragged}`);
@@ -158,19 +159,19 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     const mixed = await evaluate(`(() => { const h=document.querySelector('.am-width-handle[data-side=right]'); const r=h.getBoundingClientRect(); return {fine:matchMedia('(pointer: fine)').matches, display:getComputedStyle(h).display, x:r.x+r.width/2, y:Math.min(r.y+100,500)}; })()`);
     assert.equal(mixed.fine, true, JSON.stringify(mixed));
     assert.notEqual(mixed.display, 'none');
-    const mixedStorage = await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)");
+    const mixedStorage = await evaluate(storedWidth);
     await send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:mixed.x,y:mixed.y}] });
     for (const dy of [30,60,90,120]) { await send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:mixed.x,y:mixed.y-dy}] }); await new Promise(resolve => setTimeout(resolve, 30)); }
     await send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.ok(await evaluate('scrollY') > 0, 'mixed touch gesture must scroll');
-    assert.equal(await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)"), mixedStorage);
+    assert.equal(await evaluate(storedWidth), mixedStorage);
 
     // A genuine touch gesture near the edge must scroll, not resize.
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: true });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     await evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 0)");
-    const storageBeforeTouch = await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)");
+    const storageBeforeTouch = await evaluate(storedWidth);
     const displays = await evaluate("[...document.querySelectorAll('.am-width-handle')].map(h => getComputedStyle(h).display)");
     assert.ok(displays.length > 0 && displays.every(display => display === 'none'), JSON.stringify(displays));
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 12, y: 500 }] });
@@ -181,7 +182,7 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.ok(await evaluate('scrollY') > 0, 'touch gesture must scroll');
-    assert.equal(await evaluate("localStorage.getItem('am:reader-width:v1:' + location.origin + location.pathname)"), storageBeforeTouch);
+    assert.equal(await evaluate(storedWidth), storageBeforeTouch);
   } finally {
     cdp?.close();
     if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
@@ -197,6 +198,76 @@ test('reader width drag, Escape persistence and 900px header', { skip }, async t
       // Chrome helpers can still write to the profile after the browser exits.
       if (error.code !== 'ENOTEMPTY') throw error;
       t.diagnostic(`Chrome profile still busy during cleanup: ${error.message}`);
+    }
+  }
+});
+
+test('reader width carries from one doc page to the next, apart from sheets', { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'am-reader-width-carry-'));
+  let chrome, cdp;
+  try {
+    const docA = join(dir, 'a.html');
+    const docB = join(dir, 'nested', 'b.html');
+    const sheet = join(dir, 'sheet.html');
+    mkdirSync(join(dir, 'nested'));
+    writeFileSync(docA, renderDoc('---\ntitle: First answer\ntemplate: doc\n---\n\n## Panel\n\nSome content.', {}, {}, { resize: true }).html);
+    writeFileSync(docB, renderDoc('---\ntitle: Second answer\ntemplate: doc\n---\n\n## Panel\n\nOther content.', {}, {}, { resize: true }).html);
+    writeFileSync(sheet, renderDoc('---\ntitle: A sheet\ncols: 3\n---\n\n## A\n\nOne.\n\n## B\n\nTwo.', { template: 'sheet' }, {}, { resize: true }).html);
+    chrome = spawn(chromePath, ['--headless=new', '--window-size=1800,900', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    cdp = await connect(await devtoolsUrl(chrome, 35000));
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    await cdp.send('Target.activateTarget', { targetId });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const send = (method, params) => cdp.send(method, params, sessionId);
+    const evaluate = async expression => {
+      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+      return result.result.value;
+    };
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false });
+    const open = async path => {
+      const loaded = cdp.once('Page.loadEventFired');
+      await send('Page.navigate', { url: pathToFileURL(path).href });
+      await loaded;
+      for (let i = 0; i < 60; i++) {
+        if (await evaluate("document.querySelector('.am-width-handle')?.hasAttribute('aria-valuenow')")) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail('Width handles did not become ready');
+    };
+    const width = async () => Math.round(await evaluate("document.querySelector('main[data-am-resizable]').getBoundingClientRect().width"));
+
+    await open(docA);
+    assert.equal(await width(), 916);
+    await evaluate("(() => { const n = document.querySelector('.am-width-panel [type=number]'); n.value = '620'; n.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    assert.equal(await width(), 620);
+
+    await open(docB);
+    assert.equal(await width(), 620, 'a second doc page at another path takes the saved width');
+
+    await open(sheet);
+    assert.equal(await width(), 1680, 'a sheet keeps its own default');
+
+    await open(docB);
+    await evaluate("document.querySelector('[data-width=reset]').click()");
+    assert.equal(await width(), 916);
+    await open(docA);
+    assert.equal(await width(), 916, 'Reset clears the width for the next doc page');
+  } finally {
+    cdp?.close();
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 3000);
+        chrome.once('close', () => { clearTimeout(timeout); resolve(); });
+        chrome.kill();
+      });
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (error) {
+      if (error.code !== 'ENOTEMPTY') throw error;
     }
   }
 });
