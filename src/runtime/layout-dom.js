@@ -41,7 +41,7 @@ if (panels.length > 1) {
 
   // The first-row cells of each table carry the column widths fitTables() sets, so restore() resets them too.
   // A table with author widths ({table widths=...}) keeps them: it is left out of the comfortable widths and fitTables(), and its
-  // panel is planned from the per-column minimum alone.
+  // panel is planned from the table's own minimum width (--am-table-min).
   const tables = [...grid.querySelectorAll('.am-table-wrap > table:not([data-am-widths])')];
   const headCells = (table) => [...(table.rows[0]?.cells ?? [])];
   const original = new Map([grid, ...panels, ...grid.querySelectorAll('.am-diagram > svg'), ...tables.flatMap(headCells)].map((el) => [el, el.getAttribute('style')]));
@@ -130,9 +130,10 @@ if (panels.length > 1) {
       const natural = svg ? naturalWidth(svg) : 0;
       const shrunk = Math.max(0, ...svgs.map((s) => naturalWidth(s) * MIN_SCALE)) + (svg ? pad : 34);
       const tableFloors = [...el.querySelectorAll('.am-table-wrap > table:not([data-am-widths])')].map((t) => comfortableWidth(t, scale) + el.offsetWidth - t.parentElement.clientWidth);
+      const widthFloors = [...el.querySelectorAll('.am-table-wrap > table[data-am-widths]')].map((t) => (Number.parseFloat(t.style.getPropertyValue('--am-table-min')) || TABLE_COL_MIN) * scale + el.offsetWidth - t.parentElement.clientWidth);
       // A key-value grid gets the same care: the room a table gains must not squeeze a neighbouring grid to one word per line.
       const kvs = [...el.querySelectorAll('.am-kv')].map((kv) => (Number(kv.style.getPropertyValue('--kv-cols')) || 1) * KV_COL_MIN * scale + el.offsetWidth - kv.clientWidth);
-      const floor = svg ? Math.max(DIAGRAM_MIN * scale, natural * MIN_SCALE + pad) : Math.max(TEXT_MIN * scale, shrunk, tableCols * TABLE_COL_MIN * scale + 34, ...tableFloors, ...kvs);
+      const floor = svg ? Math.max(DIAGRAM_MIN * scale, natural * MIN_SCALE + pad) : Math.max(TEXT_MIN * scale, shrunk, tableCols * TABLE_COL_MIN * scale + 34, ...tableFloors, ...widthFloors, ...kvs);
       const from = Math.min(width, Math.floor(floor / STEP) * STEP);
       const samples = [];
       let fits = null;

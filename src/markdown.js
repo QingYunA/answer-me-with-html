@@ -38,6 +38,7 @@ const inline = new Marked({ gfm: true });
 const TABLE_ATTR = /^\{table\s+([^{}]*)\}$/;
 const TABLE_FLAGS = ['sort', 'filter'];
 const TABLE_HINT = 'unrecognized table option; use {table sort}, {table filter}, {table widths="1,3,1"} or a combination such as {table sort filter}';
+const COLUMN_MIN = 96; // px at page scale 1, TABLE_COL_MIN in src/runtime/layout-dom.js
 let tableUi;
 let tableInteractive = true;
 
@@ -79,7 +80,7 @@ function tableOptions(tokens) {
           if ('widths' in options) {
             const { widths, error } = tableWidths(options.widths, token.header.length);
             if (error) note(match[0], error);
-            else options.columnWidths = widths;
+            else token.amWidths = widths;
           }
           token.amTable = options;
           if (rowMatch) token.rows.pop();
@@ -110,9 +111,9 @@ marked.use({ extensions: [{
     if (!token.amTable) return false;
     // Sorting and filtering need the page script, so a video scene leaves them out; column widths are plain layout and stay.
     const flags = tableInteractive ? TABLE_FLAGS.filter((flag) => token.amTable[flag] === true) : [];
-    const widths = token.amTable.columnWidths;
+    const widths = token.amWidths;
     if (!flags.length && !widths) return false;
-    const attrs = `${flags.length ? ` data-am-table="${flags.join(' ')}"` : ''}${widths ? ` data-am-widths style="--am-table-cols: ${widths.length}"` : ''}`;
+    const attrs = `${flags.length ? ` data-am-table="${flags.join(' ')}"` : ''}${widths ? ` data-am-widths style="--am-table-min: ${Math.ceil(COLUMN_MIN * 100 / Math.min(...widths))}"` : ''}`;
     const cols = widths ? `<colgroup>${widths.map((width) => `<col style="width: ${width}%">`).join('')}</colgroup>\n` : '';
     const table = this.parser.renderer.table(token).replace('<table>\n', `<table${attrs}>\n${cols}`);
     if (!flags.includes('filter')) return table;
