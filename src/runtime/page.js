@@ -134,6 +134,7 @@
     root.classList.add('am-bar-fit');
     fit();
     new ResizeObserver(fit).observe(carrier);
+    addEventListener('am-reader-width', fit);
     addEventListener('resize', fit);
     document.fonts?.ready.then(fit);
   }
