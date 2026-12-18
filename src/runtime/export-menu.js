@@ -133,7 +133,7 @@
   };
 
   // The page's chrome means nothing in a picture: remove the controls and the navigational rail from the clone; a runtime-made control opts out with data-export-skip.
-  const CHROME = '.am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, .am-comment-btn, .am-comment, [data-export-skip]';
+  const CHROME = '.am-width-handle, .am-code-copy, .am-diagram-expand, .am-table-controls, [class*="delta-switch"], .am-toc, .am-remark-hover, .am-mark-note, .am-comment-btn, .am-comment, [data-export-skip]';
 
   function buildSvg(width, height) {
     const clone = main.cloneNode(true);
@@ -208,12 +208,32 @@
     // The comment boxes and buttons are print chrome too. Hidden on the live page while the picture is measured and cloned, they leave
     // no blank space: the inlined computed heights then match a page with no box open.
     const hideComments = document.createElement('style');
-    hideComments.textContent = '.am-comment-btn, .am-comment { display: none !important; }';
+    hideComments.textContent = '.am-comment-btn, .am-comment, .am-width-handle { display: none !important; }';
     document.head.append(hideComments);
     let width;
     let height;
     let svg;
+    const readerWidth = main.style.getPropertyValue('--am-reader-width');
+    const fullWidth = main.hasAttribute('data-am-width-full');
+    const settle = async () => {
+      let previous = '', stable = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const rect = main.getBoundingClientRect();
+        const current = `${rect.width}:${rect.height}:${main.scrollWidth}:${main.scrollHeight}`;
+        stable = current === previous ? stable + 1 : 0;
+        if (stable >= 3) return;
+        previous = current;
+      }
+      throw new Error('page layout did not settle for image export');
+    };
     try {
+      if (readerWidth || fullWidth) {
+        main.style.removeProperty('--am-reader-width');
+        main.removeAttribute('data-am-width-full');
+        dispatchEvent(new Event('am-reader-width'));
+        await settle();
+      }
       const rect = main.getBoundingClientRect();
       width = Math.max(1, Math.ceil(Math.max(rect.width, main.scrollWidth)));
       height = Math.max(1, Math.ceil(Math.max(rect.height, main.scrollHeight)));
@@ -221,7 +241,12 @@
     } finally {
       hideComments.remove();
       for (const el of live) el.classList.add('am-steps--live');
-      // A page that fits the window while they are hidden scrolls to the top, and the browser does not scroll it back.
+      if (readerWidth || fullWidth) {
+        if (readerWidth) main.style.setProperty('--am-reader-width', readerWidth);
+        main.toggleAttribute('data-am-width-full', fullWidth);
+        dispatchEvent(new Event('am-reader-width'));
+        await settle();
+      }
       window.scrollTo({ left, top, behavior: 'instant' });
     }
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
