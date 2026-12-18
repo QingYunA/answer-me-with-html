@@ -36,8 +36,29 @@ const marked = new Marked({ gfm: true });
 const inline = new Marked({ gfm: true });
 
 const TABLE_ATTR = /^\{table\s+([^{}]*)\}$/;
+const TABLE_FLAGS = ['sort', 'filter'];
+const TABLE_HINT = 'unrecognized table option; use {table sort}, {table filter}, {table widths="1,3,1"} or a combination such as {table sort filter}';
+const COLUMN_MIN = 96; // px at page scale 1, TABLE_COL_MIN in src/runtime/layout-dom.js
 let tableUi;
 let tableInteractive = true;
+
+const tableRecognized = (options) => TABLE_FLAGS.some((flag) => options[flag] === true) || 'widths' in options;
+
+// widths="1,3,1" gives each column a relative weight; a percentage such as 20% is a weight too. The weights become percentages of
+// the table width. A value that is not a positive number, or a count that does not match the columns, is a warning: the table
+// then renders at the widths the browser picks, as it does without the option.
+function tableWidths(value, columns) {
+  const parts = typeof value === 'string' ? value.split(',').map((part) => part.trim()) : [];
+  const weights = parts.map((part) => (/^\d+(?:\.\d+)?%?$/.test(part) ? Number.parseFloat(part) : Number.NaN));
+  if (!weights.length || weights.some((weight) => !(weight > 0))) {
+    return { error: 'table widths must be positive numbers or percentages separated by commas, such as {table widths="1,3,1"}; the widths are ignored' };
+  }
+  if (weights.length !== columns) {
+    return { error: `table widths has ${weights.length} ${weights.length === 1 ? 'value' : 'values'} but the table has ${columns} columns; the widths are ignored` };
+  }
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return { widths: weights.map((weight) => Math.round((weight / total) * 10000) / 100) };
+}
 
 // A {table ...} line immediately after a table configures that table. Marked reads an unseparated line as a final row;
 // a line after a blank is a paragraph. parseAttrs keeps bare flags and key=value options in one syntax, so later options
@@ -55,15 +76,20 @@ function tableOptions(tokens) {
       const match = rowMatch || paragraphMatch;
       if (match) {
         const options = parseAttrs(match[1]);
-        if (['sort', 'filter'].some((flag) => options[flag] === true)) {
+        if (tableRecognized(options)) {
+          if ('widths' in options) {
+            const { widths, error } = tableWidths(options.widths, token.header.length);
+            if (error) note(match[0], error);
+            else token.amWidths = widths;
+          }
           token.amTable = options;
           if (rowMatch) token.rows.pop();
           else tokens.splice(nextIndex, 1);
         } else {
-          note(match[0], 'unrecognized table option; use {table sort}, {table filter}, or {table sort filter}');
+          note(match[0], TABLE_HINT);
         }
-      } else if (rowOption && !['sort', 'filter'].some((flag) => parseAttrs(rowOption[1])[flag] === true)) {
-        note(rowOption[0], 'unrecognized table option; use {table sort}, {table filter}, or {table sort filter}');
+      } else if (rowOption && !tableRecognized(parseAttrs(rowOption[1]))) {
+        note(rowOption[0], TABLE_HINT);
       }
     } else if (token.type === 'list') {
       token.items.forEach((item) => tableOptions(item.tokens));
@@ -82,11 +108,15 @@ inline.use({ hooks: { processAllTokens: inlinePass } });
 marked.use({ extensions: [{
   name: 'table',
   renderer(token) {
-    if (!tableInteractive || !token.amTable) return false;
-    const flags = ['sort', 'filter'].filter((flag) => token.amTable[flag] === true);
-    if (!flags.length) return false;
-    const table = this.parser.renderer.table(token).replace('<table>', `<table data-am-table="${flags.join(' ')}">`);
-    if (!token.amTable.filter) return table;
+    if (!token.amTable) return false;
+    // Sorting and filtering need the page script, so a video scene leaves them out; column widths are plain layout and stay.
+    const flags = tableInteractive ? TABLE_FLAGS.filter((flag) => token.amTable[flag] === true) : [];
+    const widths = token.amWidths;
+    if (!flags.length && !widths) return false;
+    const attrs = `${flags.length ? ` data-am-table="${flags.join(' ')}"` : ''}${widths ? ` data-am-widths style="--am-table-min: ${Math.ceil(COLUMN_MIN * 100 / Math.min(...widths))}"` : ''}`;
+    const cols = widths ? `<colgroup>${widths.map((width) => `<col style="width: ${width}%">`).join('')}</colgroup>\n` : '';
+    const table = this.parser.renderer.table(token).replace('<table>\n', `<table${attrs}>\n${cols}`);
+    if (!flags.includes('filter')) return table;
     const label = esc(tableUi?.filter ?? 'Filter table');
     return `<div class="am-table-controls" hidden><label class="am-table-filter"><span>${label}</span><input type="search" data-am-table-filter aria-label="${label}"></label></div>${table}`;
   },
@@ -122,8 +152,7 @@ function figure(img) {
 
 function decorate(html) {
   return html
-    .replace(/<table data-am-table=/g, '<div class="am-table-wrap"><table data-am-table=')
-    .replace(/<table>/g, '<div class="am-table-wrap"><table>')
+    .replace(/<table(?=>| data-am-)/g, '<div class="am-table-wrap"><table')
     .replace(/<\/table>/g, '</table></div>')
     .replace(IMAGE_ONLY, (_, img) => figure(img))
     .replace(CELL_STATUS, (_, attrs, word, label = '') => `<td${attrs}>${statusHtml(word, label)}</td>`);
