@@ -1,33 +1,33 @@
 {
-  "version": "0.6.4",
+  "version": "0.6.5",
   "en": [
-    "steps without code: one explanation per step beside the diagram",
-    "Click an item or its explanation and both light up; arrows move",
-    "A stacked steps diagram is centred again on narrow screens"
+    "New explorer template: an architecture viewer you can drill into",
+    "With resize on, readers set the page width, and the next page keeps it",
+    "Diff blocks mark the changed words, and images open at full size"
   ],
   "zh": [
-    "steps 不写代码也行：图旁边每一步一句讲解",
-    "点节点或讲解，两边一起高亮；方向键逐步切换",
-    "窄屏上下排时，steps 里的图重新居中"
+    "新增 explorer 模板：能一层层点进去的架构浏览页",
+    "打开 resize 后，读者能调页面宽度，下一页沿用",
+    "diff 块标出改动的词，图片可以点开看大图"
   ],
   "zh-Hant": [
-    "steps 不寫程式碼也行：圖旁邊每一步一句講解",
-    "點節點或講解，兩邊一起高亮；方向鍵逐步切換",
-    "窄螢幕上下排時，steps 裡的圖重新置中"
+    "新增 explorer 範本：能一層層點進去的架構瀏覽頁",
+    "開啟 resize 後，讀者能調整頁面寬度，下一頁沿用",
+    "diff 區塊標出改動的字詞，圖片可以點開看大圖"
   ],
   "ja": [
-    "steps はコードなしでも使える：図の横に各ステップの説明",
-    "項目か説明をクリックすると両方が強調され、矢印キーで移動",
-    "狭い画面で縦に並ぶとき、steps の図が中央に戻ります"
+    "新しい explorer テンプレート：階層を掘り下げられるアーキテクチャビューア",
+    "resize をオンにすると、読者がページ幅を変えられ、次のページにも引き継がれます",
+    "diff ブロックで変わった語を強調し、画像はクリックで拡大表示"
   ],
   "he": [
-    "steps גם בלי קוד: הסבר לכל שלב לצד התרשים",
-    "לחיצה על פריט או על ההסבר שלו מדגישה את שניהם; החיצים מעבירים שלב",
-    "במסך צר, התרשים של steps שוב ממורכז"
+    "תבנית explorer חדשה: סייר ארכיטקטורה עם רמות שאפשר להיכנס אליהן",
+    "עם resize מופעל, הקוראים קובעים את רוחב העמוד, והוא נשמר לעמוד הבא",
+    "בלוקי diff מסמנים את המילים ששונו, ותמונות נפתחות בגודל מלא"
   ],
   "tr": [
-    "Kodsuz steps: diyagramın yanında her adım için bir açıklama",
-    "Bir öğeye ya da açıklamasına tıklayın, ikisi de vurgulanır; oklar ilerletir",
-    "Dar ekranda alt alta dizilen steps diyagramı yeniden ortalanır"
+    "Yeni explorer şablonu: katmanlarına inilebilen bir mimari görüntüleyici",
+    "resize açıkken okur sayfa genişliğini ayarlar, sonraki sayfada da korunur",
+    "diff blokları değişen sözcükleri işaretler, resimler tam boyutta açılır"
   ]
 }
