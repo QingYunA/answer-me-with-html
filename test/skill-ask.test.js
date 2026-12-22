@@ -38,7 +38,7 @@ test('always-on ordering bullet names the same condition', () => {
 // mirroring off, and every place that sends the page's asks to the host must follow it.
 test('always-on ordering bullet skips the choice tool when the output prints mirror_asks: off', () => {
   const bullet = SKILL.split('\n').find((l) => l.startsWith('- Order: render the page first')) ?? '';
-  assert.match(bullet, /mirror_asks: off/);
+  assert.match(bullet, /does not print `mirror_asks: off`/);
 });
 
 test('step 4 explains the mirror_asks: off notice', () => {

@@ -1077,3 +1077,16 @@ test('cli patch: the mirror_asks hint follows the patched page and never appears
   assert.equal(plain.code, 0, plain.err);
   assert.doesNotMatch(plain.out, /mirror_asks: off/);
 });
+
+test('cli video and video patch: the mirror_asks hint is never printed', async () => {
+  const { env } = freshHome();
+  assert.equal((await run(['config', 'set', 'mirror_asks', 'off'], { env })).code, 0);
+  const draft = '---\ntitle: Video page\nlang: en\nstyle: off\n---\n## A\n> Narration.\n';
+  const made = await run(['video', '-', '--voice', 'off'], { stdin: draft, env });
+  assert.equal(made.code, 0, made.err);
+  assert.doesNotMatch(made.out, /mirror_asks: off/);
+  const file = made.out.match(/✓ (.+\.html)/)[1];
+  const patched = await run(['patch', file, '--panel', 'A'], { stdin: '> Updated narration.\n', env });
+  assert.equal(patched.code, 0, patched.err);
+  assert.doesNotMatch(patched.out, /mirror_asks: off/);
+});
