@@ -1046,3 +1046,34 @@ test('cli render: warns with the draft line about a hex-color field and about a 
   assert.match(r.out, /^ {2}L10 \[html\] `:::note` is not a component, so the page shows it as text\./m);
   assert.doesNotMatch(r.out, /:::lead/);
 });
+
+const ASK_PAGE = '---\ntitle: Ask page\nlang: en\nstyle: off\n---\n## A Pick\n```ask\nWhich cache do we use?\n* Redis\n- Memcached\n```\n';
+const PLAIN_PAGE = '---\ntitle: Plain page\nlang: en\nstyle: off\n---\n## A Text\nPlain text.\n';
+
+test('cli render: the mirror_asks hint appears only when the setting is off and the page has an ask block', async () => {
+  const { env } = freshHome();
+  const on = await run(['render', '-'], { stdin: ASK_PAGE, env });
+  assert.equal(on.code, 0, on.err);
+  assert.doesNotMatch(on.out, /mirror_asks: off/);
+  assert.equal((await run(['config', 'set', 'mirror_asks', 'off'], { env })).code, 0);
+  const off = await run(['render', '-'], { stdin: ASK_PAGE, env });
+  assert.equal(off.code, 0, off.err);
+  assert.match(off.out, /^ {2}mirror_asks: off \(do not repeat the page's asks in the host choice tool; wait for the user's Reply from the page\)$/m);
+  const noAsk = await run(['render', '-'], { stdin: PLAIN_PAGE, env });
+  assert.equal(noAsk.code, 0, noAsk.err);
+  assert.doesNotMatch(noAsk.out, /mirror_asks: off/);
+});
+
+test('cli patch: the mirror_asks hint follows the patched page and never appears for a page without asks', async () => {
+  const { env } = freshHome();
+  const made = await run(['render', '-'], { stdin: ASK_PAGE, env });
+  assert.equal(made.code, 0, made.err);
+  const file = made.out.match(/✓ (.+\.html)/)[1];
+  assert.equal((await run(['config', 'set', 'mirror_asks', 'off'], { env })).code, 0);
+  const patched = await run(['patch', file, '--panel', 'A'], { stdin: '## A Pick\n```ask\nWhich cache do we use?\n* Redis\n- Memcached\n```\n', env });
+  assert.equal(patched.code, 0, patched.err);
+  assert.match(patched.out, /mirror_asks: off/);
+  const plain = await run(['patch', file, '--panel', 'A'], { stdin: '## A Text\nPlain text.\n', env });
+  assert.equal(plain.code, 0, plain.err);
+  assert.doesNotMatch(plain.out, /mirror_asks: off/);
+});

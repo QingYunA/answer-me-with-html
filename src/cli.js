@@ -367,6 +367,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   if (!file) return 2;
   const written = emit(result, file, ctx, { fallback: opts.out ? undefined : 'pages', pages, modeFrom: replaced });
   if (!written) return 1;
+  printAskMirrorHint(result, config, print);
   if (opts.out && !extname(file)) print('! -o names a file without an extension; use .html for an HTML page');
   // Delete the earlier attempt only now: a render that fails above keeps it.
   if (replaced && replaced !== resolve(written)) removeEarlier(replaced, ctx);
@@ -562,7 +563,7 @@ am theme check <name|file.json> [--no-open]
 - Exits with 1 when there is an error. Without errors it renders two specimen pages (light, dark) with every component.`;
 
 async function cmdPatch(htmlArg, fromArg, opts, ctx) {
-  const { fail, io } = ctx;
+  const { fail, io, print } = ctx;
   if (!htmlArg || htmlArg === '-') {
     fail(htmlArg ? '✗ patch needs the path of an existing HTML file; it cannot read the page from stdin' : '✗ Missing the HTML file path');
     return 2;
@@ -645,6 +646,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
     return reportError(e, fail);
   }
   if (!emit(result, file, ctx, { note: video ? ' (an MP4 or WebM with the same name is not updated; run am video --mp4 or --webm again if you need it)' : '', inPlace: true, pages })) return 1;
+  if (!video) printAskMirrorHint(result, config, print);
   return finish(file, opts, config, ctx);
 }
 
@@ -993,6 +995,14 @@ function summaryLine(result) {
 
 // "1 file", "2 files".
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+// SKILL.md is static text, so the render output is the only place that can tell the agent the user turned ask mirroring off.
+// The hint appears only for a page with an ask block; am video and video patching never print it.
+function printAskMirrorHint(result, config, print) {
+  if (config.values.mirror_asks !== false) return;
+  if ((result.stats.components?.ask ?? 0) <= 0) return;
+  print("  mirror_asks: off (do not repeat the page's asks in the host choice tool; wait for the user's Reply from the page)");
+}
 
 // Wrap-up after a successful render: print maintenance notices, open the browser per config. io.open can inject the opener.
 function finish(file, opts, config, ctx) {
