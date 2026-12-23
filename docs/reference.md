@@ -200,7 +200,7 @@ Service 3-4: The service runs, then the answer goes back.
 - Each step is `<item> <line or range>: <note>`. The item is the text of a `flow` node, a `state` or a `tree` entry, written as the diagram writes it. The lines are the last number or range before the first colon. The first colon ends the item, so an item cannot contain a colon: to link a `tree` entry such as `Part 1: Writing rules`, rename the entry in the diagram so it has no colon.
 - Line numbers are the ones the code block shows: the file's own with `src=` and `lines=`, else from `start=`, else from 1. A linked code block always shows its numbers.
 - On the page, a click on an item (or Enter or Space on it) boxes its lines, shows the note above them and marks the item and its edges. A click on a line number picks the step that covers it; a click on the code text does nothing. The bar above the pair has Previous and Next, says "Step 2 of 3" and shows a short hint; the note above the boxed lines starts with the step number and item. The arrow keys move and Esc clears.
-- The pair sits side by side from about 720px of block width, in the order you wrote the two blocks, and stacks below it, the diagram first. Long lines wrap, so the code never scrolls sideways.
+- The pair sits side by side from about 720px of block width, in the order you wrote the two blocks. Below that width, or when the diagram is too wide to fit beside the code, it stacks, the diagram first. Long lines wrap, so the code never scrolls sideways.
 - In print, a PNG or PDF, and with no script, there is no bar and no box. Every step is numbered on its item and beside its first line, and a numbered list of the steps follows the pair.
 - Leave the diagram out and the block is a walkthrough of the code: the items are names for the steps.
 - A panel with a diagram and no code block is in explain mode, below.
@@ -221,7 +221,7 @@ Ship: The warehouse sends the parcel.
 ````
 
 - The item is everything before the first colon, written as the diagram writes it, with no line numbers: an item may end in a number (`Step 2: ...`). The explanation is inline Markdown and may be empty.
-- The pair is the diagram and a numbered list of the steps, each with a bold `n. item` lead and its explanation, in the order you wrote the diagram and the `steps` block. It sits side by side from about 720px of block width and stacks below it, the diagram first.
+- The pair is the diagram and a numbered list of the steps, each with a bold `n. item` lead and its explanation, in the order you wrote the diagram and the `steps` block. It sits side by side from about 720px of block width. Below that width, or when the diagram is too wide to fit beside the list, it stacks, the diagram first.
 - On the page the list stays visible. A click on a diagram item or a list entry (or Enter or Space on either) lights the item and its edges and marks the entry as current; Previous, Next and the arrow keys move, Esc clears. There is no note bar, because the list carries the explanation.
 - In print, a PNG or PDF, and with no script, every step is numbered on its item and the numbered list sits beside or under the diagram. There is no bar.
 - Errors are the diagram errors above. A step written with lines (`Item 3-4: ...`) is read as the item `Item 3-4`, so it reports that it is not an item of the diagram and says that a step has no line numbers. A panel with neither a code block nor a diagram is an error.

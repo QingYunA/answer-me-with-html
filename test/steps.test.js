@@ -9,6 +9,7 @@ import { renderDoc, RenderError } from '../src/render.js';
 import { DraftErrors } from '../src/parse.js';
 import { COMPONENTS } from '../src/components/index.js';
 import { parseSteps } from '../src/steps.js';
+import { MIN_SCALE } from '../src/runtime/layout-plan.js';
 import { renderVideo } from '../src/video/render.js';
 
 const CODE = '```js start=10\nconst a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\n```';
@@ -319,11 +320,19 @@ test('a steps block inside another block, such as an ask option, is an error', (
 
 test('a linked diagram is a group, not a picture, and keeps its name; the list sets its item as Markdown', () => {
   const { html } = renderDoc(draft(CODE, FLOW, '```steps\n`Start` 10: a\nMiddle 11: b\n```'));
-  const svg = html.match(/<div class="am-steps-diagram">[\s\S]*?<svg [^>]*>/)[0];
+  const svg = html.match(/<div class="am-steps-diagram"[^>]*>[\s\S]*?<svg [^>]*>/)[0];
   assert.match(svg, /role="group"/);
   assert.doesNotMatch(svg, /role="img"/);
   assert.match(svg, /aria-label="[^"]+"/);
   assert.match(html, /<li data-link="0">[\s\S]*?<code>Start<\/code>/);
+});
+
+test('the pair carries the narrowest width of a drawing, so the css can stack one that does not fit (#510)', () => {
+  const { html } = renderDoc(draft(CODE, FLOW, STEPS));
+  const [, min, width] = html.match(/<div class="am-steps-diagram" style="--steps-diagram-min:(\d+)px">[\s\S]*?<svg viewBox="0 0 ([\d.]+)/);
+  assert.equal(Number(min), Math.floor(Number(width) * MIN_SCALE));
+  const tree = renderDoc(draft(CODE, '```tree\nStart\n  Middle\n  End\n```', STEPS)).html;
+  assert.match(tree, /<div class="am-steps-diagram">/, 'a tree has no drawing width: its text wraps');
 });
 
 test('a steps block belongs in a panel and needs a page', () => {
@@ -350,7 +359,7 @@ test('a page without a steps block carries nothing of the feature', () => {
 test('a page with a steps block carries the runtime and the styles once, inside the one script', () => {
   const { html } = renderDoc(draft(CODE, FLOW, STEPS));
   assert.equal(html.match(/<script>\n/g).length, 1);
-  assert.equal(html.split('.am-steps-pair {').length - 1, 1, 'the styles once');
+  assert.equal(html.split('.am-steps-pair { display: grid;').length - 1, 1, 'the styles once');
   assert.equal(html.split('root.dataset.hint').length - 1, 1, 'the runtime once');
 });
 
