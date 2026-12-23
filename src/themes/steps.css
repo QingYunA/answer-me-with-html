@@ -3,18 +3,21 @@
    diagram item (a badge) and beside its first line (a gutter number), and a numbered list of the steps follows the pair.
    The page runtime (src/runtime/steps.js) adds the class am-steps--live; only then, and only on screen, the numbers and the list give way
    to the bar, the boxes and the note. The layout follows the block's own width, not the window's. */
-.am-steps { container-type: inline-size; margin: 10px 0; --steps-pad: 24px; }
+.am-steps { container: am-steps / inline-size; margin: 10px 0; --steps-pad: 24px; }
 .am-steps-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .am-steps-pair > * { margin: 0; min-width: 0; }
 .am-steps:focus { outline: none; }
 .am-steps .am-diagram svg { max-width: 100%; height: auto; }
 /* The pair is in the order of the draft. Stacked, the diagram always comes first; side by side the order of the draft shows. */
 .am-steps-pair > .am-steps-diagram { order: -1; }
-/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column. */
-@container (min-width: 720px) {
-  .am-steps-pair > .am-steps-diagram { order: 0; }
-  .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
-  .am-steps-pair:has(> .am-steps-diagram:last-child) { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column.
+   A diagram that would scroll sideways there wraps to a line of its own, above the other side: --steps-diagram-min is the narrowest it is
+   shown at scale 1 (src/steps-panel.js), and the other side keeps at least 55%. */
+@container am-steps (min-width: 720px) {
+  .am-steps-pair { display: flex; flex-wrap: wrap; }
+  .am-steps-pair:has(> .am-steps-diagram:last-child) { flex-wrap: wrap-reverse; }
+  .am-steps-pair > * { flex: 1 1 0; min-width: calc(55% - 16px); }
+  .am-steps-pair > .am-steps-diagram { order: 0; flex-grow: 9999; min-width: min(100%, calc(var(--steps-diagram-min, 0px) * var(--am-scale, 1))); max-width: max-content; margin-inline: auto; }
 }
 
 /* A long line wraps under its own text, so the linked code never scrolls sideways; the number stays in the gutter (a hanging indent). */

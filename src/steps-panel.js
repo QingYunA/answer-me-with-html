@@ -3,6 +3,7 @@
 // draft line it belongs to, so one run reports them all; a panel with a problem still renders its blocks, and the page is not written.
 import { COMPONENTS, RAW_LANGS, ComponentError } from './components/index.js';
 import { parseSteps, makeLink, markCodeLines, stepsBlock, explainList, linesName, groupSvg, normalize } from './steps.js';
+import { MIN_SCALE } from './runtime/layout-plan.js';
 
 const isFence = (b, lang) => b.type === 'fence' && b.lang === lang;
 const isCode = (b) => b.type === 'fence' && !COMPONENTS.has(b.lang) && !RAW_LANGS.has(b.lang);
@@ -64,6 +65,12 @@ export function renderPanel(blocks, ctx, host) {
   return assemble({ blocks, rest, ...picked, steps, first }, ctx, host, problem);
 }
 
+// The narrowest the page shows a drawing, for the css that stacks a pair whose diagram does not fit. A tree has no svg and wraps its text.
+const minWidth = (html) => {
+  const width = Number(html.match(/<svg viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/)?.[1]);
+  return width > 0 ? ` style="--steps-diagram-min:${Math.floor(width * MIN_SCALE)}px"` : '';
+};
+
 // Draw the code, then the diagram with the steps, and put the pair in place of the first of its blocks. A block that fails reports
 // itself and the panel renders as it is. Explain mode has no code: the pair is the diagram and the explanation list.
 function assemble({ blocks, rest, code, diagram, steps, first }, ctx, host, problem) {
@@ -85,7 +92,7 @@ function assemble({ blocks, rest, code, diagram, steps, first }, ctx, host, prob
 
   checkSteps(steps, { link, hasDiagram: Boolean(diagram), codeHtml }, (message, step) => problem(message, first.line + step.line));
   // The pair keeps the order of the draft; a narrow page stacks it diagram first (src/themes/steps.css).
-  const diagramPart = diagram ? `<div class="am-steps-diagram">${groupSvg(diagramHtml)}</div>` : '';
+  const diagramPart = diagram ? `<div class="am-steps-diagram"${minWidth(diagramHtml)}>${groupSvg(diagramHtml)}</div>` : '';
   const second = code ? markCodeLines(codeHtml, steps) : explainList(steps, ctx.ui);
   const secondFirst = blocks.indexOf(code ?? first) < blocks.indexOf(diagram);
   const pair = diagram && secondFirst ? `${second}${diagramPart}` : `${diagramPart}${second}`;

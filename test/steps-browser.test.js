@@ -33,6 +33,11 @@ const LONG_FLOW = `\`\`\`flow TB\n${Array.from({ length: 23 }, (_, i) => `S${i +
 const LONG_STEPS = `\`\`\`steps\n${Array.from({ length: 24 }, (_, i) => `S${i + 1}: Step number ${i + 1} of the long walk.`).join('\n')}\n\`\`\``;
 const longExplain = `---\nlang: en\nstyle: off\n---\n## A Panel\n\n${LONG_FLOW}\n\n${LONG_STEPS}\n`;
 
+// A drawing about 600px wide (#510): at the smallest size a diagram is shown, it needs more than its share of a document page.
+const WIDE_FLOW = '```flow LR\nRead the question -> Pick the model\nPick the model -> Work back to one part: compares how many times as much\nPick the model -> Round up or down: asks how many whole boxes to buy\nPick the model -> Find what is left: asks how many kilograms remain\n```';
+const WIDE_STEPS = '```steps\nPick the model: Decide what the question asks for.\nRound up or down: Boxes round up, full bags round down.\nFind what is left: Multiply back, then subtract.\n```';
+const wideFlow = (head, blocks) => `---\nlang: en\n${head}---\n## A Panel\n\n${blocks.join('\n\n')}\n`;
+
 const flowFirst = `---\nlang: en\nstyle: off\n---\n## A Panel\n\n${FLOW}\n\n${CODE}\n\n${STEPS}\n`;
 // One step only: Next and Previous are both disabled as soon as the step is selected.
 const one = `---\nlang: en\nstyle: off\n---\n## A Panel\n\n${CODE}\n\n${FLOW}\n\n\`\`\`steps\nStart 10-11: Only step.\n\`\`\`\n`;
@@ -113,6 +118,9 @@ before(async () => {
     longExplain: renderDoc(longExplain, {}, {}).html,
     two: renderDoc(`${page('template: sheet\ncols: 2\n', '')}\n## Beside\n\n${PANEL}\n`, {}, {}).html,
     wide: renderDoc(page('template: sheet\ncols: 2\n', '{span=2}'), {}, {}).html,
+    wideFlow: renderDoc(wideFlow('template: doc\nstyle: off\n', [WIDE_FLOW, WIDE_STEPS]), {}, {}).html,
+    wideFlowLast: renderDoc(wideFlow('template: doc\nstyle: off\n', [WIDE_STEPS, WIDE_FLOW]), {}, {}).html,
+    wideFlowSheet: renderDoc(`${wideFlow('template: sheet\n', [WIDE_FLOW, WIDE_STEPS])}\n## Beside\n\nText.\n`, {}, {}).html,
   })) {
     files[name] = join(tmp, `${name}.html`);
     writeFileSync(files[name], html);
@@ -511,6 +519,34 @@ test('explain: side by side from 720px, stacked at 390px with the diagram first 
   assert.equal(narrow.side, false);
   assert.equal(narrow.diagramFirst, true);
   assert.ok(narrow.offCentre <= 1, `the drawing is centred under the expand button (${narrow.offCentre}px off)`);
+});
+
+test('a diagram that does not fit beside the steps stacks above them, whole (#510)', { skip: SKIP, timeout: 120000 }, async () => {
+  const layout = () => evaluate(`(() => {
+    const list = document.querySelector('.am-steps-list').getBoundingClientRect();
+    const figure = document.querySelector('.am-steps .am-diagram');
+    const svg = figure.querySelector(':scope > svg').getBoundingClientRect();
+    const pair = document.querySelector('.am-steps-pair').getBoundingClientRect();
+    return {
+      hidden: figure.scrollWidth - figure.clientWidth,
+      above: svg.bottom <= list.top,
+      offCentre: Math.abs((svg.left + svg.right) / 2 - (pair.left + pair.right) / 2),
+      list: list.width / pair.width,
+      doc: document.documentElement.scrollWidth - innerWidth,
+    };
+  })()`);
+  for (const [name, width] of [['wideFlow', 1440], ['wideFlow', 900], ['wideFlowLast', 1440], ['wideFlowSheet', 900]]) {
+    await load(name, { width });
+    const r = await layout();
+    const at = `${name} at ${width}px`;
+    assert.ok(r.hidden <= 1, `${at}: ${r.hidden}px of the diagram is behind a scrollbar`);
+    assert.equal(r.above, true, `${at}: the diagram is above the list`);
+    assert.ok(r.offCentre <= 1, `${at}: the drawing is ${r.offCentre}px off centre`);
+    assert.ok(r.list > 0.99, `${at}: the list has the full width`);
+    assert.ok(r.doc <= 1, `${at}: the page scrolls sideways by ${r.doc}px`);
+  }
+  await load('wideFlow', { width: 1440, scripts: false });
+  assert.equal((await layout()).above, true, 'the page stacks them with no script too');
 });
 
 test('stacked code mode: the drawing is centred too, not pushed aside by the expand button', { skip: SKIP, timeout: 120000 }, async () => {

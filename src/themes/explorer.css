@@ -1,7 +1,6 @@
 /* Explorer pages (src/explorer.js). The Document view: each level stacks its diagram, at the full width of the column, above the numbered
    list of its steps, at any width; each entry's details follow its lead line and line up with its text. */
-.am-explorer .am-steps-pair,
-.am-explorer .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: minmax(0, 1fr); }
+.am-explorer .am-steps { container-name: none; }
 .am-level-text { margin: 0 0 14px; }
 .am-explorer .am-doc-lead { margin: -8px 0 20px; }
 .am-steps-list--explain > li { margin: 6px 0; }
