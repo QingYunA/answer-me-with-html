@@ -38,7 +38,7 @@ test('raw html: <script> and <style> in prose are shown as text', () => {
 test('raw html: a line that starts with <script>, <style> or <textarea> no longer swallows the Markdown after it', () => {
   assert.equal(page('<script> is owned by the page.\n\n## next'), '<p>&lt;script&gt; is owned by the page.</p>\n<h2>next</h2>');
   assert.equal(page('<style> is owned by the CLI\n- list **b**'), '<p>&lt;style&gt; is owned by the CLI</p>\n<ul>\n<li>list <strong>b</strong></li>\n</ul>');
-  assert.equal(page('   <script>3 spaces **x**\n\n- item'), '<p>   &lt;script&gt;3 spaces <strong>x</strong></p>\n<ul>\n<li>item</li>\n</ul>');
+  assert.equal(page('   <script>3 spaces **x**\n\n- item'), '<p>&lt;script&gt;3 spaces <strong>x</strong></p>\n<ul>\n<li>item</li>\n</ul>');
   assert.match(page('<textarea>\nx\n\n# Heading'), /<h1>Heading<\/h1>/);
   assert.deepEqual(notesOf('<script>\nx'), ['<script> is shown as text; raw markup belongs in an html fence']);
 });
@@ -89,7 +89,7 @@ test('raw html: a tag that never ends is shown as text, so it cannot run on into
 
 test('raw html: a comment that never closes is shown as text; a closed comment is left alone', () => {
   assert.equal(page('<!-- note\n\nmore **x**'), '<p>&lt;!-- note</p>\n<p>more <strong>x</strong></p>');
-  assert.equal(page('  <!-- note\n- item'), '<p>  &lt;!-- note</p>\n<ul>\n<li>item</li>\n</ul>');
+  assert.equal(page('  <!-- note\n- item'), '<p>&lt;!-- note</p>\n<ul>\n<li>item</li>\n</ul>');
   assert.equal(page('- <!-- open\n- b'), '<ul>\n<li>&lt;!-- open</li>\n<li>b</li>\n</ul>');
   assert.equal(page('<div>\n<!-- open\n<b>x</b>\n</div>'), '<div>\n&lt;!-- open\n<b>x</b>\n</div>');
   assert.equal(page('<!-- ok -->\n\nmore **x**'), '<!-- ok --><p>more <strong>x</strong></p>');
