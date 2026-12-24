@@ -1,4 +1,4 @@
-// What am does when ElevenLabs refuses its default voice (402 on the free plan, 404 when the voice is gone).
+// What am does when ElevenLabs refuses its default voice (paid_plan_required on the free plan, voice_not_found when it is gone).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,8 +45,10 @@ function sink() {
   return { stream, get text() { return text; } };
 }
 
-// replies: the HTTP status of each ElevenLabs request in turn; the last one repeats.
-async function run(args, { replies = [402], env = {}, stdin = DRAFT, systemVoice = true, home = mkdtempSync(join(dir, 'home-')) } = {}) {
+const FREE_PLAN = [402, 'paid_plan_required'];
+
+// replies: the HTTP status and error code of each ElevenLabs request in turn; the last one repeats.
+async function run(args, { replies = [FREE_PLAN], env = {}, stdin = DRAFT, systemVoice = true, home = mkdtempSync(join(dir, 'home-')) } = {}) {
   const out = sink();
   const err = sink();
   const realFetch = globalThis.fetch;
@@ -54,8 +56,8 @@ async function run(args, { replies = [402], env = {}, stdin = DRAFT, systemVoice
   let requests = 0;
   globalThis.fetch = async (url) => {
     assert.match(String(url), /^https:\/\/api\.elevenlabs\.io\//);
-    const status = replies[Math.min(requests++, replies.length - 1)];
-    return status === 200 ? new Response(clip(ELEVEN).buffer) : new Response('{"detail":{"status":"refused"}}', { status });
+    const [status, code] = replies[Math.min(requests++, replies.length - 1)];
+    return status === 200 ? new Response(clip(ELEVEN).buffer) : new Response(JSON.stringify({ detail: { code, message: 'm' } }), { status });
   };
   process.env.PATH = systemVoice ? `${join(dir, 'bin')}${delimiter}${realPath}` : join(dir, 'empty');
   try {
@@ -77,34 +79,34 @@ const amplitudes = (html) => {
   return [...new Set(readWav(Buffer.from(audio, 'base64')))].filter(Boolean);
 };
 
-function assertSystemVoice(r, name, status) {
+function assertSystemVoice(r, name, [status, code] = FREE_PLAN) {
   assert.equal(r.code, 0, r.err);
   assert.match(page(name), /<html[^>]* data-voice="system"/);
   assert.deepEqual(amplitudes(page(name)), [SYSTEM], 'one voice reads the whole video');
   assert.match(r.err, new RegExp(`Voice-over: (say|espeak-ng), ${LINES} lines`));
   assert.match(r.out, /voice: (say|espeak-ng)/);
   assert.equal(notices(r).length, 1, r.err);
-  assert.match(notices(r)[0], new RegExp(`^! ElevenLabs refused its default voice \\(${status}\\), so the system voice \\((say|espeak-ng)\\) .*ELEVENLABS_VOICE_ID`));
+  assert.match(notices(r)[0], new RegExp(`^! ElevenLabs refused its default voice \\(${status} ${code}\\), so the system voice \\((say|espeak-ng)\\) .*ELEVENLABS_VOICE_ID.* run am video again`));
 }
 
-function assertStopped(r, name, status) {
+function assertStopped(r, name, [status, code] = FREE_PLAN) {
   assert.equal(r.code, 1, r.err);
-  assert.match(r.err, new RegExp(`✗ Voice-over failed: ElevenLabs returned ${status}: `));
+  assert.match(r.err, new RegExp(`✗ Voice-over failed: ElevenLabs returned ${status}: .*${code}`));
   assert.deepEqual(notices(r), []);
   assert.equal(existsSync(join(dir, name)), false, 'no page is written');
 }
 
-for (const status of [402, 404]) {
-  test(`voice fallback: a ${status} on the default ElevenLabs voice makes the whole video with the system voice`, { skip: noFakeVoice }, async () => {
-    const name = `auto-${status}.html`;
-    assertSystemVoice(await run(['video', '-', '-o', name], { replies: [status] }), name, status);
+for (const reply of [FREE_PLAN, [404, 'voice_not_found'], [403, 'voice_access_denied']]) {
+  test(`voice fallback: ${reply.join(' ')} on the default ElevenLabs voice makes the whole video with the system voice`, { skip: noFakeVoice }, async () => {
+    const name = `auto-${reply[1]}.html`;
+    assertSystemVoice(await run(['video', '-', '-o', name], { replies: [reply] }), name, reply);
   });
 }
 
 test('voice fallback: a refusal after a line that worked still gives one voice for the whole video', { skip: noFakeVoice }, async () => {
-  const r = await run(['video', '-', '-o', 'later.html'], { replies: [200, 402] });
+  const r = await run(['video', '-', '-o', 'later.html'], { replies: [[200], FREE_PLAN] });
   assert.ok(r.requests >= 2, `${r.requests} requests`);
-  assertSystemVoice(r, 'later.html', 402);
+  assertSystemVoice(r, 'later.html');
 });
 
 test('voice fallback: without a system voice the video keeps captions only, and the notice says so', async () => {
@@ -113,27 +115,27 @@ test('voice fallback: without a system voice the video keeps captions only, and 
   assert.doesNotMatch(page('captions.html'), /data-voice=|data:audio/);
   assert.match(r.out, /voice: none \(captions only\)/);
   assert.equal(notices(r).length, 1, r.err);
-  assert.match(notices(r)[0], /^! ElevenLabs refused its default voice \(402\), .*captions only.*ELEVENLABS_VOICE_ID/);
+  assert.match(notices(r)[0], /^! ElevenLabs refused its default voice \(402 paid_plan_required\), .*captions only.*ELEVENLABS_VOICE_ID/);
 });
 
-for (const status of [401, 403, 429, 500]) {
-  test(`voice fallback: a ${status} stops the video as before`, async () => {
-    const name = `auto-${status}.html`;
-    assertStopped(await run(['video', '-', '-o', name], { replies: [status] }), name, status);
+for (const reply of [[401, 'invalid_api_key'], [402, 'insufficient_credits'], [403, 'model_access_denied'], [404, 'model_not_found'], [429, 'rate_limit_exceeded'], [500, 'internal_error']]) {
+  test(`voice fallback: ${reply.join(' ')} stops the video as before`, async () => {
+    const name = `auto-${reply[1]}.html`;
+    assertStopped(await run(['video', '-', '-o', name], { replies: [reply] }), name, reply);
   });
 }
 
 test('voice fallback: a voice the user chose is never replaced', async () => {
-  assertStopped(await run(['video', '-', '-o', 'own.html'], { env: { ELEVENLABS_VOICE_ID: 'mine' } }), 'own.html', 402);
-  assertStopped(await run(['video', '-', '-o', 'flag.html', '--voice', 'elevenlabs']), 'flag.html', 402);
+  assertStopped(await run(['video', '-', '-o', 'own.html'], { env: { ELEVENLABS_VOICE_ID: 'mine' } }), 'own.html');
+  assertStopped(await run(['video', '-', '-o', 'flag.html', '--voice', 'elevenlabs']), 'flag.html');
 
   const home = mkdtempSync(join(dir, 'home-'));
   assert.equal((await run(['config', 'set', 'voice', 'elevenlabs'], { home })).code, 0);
-  assertStopped(await run(['video', '-', '-o', 'config.html'], { home }), 'config.html', 402);
+  assertStopped(await run(['video', '-', '-o', 'config.html'], { home }), 'config.html');
 });
 
 async function patchVoiced(name, args = [], options = {}) {
-  const made = await run(['video', '-', '-o', name], { replies: [200] });
+  const made = await run(['video', '-', '-o', name], { replies: [[200]] });
   assert.equal(made.code, 0, made.err);
   assert.match(page(name), /<html[^>]* data-voice="elevenlabs"/);
   assert.deepEqual(amplitudes(page(name)), [ELEVEN]);
@@ -142,7 +144,7 @@ async function patchVoiced(name, args = [], options = {}) {
 }
 
 test('voice fallback: am patch of an ElevenLabs page switches when the default voice is refused', { skip: noFakeVoice }, async () => {
-  assertSystemVoice(await patchVoiced('patch.html'), 'patch.html', 402);
+  assertSystemVoice(await patchVoiced('patch.html'), 'patch.html');
   assert.match(page('patch.html'), /A new first line/);
 });
 

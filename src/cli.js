@@ -204,7 +204,7 @@ Client -> Server: ACK
   the line's language (a Taiwan voice for Traditional Chinese), Linux takes the espeak-ng voice for it.
   A line whose language has no installed voice keeps its caption without narration, and the run says which language that was.
   Set the ElevenLabs voice with ELEVENLABS_VOICE_ID and the model with ELEVENLABS_MODEL_ID (default eleven_v4_turbo).
-  With auto, when ElevenLabs refuses its default voice (402 or 404), the system voice reads the whole video and a ! line says so.
+  With auto, when ElevenLabs refuses its default voice, the system voice reads the whole video and a ! line says so.
   local calls a local OpenAI-compatible speech service (POST /v1/audio/speech, returns 16-bit PCM WAV):
   AM_TTS_URL (required, service base URL), AM_TTS_MODEL, AM_TTS_VOICE (required when the service has no default),
   AM_TTS_API_KEY is sent as a Bearer token when set; AM_TTS_EXTRA holds model-specific parameters (a JSON object); AM_TTS_MODEL / AM_TTS_VOICE override the same fields in it,
@@ -758,7 +758,7 @@ async function buildVideo(src, voice, opts, config, { fail, env, io, themes }) {
     if (!e.defaultVoiceRefused || (opts.voice ?? config.values.voice) === 'elevenlabs') throw e;
     const fallback = pickProvider('auto', { ...env, ELEVENLABS_API_KEY: undefined });
     const used = fallback ? `the system voice (${fallback.name}) reads the whole video` : 'the video has captions only (no system voice found)';
-    fail(`! ElevenLabs refused its default voice (${e.defaultVoiceRefused}), so ${used}. To use ElevenLabs, set ELEVENLABS_VOICE_ID to a voice your plan allows.`);
+    fail(`! ElevenLabs refused its default voice (${e.defaultVoiceRefused}), so ${used}. To use ElevenLabs, set ELEVENLABS_VOICE_ID to a voice your plan allows, then run am video again.`);
     return render(fallback);
   }
 }

@@ -14,6 +14,8 @@ import { estimateSeconds, normalizeNarration, normalizeNarrationText } from './s
 
 export const SAMPLE_RATE = 22050;
 const ELEVEN_DEFAULT_VOICE = '7QN34D2r3hCNwbOYIeK0'; // Warren: ElevenLabs' replacement for Will, which expires on 2026-12-31; a library voice, so the API may refuse it on the free plan
+// The same statuses also mean no credits (402) or an unknown model (404), so the error code decides.
+const VOICE_REFUSED = /paid_plan_required|voice_not_found|voice_access_denied/;
 const ELEVEN_DEFAULT_MODEL = 'eleven_v4_turbo';
 const ELEVEN_TIMEOUT_MS = 60000;
 const LOCAL_TIMEOUT_MS = 300000;
@@ -74,8 +76,9 @@ function elevenLabs(env) {
         throw new TtsError(`Cannot connect to ElevenLabs: ${e.name === 'TimeoutError' ? `no response within ${ELEVEN_TIMEOUT_MS / 1000} seconds` : e.message}`);
       }
       if (!res.ok) {
-        const refused = !env.ELEVENLABS_VOICE_ID && [402, 404].includes(res.status);
-        throw new TtsError(`ElevenLabs returned ${res.status}: ${(await res.text()).slice(0, 200)}`, { defaultVoiceRefused: refused ? res.status : undefined });
+        const body = await res.text();
+        const refusal = env.ELEVENLABS_VOICE_ID ? null : body.match(VOICE_REFUSED);
+        throw new TtsError(`ElevenLabs returned ${res.status}: ${body.slice(0, 200)}`, { defaultVoiceRefused: refusal ? `${res.status} ${refusal[0]}` : undefined });
       }
       const buf = Buffer.from(await res.arrayBuffer());
       return new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)).slice();
