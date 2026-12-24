@@ -591,7 +591,7 @@ export async function synthAll(texts, provider, { cacheDir: wanted, languageOf }
   const results = new Array(texts.length);
   let next = 0;
   let read = 0;
-  let silent = 0;
+  const silent = [];
   const worker = async () => {
     while (next < texts.length) {
       const i = next++;
@@ -615,13 +615,14 @@ export async function synthAll(texts, provider, { cacheDir: wanted, languageOf }
       }
       results[i] = trimSilence(await provider.synth(texts[i], { language, voice }));
       read++;
-      if (isSilent(results[i])) silent++;
+      if (isSilent(results[i])) silent.push({ language, voice });
       else if (file) writeCache(file, results[i]);
     }
   };
   await Promise.all(Array.from({ length: Math.min(provider.concurrency ?? 2, texts.length) }, worker));
-  // macOS say in a sandbox exits 0 and writes a WAV without samples. A single silent line is normal: an English voice reads a Chinese line as silence.
-  if (provider.voice === 'system' && read && silent === read) {
+  // macOS say in a sandbox exits 0 and writes a WAV without samples. A silent line alone proves nothing: an English voice reads a
+  // Chinese line as silence. Every voice reads digits aloud.
+  if (provider.voice === 'system' && read && silent.length === read && isSilent(await provider.synth('1 2 3', silent[0]))) {
     throw new TtsError(`The system voice (${provider.name}) wrote only silence, which happens inside a sandbox; run am again outside it`, { onlySilence: true });
   }
   return results;

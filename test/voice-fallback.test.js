@@ -234,6 +234,12 @@ test('silent system voice: one silent line among good ones keeps the narration a
   assert.deepEqual(amplitudes(page('silent-line.html')), [SYSTEM]);
   assert.deepEqual(notices(r), []);
   assert.equal(cacheFiles(home).length, LINES - 1);
+
+  // The silent line is the only one read this time.
+  const again = await run(['video', '-', '-o', 'silent-line.html'], { env: NO_KEY, home, silent: 'SYN-ACK' });
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(amplitudes(page('silent-line.html')), [SYSTEM]);
+  assert.deepEqual(notices(again), []);
 });
 
 test('silent system voice: lines from the cache do not count as read', { skip: noFakeVoice }, async () => {

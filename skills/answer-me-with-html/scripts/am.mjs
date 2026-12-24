@@ -13933,7 +13933,7 @@ async function synthAll(texts, provider, { cacheDir: wanted, languageOf } = {}) 
   const results = new Array(texts.length);
   let next = 0;
   let read = 0;
-  let silent = 0;
+  const silent = [];
   const worker = async () => {
     while (next < texts.length) {
       const i = next++;
@@ -13954,12 +13954,12 @@ ${texts[i]}`;
       }
       results[i] = trimSilence(await provider.synth(texts[i], { language, voice }));
       read++;
-      if (isSilent(results[i])) silent++;
+      if (isSilent(results[i])) silent.push({ language, voice });
       else if (file) writeCache(file, results[i]);
     }
   };
   await Promise.all(Array.from({ length: Math.min(provider.concurrency ?? 2, texts.length) }, worker));
-  if (provider.voice === "system" && read && silent === read) {
+  if (provider.voice === "system" && read && silent.length === read && isSilent(await provider.synth("1 2 3", silent[0]))) {
     throw new TtsError(`The system voice (${provider.name}) wrote only silence, which happens inside a sandbox; run am again outside it`, { onlySilence: true });
   }
   return results;
