@@ -19,9 +19,6 @@ concurrency:
 
 jobs:
   test:
-    # 单元测试 + 健壮性测试：Linux 跑三个 Node 版本，macOS / Windows 各跑一个（用户主要在 macOS 上用）。
-    # The full entry (ubuntu / Node 22) also runs the checks needed only once: bundle, coverage, examples, website,
-    # HTML snapshot and the real install.
     name: test (${{ matrix.os }}, ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -29,31 +26,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, node: 22, full: true }
-          - { os: ubuntu-latest, node: 20 }
-          - { os: ubuntu-latest, node: 24 }
+          - { os: ubuntu-latest, node: 22, coverage: true }
+          - { os: ubuntu-latest, node: 20, pages: true }
+          # The skills CLI needs Node 22.20 or later.
+          - { os: ubuntu-latest, node: 24, install: true }
           - { os: macos-latest, node: 22 }
           - { os: windows-latest, node: 22 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The snapshot step compares with the PR base.
-          fetch-depth: ${{ matrix.full && '0' || '1' }}
+          fetch-depth: ${{ matrix.pages && '0' || '1' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - name: Build the website
+        if: ${{ matrix.pages && github.event_name == 'pull_request' }}
+        run: npm run site
       - run: npm test
-        if: ${{ !matrix.full }}
+        if: ${{ !matrix.coverage }}
       - name: Bundle is up to date
-        if: ${{ matrix.full }}
+        if: ${{ matrix.coverage }}
         run: npm run build && git diff --exit-code skills/answer-me-with-html/scripts/am.mjs
       - name: Tests with coverage thresholds (lines 85, functions 85, branches 80)
-        if: ${{ matrix.full }}
+        if: ${{ matrix.coverage }}
         run: npm run coverage
       - name: Render examples with the bundled CLI
-        if: ${{ matrix.full }}
+        if: ${{ matrix.pages }}
         run: |
           set -euo pipefail
           export AM_NO_UPDATE_CHECK=1 AM_HOME="$RUNNER_TEMP/am-home"
@@ -65,14 +65,8 @@ jobs:
               *) node "$AM" render "$f" --no-open -o "out/$name.html" ;;
             esac
           done
-      # The project website builds: browser engine bundle, prerendered examples and both language pages.
-      - name: Build the website
-        if: ${{ matrix.full && github.event_name == 'pull_request' }}
-        run: npm run site
-      # Refactors keep the HTML byte-identical (CONTRIBUTING.md). The step reports the comparison with the PR base
-      # in the job summary and does not fail: an intended difference is called out in the PR instead.
       - name: Compare the rendered HTML with the PR base
-        if: ${{ matrix.full && github.event_name == 'pull_request' }}
+        if: ${{ matrix.pages && github.event_name == 'pull_request' }}
         env:
           BASE: origin/${{ github.base_ref }}
         run: |
@@ -80,9 +74,8 @@ jobs:
           cat snapshot.txt
           { echo "### HTML snapshot against $BASE"; echo '```'; cat snapshot.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = different ]; then echo "::warning::The rendered HTML differs from $BASE. Call out the difference in the PR, or fix it."; fi
-      # Real install smoke test: npx skills add, claude plugin install, hook output, plugin manifest checks (in a temporary HOME).
       - name: Install smoke test
-        if: ${{ matrix.full }}
+        if: ${{ matrix.install }}
         run: npm run smoke:install
 
   # Which optional jobs a pull request needs. On a PR, the video job runs only when the PR changes a file of the video
@@ -152,6 +145,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # On a fresh runner the first Chrome start can take more than the 20 s limit in src/chrome.js.
+      - name: Start Chrome once
+        timeout-minutes: 2
+        run: google-chrome --headless=new --no-first-run --user-data-dir="$RUNNER_TEMP/chrome-first-start" --dump-dom about:blank > /dev/null
       - name: Browser tests in headless Chrome
         timeout-minutes: 8
         run: AM_E2E=1 node --test --test-timeout=300000 test/*-browser.test.js test/page-export.test.js
