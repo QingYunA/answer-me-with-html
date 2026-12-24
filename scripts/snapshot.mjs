@@ -97,7 +97,10 @@ const refDir = join(work, 'src-ref');
 try {
   execFileSync('git', ['-C', ROOT, 'worktree', 'add', '--detach', refDir, ref], { stdio: 'ignore' });
   symlinkSync(join(ROOT, 'node_modules'), join(refDir, 'node_modules'));
-  const [before, after] = await Promise.all([snapshot(refDir, work), snapshot(ROOT, work)]);
+  const renders = await Promise.allSettled([snapshot(refDir, work), snapshot(ROOT, work)]);
+  const failed = renders.find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  const [before, after] = renders.map((r) => r.value);
   const changed = Object.keys(after).filter((k) => after[k] !== before[k]);
   const patchBroken = Object.keys(after).filter((k) => after[k].endsWith('patch changed the page -->'));
   console.log(`${Object.keys(after).length} combinations, differences from ${ref}: ${changed.length}, pages changed by patch: ${patchBroken.length}`);
