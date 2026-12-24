@@ -752,14 +752,23 @@ async function buildVideo(src, voice, opts, config, { fail, env, io, themes }) {
     });
     return { ...result, voiceName: voiceSummary(chosen, result.captionsOnly) };
   };
+  const renderVoiced = async (chosen) => {
+    try {
+      return await render(chosen);
+    } catch (e) {
+      if (!e.onlySilence || voice !== 'auto') throw e;
+      fail(`! The system voice (${chosen.name}) wrote only silence, so the video has captions only. This happens inside a sandbox: run am video again outside it to add narration.`);
+      return render(null);
+    }
+  };
   try {
-    return await render(provider);
+    return await renderVoiced(provider);
   } catch (e) {
     if (!e.defaultVoiceRefused || (opts.voice ?? config.values.voice) === 'elevenlabs') throw e;
     const fallback = pickProvider('auto', { ...env, ELEVENLABS_API_KEY: undefined });
     const used = fallback ? `the system voice (${fallback.name}) reads the whole video` : 'the video has captions only (no system voice found)';
     fail(`! ElevenLabs refused its default voice (${e.defaultVoiceRefused}), so ${used}. To use ElevenLabs, set ELEVENLABS_VOICE_ID to a voice your plan allows, then run am video again.`);
-    return render(fallback);
+    return renderVoiced(fallback);
   }
 }
 

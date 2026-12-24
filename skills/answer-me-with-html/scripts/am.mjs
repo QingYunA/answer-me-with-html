@@ -13451,10 +13451,11 @@ var LOCAL_RATIO = Object.freeze([0.5, 2]);
 var LOCAL_ATTEMPTS = 3;
 var SILENCE = 300;
 var TtsError = class extends Error {
-  constructor(message, { defaultVoiceRefused } = {}) {
+  constructor(message, { defaultVoiceRefused, onlySilence } = {}) {
     super(message);
     this.name = "TtsError";
     this.defaultVoiceRefused = defaultVoiceRefused;
+    this.onlySilence = onlySilence;
   }
 };
 function pickProvider(choice, env, { platform = process.platform, which = hasCommand, timeoutMs = LOCAL_TIMEOUT_MS } = {}) {
@@ -13931,6 +13932,8 @@ async function synthAll(texts, provider, { cacheDir: wanted, languageOf } = {}) 
   const cacheDir = wanted && usableCache(wanted);
   const results = new Array(texts.length);
   let next = 0;
+  let read = 0;
+  let silent = 0;
   const worker = async () => {
     while (next < texts.length) {
       const i = next++;
@@ -13945,15 +13948,20 @@ ${language}` : ""}
 ${texts[i]}`;
       const file = cacheDir && join8(cacheDir, `${createHash2("sha1").update(key).digest("hex")}.pcm`);
       const cached = file && readCache(file);
-      if (cached) {
+      if (cached && !isSilent(cached)) {
         results[i] = cached;
         continue;
       }
       results[i] = trimSilence(await provider.synth(texts[i], { language, voice }));
-      if (file) writeCache(file, results[i]);
+      read++;
+      if (isSilent(results[i])) silent++;
+      else if (file) writeCache(file, results[i]);
     }
   };
   await Promise.all(Array.from({ length: Math.min(provider.concurrency ?? 2, texts.length) }, worker));
+  if (provider.voice === "system" && read && silent === read) {
+    throw new TtsError(`The system voice (${provider.name}) wrote only silence, which happens inside a sandbox; run am again outside it`, { onlySilence: true });
+  }
   return results;
 }
 function usableCache(dir) {
@@ -13991,6 +13999,7 @@ function writeCache(file, samples) {
     }
   }
 }
+var isSilent = (samples) => !samples.some((x) => Math.abs(x) >= SILENCE);
 function trimSilence(samples, threshold = SILENCE) {
   let a3 = 0;
   let b = samples.length;
@@ -16262,14 +16271,23 @@ async function buildVideo(src, voice, opts, config, { fail, env, io, themes: the
     });
     return { ...result, voiceName: voiceSummary(chosen, result.captionsOnly) };
   };
+  const renderVoiced = async (chosen) => {
+    try {
+      return await render(chosen);
+    } catch (e) {
+      if (!e.onlySilence || voice !== "auto") throw e;
+      fail(`! The system voice (${chosen.name}) wrote only silence, so the video has captions only. This happens inside a sandbox: run am video again outside it to add narration.`);
+      return render(null);
+    }
+  };
   try {
-    return await render(provider);
+    return await renderVoiced(provider);
   } catch (e) {
     if (!e.defaultVoiceRefused || (opts.voice ?? config.values.voice) === "elevenlabs") throw e;
     const fallback = pickProvider("auto", { ...env, ELEVENLABS_API_KEY: void 0 });
     const used = fallback ? `the system voice (${fallback.name}) reads the whole video` : "the video has captions only (no system voice found)";
     fail(`! ElevenLabs refused its default voice (${e.defaultVoiceRefused}), so ${used}. To use ElevenLabs, set ELEVENLABS_VOICE_ID to a voice your plan allows, then run am video again.`);
-    return render(fallback);
+    return renderVoiced(fallback);
   }
 }
 function narrationCache(home) {

@@ -25,10 +25,11 @@ const LOCAL_ATTEMPTS = 3;
 const SILENCE = 300; // amplitude below this counts as silence
 
 export class TtsError extends Error {
-  constructor(message, { defaultVoiceRefused } = {}) {
+  constructor(message, { defaultVoiceRefused, onlySilence } = {}) {
     super(message);
     this.name = 'TtsError';
     this.defaultVoiceRefused = defaultVoiceRefused;
+    this.onlySilence = onlySilence;
   }
 }
 
@@ -589,6 +590,8 @@ export async function synthAll(texts, provider, { cacheDir: wanted, languageOf }
   const cacheDir = wanted && usableCache(wanted);
   const results = new Array(texts.length);
   let next = 0;
+  let read = 0;
+  let silent = 0;
   const worker = async () => {
     while (next < texts.length) {
       const i = next++;
@@ -606,15 +609,21 @@ export async function synthAll(texts, provider, { cacheDir: wanted, languageOf }
       const key = `${provider.id}${voice ? `:${voice}` : ''}${language ? `\n${language}` : ''}\n${texts[i]}`;
       const file = cacheDir && join(cacheDir, `${createHash('sha1').update(key).digest('hex')}.pcm`);
       const cached = file && readCache(file);
-      if (cached) {
+      if (cached && !isSilent(cached)) {
         results[i] = cached;
         continue;
       }
       results[i] = trimSilence(await provider.synth(texts[i], { language, voice }));
-      if (file) writeCache(file, results[i]);
+      read++;
+      if (isSilent(results[i])) silent++;
+      else if (file) writeCache(file, results[i]);
     }
   };
   await Promise.all(Array.from({ length: Math.min(provider.concurrency ?? 2, texts.length) }, worker));
+  // macOS say in a sandbox exits 0 and writes a WAV without samples. A single silent line is normal: an English voice reads a Chinese line as silence.
+  if (provider.voice === 'system' && read && silent === read) {
+    throw new TtsError(`The system voice (${provider.name}) wrote only silence, which happens inside a sandbox; run am again outside it`, { onlySilence: true });
+  }
   return results;
 }
 
@@ -659,6 +668,8 @@ function writeCache(file, samples) {
     }
   }
 }
+
+const isSilent = (samples) => !samples.some((x) => Math.abs(x) >= SILENCE);
 
 // Trim leading/trailing silence so the visual pacing depends only on real speech.
 export function trimSilence(samples, threshold = SILENCE) {
