@@ -19,7 +19,7 @@ test('configPath: is AM_HOME/config.json', () => {
 });
 
 test('readConfig: returns the defaults when the file does not exist', () => {
-  assert.deepEqual(readConfig(env).values, { open: true, theme: 'auto', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, colophon: true, pages_dir: '', scale: 1, resize: false });
+  assert.deepEqual(readConfig(env).values, { open: true, theme: 'auto', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, mirror_asks: true, colophon: true, pages_dir: '', scale: 1, resize: false });
 });
 
 test('setConfig: booleans accept on/off/true/false/`开`/`关` and are written to the file', () => {
@@ -48,6 +48,15 @@ test('comments_open: off by default, and on / off are saved like the other switc
   assert.throws(() => setConfig('comments_open', '3', env), ConfigError);
 });
 
+test('mirror_asks: on by default, and on / off are saved like the other switches', () => {
+  assert.equal(readConfig(env).values.mirror_asks, true);
+  setConfig('mirror_asks', 'off', env);
+  assert.equal(readConfig(env).values.mirror_asks, false);
+  setConfig('mirror_asks', 'on', env);
+  assert.equal(readConfig(env).values.mirror_asks, true);
+  assert.throws(() => setConfig('mirror_asks', '3', env), ConfigError);
+});
+
 test('setConfig: validates enum values and lists the choices for an invalid one', () => {
   setConfig('theme', 'shadcn', env);
   assert.equal(readConfig(env).values.theme, 'shadcn');
@@ -60,7 +69,7 @@ test('resetConfig: resets one key or all keys to the defaults', () => {
   setConfig('open', 'off', env);
   setConfig('theme', 'shadcn', env);
   resetConfig('open', env);
-  assert.deepEqual(readConfig(env).values, { open: true, theme: 'shadcn', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, colophon: true, pages_dir: '', scale: 1, resize: false });
+  assert.deepEqual(readConfig(env).values, { open: true, theme: 'shadcn', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, mirror_asks: true, colophon: true, pages_dir: '', scale: 1, resize: false });
   resetConfig(undefined, env);
   assert.equal(existsSync(configPath(env)), false);
 });
@@ -74,7 +83,7 @@ test('readConfig: falls back to the defaults with a warning when the file is bro
 
 test('readConfig: ignores unknown keys and invalid values', () => {
   writeFileSync(configPath(env), JSON.stringify({ open: 'yes-ish', theme: 'shadcn', extra: 1 }));
-  assert.deepEqual(readConfig(env).values, { open: true, theme: 'shadcn', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, colophon: true, pages_dir: '', scale: 1, resize: false });
+  assert.deepEqual(readConfig(env).values, { open: true, theme: 'shadcn', mode: 'auto', style: '80', voice: 'auto', update_check: true, close_after_reply: false, comments_open: false, mirror_asks: true, colophon: true, pages_dir: '', scale: 1, resize: false });
 });
 
 test('scale: a number from 0.8 to 1.5 in steps of 0.05, stored as a number', () => {
