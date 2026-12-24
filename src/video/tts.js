@@ -23,9 +23,10 @@ const LOCAL_ATTEMPTS = 3;
 const SILENCE = 300; // amplitude below this counts as silence
 
 export class TtsError extends Error {
-  constructor(message) {
+  constructor(message, { defaultVoiceRefused } = {}) {
     super(message);
     this.name = 'TtsError';
+    this.defaultVoiceRefused = defaultVoiceRefused;
   }
 }
 
@@ -72,7 +73,10 @@ function elevenLabs(env) {
       } catch (e) {
         throw new TtsError(`Cannot connect to ElevenLabs: ${e.name === 'TimeoutError' ? `no response within ${ELEVEN_TIMEOUT_MS / 1000} seconds` : e.message}`);
       }
-      if (!res.ok) throw new TtsError(`ElevenLabs returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      if (!res.ok) {
+        const refused = !env.ELEVENLABS_VOICE_ID && [402, 404].includes(res.status);
+        throw new TtsError(`ElevenLabs returned ${res.status}: ${(await res.text()).slice(0, 200)}`, { defaultVoiceRefused: refused ? res.status : undefined });
+      }
       const buf = Buffer.from(await res.arrayBuffer());
       return new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)).slice();
     },
