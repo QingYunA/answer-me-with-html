@@ -1287,18 +1287,21 @@ var STEPS_CSS = `/* Steps block (only on pages that have one): a diagram and a c
    diagram item (a badge) and beside its first line (a gutter number), and a numbered list of the steps follows the pair.
    The page runtime (src/runtime/steps.js) adds the class am-steps--live; only then, and only on screen, the numbers and the list give way
    to the bar, the boxes and the note. The layout follows the block's own width, not the window's. */
-.am-steps { container-type: inline-size; margin: 10px 0; --steps-pad: 24px; }
+.am-steps { container: am-steps / inline-size; margin: 10px 0; --steps-pad: 24px; }
 .am-steps-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .am-steps-pair > * { margin: 0; min-width: 0; }
 .am-steps:focus { outline: none; }
 .am-steps .am-diagram svg { max-width: 100%; height: auto; }
 /* The pair is in the order of the draft. Stacked, the diagram always comes first; side by side the order of the draft shows. */
 .am-steps-pair > .am-steps-diagram { order: -1; }
-/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column. */
-@container (min-width: 720px) {
-  .am-steps-pair > .am-steps-diagram { order: 0; }
-  .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
-  .am-steps-pair:has(> .am-steps-diagram:last-child) { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+/* Side by side from about 720px of block width: the diagram takes what it needs, up to 45%; a walkthrough (no diagram) stays one column.
+   A diagram that would scroll sideways there wraps to a line of its own, above the other side: --steps-diagram-min is the narrowest it is
+   shown at scale 1 (src/steps-panel.js), and the other side keeps at least 55%. */
+@container am-steps (min-width: 720px) {
+  .am-steps-pair { display: flex; flex-wrap: wrap; }
+  .am-steps-pair:has(> .am-steps-diagram:last-child) { flex-wrap: wrap-reverse; }
+  .am-steps-pair > * { flex: 1 1 0; min-width: calc(55% - 16px); }
+  .am-steps-pair > .am-steps-diagram { order: 0; flex-grow: 9999; min-width: min(100%, calc(var(--steps-diagram-min, 0px) * var(--am-scale, 1))); max-width: max-content; margin-inline: auto; }
 }
 
 /* A long line wraps under its own text, so the linked code never scrolls sideways; the number stays in the gutter (a hanging indent). */
@@ -1392,8 +1395,7 @@ span.am-step-badge {
 var STEPS_JS = "// \u2500\u2500 Steps block: the bar, the boxes and the clicks \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The markup already carries every step (a number on its item and its first line, a list under the pair), so a page with no script still reads.\n// This script makes the block live: a bar with Previous, Next and the step count; a click on an item or on a line number boxes the lines of its\n// step and shows the note above them; the arrow keys move and Esc clears. The css hides the static numbers and the list while am-steps--live is on,\n// on screen only, so print and image export show the numbers. The block can take focus (tabindex -1), so a click on a line number leaves the keys working.\n// Explain mode (data-mode=\"explain\", no code): the list stays on the page and is the other side of the pair. Its entries become buttons, the\n// selected step marks its entry (aria-current=\"step\"), and there is no note. The page is not scrolled to the entry; focus() scrolls it when a key moved the focus.\n(() => {\n  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const fill = (text, values) => text.replace(/\\{(\\w+)\\}/g, (m, key) => (key in values ? String(values[key]) : m));\n\n  for (const root of document.querySelectorAll('.am-steps')) {\n    const total = Number(root.dataset.steps);\n    const linked = [...root.querySelectorAll('[data-link]')].filter((el) => !el.closest('.am-steps-list'));\n    const lines = linked.filter((el) => el.classList.contains('am-ln'));\n    const items = linked.filter((el) => !el.classList.contains('am-ln'));\n    const entries = [...root.querySelectorAll('.am-steps-entry[data-link]')];\n    for (const entry of entries) {\n      entry.setAttribute('role', 'button');\n      entry.tabIndex = 0;\n    }\n    const groups = [...root.querySelectorAll('g[data-ends]')].map((g) => ({ ends: g.dataset.ends.split(' '), edge: g.querySelector('.am-edge') }));\n\n    const button = (kind, label) => {\n      const b = document.createElement('button');\n      b.type = 'button';\n      b.className = 'am-btn';\n      b.dataset.steps = kind;\n      b.textContent = label;\n      b.setAttribute('aria-label', label.replace(/[\u2190\u2192]/g, '').trim());\n      return b;\n    };\n    const bar = document.createElement('div');\n    bar.className = 'am-steps-bar';\n    bar.dataset.exportSkip = '';\n    const prev = button('prev', root.dataset.prev);\n    const next = button('next', root.dataset.next);\n    const count = document.createElement('span');\n    count.className = 'am-steps-count';\n    count.setAttribute('aria-live', 'polite');\n    const hint = document.createElement('span');\n    hint.className = 'am-steps-hint';\n    hint.textContent = root.dataset.hint;\n    bar.setAttribute('role', 'group');\n    bar.setAttribute('aria-label', root.dataset.bar);\n    bar.append(prev, count, next, hint);\n    root.tabIndex = -1;\n    root.prepend(bar);\n    root.classList.add('am-steps--live');\n\n    let current = -1;\n    let note = null;\n    const of = (list, i) => list.filter((el) => el.dataset.link === String(i));\n    const listed = (i, part) => root.querySelector(`.am-steps-list [data-link=\"${i}\"] .am-steps-${part}`);\n\n    // A button that has the focus keeps the keys of the block only while it is enabled: the browser moves the focus of a disabled one out of the block.\n    const enable = (button, on) => {\n      if (!on && document.activeElement === button) root.focus({ preventScroll: true });\n      button.disabled = !on;\n    };\n\n    function select(i, { scroll = true } = {}) {\n      for (const el of root.querySelectorAll('.am-step-on')) el.classList.remove('am-step-on', 'am-step-first', 'am-step-last');\n      for (const el of items) el.classList.remove('am-step-sel');\n      for (const el of entries) {\n        el.classList.remove('am-step-current');\n        el.removeAttribute('aria-current');\n      }\n      for (const { edge } of groups) edge?.classList.remove('am-step-edge');\n      note?.remove();\n      note = null;\n      current = i;\n      enable(prev, i > 0);\n      enable(next, i < total - 1);\n      if (i < 0) {\n        count.textContent = root.dataset.idle;\n        return;\n      }\n      count.textContent = fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });\n      const boxed = of(lines, i);\n      for (const l of boxed) l.classList.add('am-step-on');\n      boxed[0]?.classList.add('am-step-first');\n      boxed.at(-1)?.classList.add('am-step-last');\n      for (const el of of(items, i)) el.classList.add('am-step-sel');\n      for (const el of of(entries, i)) {\n        el.classList.add('am-step-current');\n        el.setAttribute('aria-current', 'step');\n      }\n      for (const { ends, edge } of groups) if (ends.includes(String(i))) edge?.classList.add('am-step-edge');\n      if (boxed[0]) {\n        note = document.createElement('span');\n        note.className = 'am-steps-note';\n        note.dataset.exportSkip = '';\n        const head = document.createElement('strong');\n        head.append(`${i + 1}. `, ...listed(i, 'item').cloneNode(true).childNodes);\n        note.append(head);\n        const text = listed(i, 'text');\n        if (text) note.append(' ', ...text.cloneNode(true).childNodes);\n        boxed[0].before(note);\n      }\n      if (scroll) (note ?? boxed[0] ?? of(entries, i)[0])?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });\n    }\n    const step = (by) => { if (by > 0 || current >= 0) select(Math.min(total - 1, Math.max(0, current + by))); };\n\n    // The number sits in the start padding of its line; a click on the code text is left to text selection.\n    const inGutter = (line, e) => {\n      const style = getComputedStyle(line);\n      const rect = line.getBoundingClientRect();\n      const x = style.direction === 'rtl' ? rect.right - e.clientX : e.clientX - rect.left;\n      return x <= parseFloat(style.paddingInlineStart) - 6;\n    };\n\n    root.addEventListener('click', (e) => {\n      const pressed = e.target.closest('.am-steps-bar button');\n      if (pressed) return step(pressed.dataset.steps === 'next' ? 1 : -1);\n      const el = e.target.closest('[data-link]');\n      if (!el || (el.closest('.am-steps-list') && !el.classList.contains('am-steps-entry')) || e.target.closest('a')) return;\n      const isLine = el.classList.contains('am-ln');\n      if (isLine && !inGutter(el, e)) return;\n      select(Number(el.dataset.link), { scroll: !isLine });\n      if (isLine) root.focus({ preventScroll: true });\n    });\n    root.addEventListener('keydown', (e) => {\n      if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;\n      const el = e.target.closest('[data-link]');\n      const pickable = el && !el.classList.contains('am-ln') && (!el.closest('.am-steps-list') || el.classList.contains('am-steps-entry'));\n      const item = pickable && !e.target.closest('a') ? el : null;\n      if (item && (e.key === 'Enter' || e.key === ' ')) {\n        e.preventDefault();\n        select(Number(item.dataset.link));\n      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {\n        e.preventDefault();\n        const rtl = getComputedStyle(root).direction === 'rtl';\n        step((e.key === 'ArrowRight') !== rtl ? 1 : -1);\n        if (item) (item.classList.contains('am-steps-entry') ? of(entries, current) : of(items, current))[0]?.focus();\n      } else if (e.key === 'Escape') {\n        select(-1);\n      }\n    });\n    select(-1);\n  }\n})();\n";
 var EXPLORER_CSS = `/* Explorer pages (src/explorer.js). The Document view: each level stacks its diagram, at the full width of the column, above the numbered
    list of its steps, at any width; each entry's details follow its lead line and line up with its text. */
-.am-explorer .am-steps-pair,
-.am-explorer .am-steps-pair:has(> .am-steps-diagram:first-child) { grid-template-columns: minmax(0, 1fr); }
+.am-explorer .am-steps { container-name: none; }
 .am-level-text { margin: 0 0 14px; }
 .am-explorer .am-doc-lead { margin: -8px 0 20px; }
 .am-steps-list--explain > li { margin: 6px 0; }
@@ -3554,7 +3556,7 @@ var I = class {
         else break;
         n = n.slice(p);
         let u = a.join(`
-`), k = (this.lexer.state.top && !this.lexer.state.inBlockquote && u.includes("	") ? at(a) : u).replace(this.rules.other.blockquoteMarkerWhitespace, (R3, _, b) => b.startsWith(" ") ? _ + " " + b.slice(1) : _ + ne(b, _.length)).replace(this.rules.other.blockquoteSetextReplace, `
+`), k = (this.lexer.state.top && !this.lexer.state.inBlockquote && u.includes("	") ? at(a) : u).replace(this.rules.other.blockquoteMarkerWhitespace, (R4, _, b) => b.startsWith(" ") ? _ + " " + b.slice(1) : _ + ne(b, _.length)).replace(this.rules.other.blockquoteSetextReplace, `
     $1`).replace(this.rules.other.blockquoteSetextReplace2, "");
         r = r ? `${r}
 ${u}` : u, s = s ? `${s}
@@ -3563,11 +3565,11 @@ ${k}` : k;
         if (this.lexer.state.top = true, this.lexer.state.inBlockquote = true, this.lexer.blockTokens(k, i, true), this.lexer.state.top = g, this.lexer.state.inBlockquote = c, n.length === 0) break;
         let m = i.length - 1;
         for (; !this.options.pedantic && m >= 0 && i[m].type === "space"; ) m--;
-        let w = i[m], f2 = i.slice(m + 1).map((R3) => R3.raw).join("");
+        let w = i[m], f2 = i.slice(m + 1).map((R4) => R4.raw).join("");
         if (w?.type === "code" || w?.type === "heading" || w?.type === "hr" || w?.type === "html" || w?.type === "table") break;
         if (w?.type === "blockquote") {
-          let R3 = w, _ = n.join(`
-`), b = R3.raw + f2 + `
+          let R4 = w, _ = n.join(`
+`), b = R4.raw + f2 + `
 ` + _.replace(this.rules.other.blockquoteSetextReplace2, "");
           this.lexer.state.inBlockquote = true, this.lexer.state.lastToken = i[m - 1];
           let L = this.blockquote(b);
@@ -3576,16 +3578,16 @@ ${k}` : k;
 `).length : 0, Z2 = E ? n.slice(0, -E) : n;
           if (Z2.length > 0 && (r = `${r}
 ${Z2.join(`
-`)}`), s = s.substring(0, s.length - f2.length - R3.text.length) + L.text, n = n.slice(Z2.length), n.length > 0 && this.rules.other.blockquoteStart.test(n[0])) continue;
+`)}`), s = s.substring(0, s.length - f2.length - R4.text.length) + L.text, n = n.slice(Z2.length), n.length > 0 && this.rules.other.blockquoteStart.test(n[0])) continue;
           break;
         } else if (w?.type === "list") {
-          let R3 = w, _ = R3.raw + f2 + `
+          let R4 = w, _ = R4.raw + f2 + `
 ` + n.join(`
 `);
           this.lexer.state.inBlockquote = true, this.lexer.state.lastToken = i[m - 1];
           let b = this.list(_);
           this.lexer.state.top = g, this.lexer.state.inBlockquote = c, this.lexer.state.lastToken = O, i.splice(m, i.length - m, b);
-          let L = R3.raw.length + f2.length, A2 = b.raw.length > L ? _.slice(L + 1, b.raw.length).split(`
+          let L = R4.raw.length + f2.length, A2 = b.raw.length > L ? _.slice(L + 1, b.raw.length).split(`
 `).length : 0;
           if (A2 > 0) {
             let E = n.slice(0, A2).join(`
@@ -3614,28 +3616,28 @@ ${E}`;
         let O = r();
         e = e.substring(t[0].length);
         let m = t[2].split(`
-`, 1)[0], w = t[1].length, f2 = this.options.pedantic ? ne(m, w) : m.replace(this.rules.other.leadingSpaceTab, (A2) => ne(A2, w)), R3 = e.split(`
+`, 1)[0], w = t[1].length, f2 = this.options.pedantic ? ne(m, w) : m.replace(this.rules.other.leadingSpaceTab, (A2) => ne(A2, w)), R4 = e.split(`
 `, 1)[0], _ = !f2.trim(), b = 0;
-        if (this.options.pedantic ? (b = 2, c = f2.trimStart()) : _ ? b = w + 1 : (b = f2.search(this.rules.other.nonSpaceChar), b = b > 4 ? 1 : b, c = f2.slice(b), f2 = c, b += w), _ && this.rules.other.blankLine.test(R3) && (e = e.substring(R3.length + 1), g = true), !g) {
+        if (this.options.pedantic ? (b = 2, c = f2.trimStart()) : _ ? b = w + 1 : (b = f2.search(this.rules.other.nonSpaceChar), b = b > 4 ? 1 : b, c = f2.slice(b), f2 = c, b += w), _ && this.rules.other.blankLine.test(R4) && (e = e.substring(R4.length + 1), g = true), !g) {
           let A2 = this.rules.other.nextBulletRegex(b), E = this.rules.other.hrRegex(b), Z2 = this.rules.other.fencesBeginRegex(b), G = this.options.pedantic ? this.rules.other.pedanticHeadingBeginRegex(b) : this.rules.other.headingBeginRegex(b), re2 = this.rules.other.htmlBeginRegex(b), pe2 = this.rules.other.blockquoteBeginRegex(b), ce2 = false, N = this.options.pedantic ? -2 : -1, De2 = 0, he2 = 0;
           for (; e; ) {
             let qe2 = e.split(`
 `, 1)[0], q2;
-            if (R3 = qe2, this.options.pedantic ? (R3 = R3.replace(this.rules.other.listReplaceNesting, "  "), q2 = R3) : q2 = R3.replace(this.rules.other.leadingSpaceTab, (H2) => ne(H2)), Z2.test(R3) || G.test(R3) || re2.test(R3) || pe2.test(R3) || A2.test(R3) || E.test(R3)) break;
-            if (q2.search(this.rules.other.nonSpaceChar) >= b || !R3.trim()) c += `
+            if (R4 = qe2, this.options.pedantic ? (R4 = R4.replace(this.rules.other.listReplaceNesting, "  "), q2 = R4) : q2 = R4.replace(this.rules.other.leadingSpaceTab, (H2) => ne(H2)), Z2.test(R4) || G.test(R4) || re2.test(R4) || pe2.test(R4) || A2.test(R4) || E.test(R4)) break;
+            if (q2.search(this.rules.other.nonSpaceChar) >= b || !R4.trim()) c += `
 ` + q2.slice(b), ce2 = false;
             else {
               if (_) break;
               if (N > -2 && he2 <= c.length) {
-                for (let C of c.slice(he2).split(`
+                for (let C2 of c.slice(he2).split(`
 `)) {
-                  let K3 = C.search(this.rules.other.nonSpaceChar);
-                  if (N >= 0 && K3 >= 0 && (K3 >= N + 4 || !this.rules.other.listTextInterrupt.test(C.slice(K3)))) continue;
+                  let K3 = C2.search(this.rules.other.nonSpaceChar);
+                  if (N >= 0 && K3 >= 0 && (K3 >= N + 4 || !this.rules.other.listTextInterrupt.test(C2.slice(K3)))) continue;
                   N = -1;
-                  let v = C.includes("	") ? C : ut(C, E, this.rules), se2 = v.search(this.rules.other.nonSpaceChar);
+                  let v = C2.includes("	") ? C2 : ut(C2, E, this.rules), se2 = v.search(this.rules.other.nonSpaceChar);
                   if (se2 < 0 || se2 > 3) continue;
                   let Re2 = v.slice(se2);
-                  if (!this.rules.other.listTextInterrupt.test(Re2)) N = C.length - Re2.length, De2 = v === C ? N + 4 : 0;
+                  if (!this.rules.other.listTextInterrupt.test(Re2)) N = C2.length - Re2.length, De2 = v === C2 ? N + 4 : 0;
                   else if ("`~<".includes(Re2[0])) {
                     N = -2;
                     break;
@@ -3649,19 +3651,19 @@ ${E}`;
               let me2 = H2.replace(this.rules.other.tabCharGlobal, "    ").search(this.rules.other.nonSpaceChar) >= 4;
               if (me2 && N < 0 || Z2.test(H2) || G.test(H2) || re2.test(H2) || E.test(H2)) break;
               if (!this.options.pedantic && !ce2) {
-                let C = f2.replace(this.rules.other.nestedContainerMarkers, "");
-                if (this.rules.block.fences.test(C) || this.rules.block.heading.test(C) || this.rules.block.hr.test(C)) break;
+                let C2 = f2.replace(this.rules.other.nestedContainerMarkers, "");
+                if (this.rules.block.fences.test(C2) || this.rules.block.heading.test(C2) || this.rules.block.hr.test(C2)) break;
               }
-              let He2 = !this.options.pedantic && this.rules.other.listSetextUnderline.test(R3) && (me2 || !R3.includes("	") && this.rules.block.lheading.test(`${f2}
-${R3}`)) ? " ".repeat(me2 ? De2 : 4) + R3.trimStart() : R3, be2 = !this.options.pedantic && !ce2 && q2.startsWith("    ") ? this.rules.block.list.exec(f2) : null;
+              let He2 = !this.options.pedantic && this.rules.other.listSetextUnderline.test(R4) && (me2 || !R4.includes("	") && this.rules.block.lheading.test(`${f2}
+${R4}`)) ? " ".repeat(me2 ? De2 : 4) + R4.trimStart() : R4, be2 = !this.options.pedantic && !ce2 && q2.startsWith("    ") ? this.rules.block.list.exec(f2) : null;
               if (be2?.[2]) {
-                let C = be2[1].length, K3 = be2[2].replace(this.rules.other.leadingSpaceTab, (se2) => ne(se2, C)), v = K3.search(this.rules.other.nonSpaceChar);
-                v > 0 && v <= 4 && !this.rules.other.nestedBlockMarker.test(K3.slice(v)) && q2.search(this.rules.other.nonSpaceChar) >= C + v && this.rules.other.listInterruptsParagraph.test(q2.slice(C + v)) && (He2 = `    ${q2}`);
+                let C2 = be2[1].length, K3 = be2[2].replace(this.rules.other.leadingSpaceTab, (se2) => ne(se2, C2)), v = K3.search(this.rules.other.nonSpaceChar);
+                v > 0 && v <= 4 && !this.rules.other.nestedBlockMarker.test(K3.slice(v)) && q2.search(this.rules.other.nonSpaceChar) >= C2 + v && this.rules.other.listInterruptsParagraph.test(q2.slice(C2 + v)) && (He2 = `    ${q2}`);
               }
               c += `
 ` + He2, he2 = c.length + 1, ce2 = true;
             }
-            _ = !R3.trim(), e = e.substring(qe2.length + 1), f2 = q2.slice(b);
+            _ = !R4.trim(), e = e.substring(qe2.length + 1), f2 = q2.slice(b);
           }
         }
         let L = n.slice(O, r());
@@ -3827,7 +3829,7 @@ ${R3}`)) ? " ".repeat(me2 ? De2 : 4) + R3.trimStart() : R3, be2 = !this.options.
     if (r[4] && n.match(this.rules.other.unicodeAlphaNumeric)) return;
     let k = r[1] || r[3] || "";
     if (!k || !n || d) {
-      let g = [...r[0]].length - 1, c, O, m = g, w = 0, f2 = o - a + g, R3 = !this.options.pedantic && !!p.trim() && (!!k || s === "*" && !u);
+      let g = [...r[0]].length - 1, c, O, m = g, w = 0, f2 = o - a + g, R4 = !this.options.pedantic && !!p.trim() && (!!k || s === "*" && !u);
       if (s !== "*" && s !== "_") return;
       let _ = s === "*" ? this.rules.inline.emStrongRDelimAst : this.rules.inline.emStrongRDelimUnd, b = fe(this, t, s), L = t.length - e.length + g;
       if (b < L) return;
@@ -3840,7 +3842,7 @@ ${R3}`)) ? " ".repeat(me2 ? De2 : 4) + R3.trimStart() : R3, be2 = !this.options.
         if (r[3] || r[4]) {
           m += O;
           continue;
-        } else if ((r[5] || r[6] || R3 && E) && f2 % 3 && !((f2 + O) % 3)) {
+        } else if ((r[5] || r[6] || R4 && E) && f2 % 3 && !((f2 + O) % 3)) {
           if (i && (r[5] || r[6])) break;
           w += O;
           continue;
@@ -6318,23 +6320,23 @@ function layout({ participants: ps, steps: steps2 }, { num, id, ui, dir = "ltr" 
 }
 
 // node_modules/@dagrejs/dagre/dist/dagre.esm.js
-var Te2 = Object.defineProperty;
-var Sn = (e, n, t) => n in e ? Te2(e, n, { enumerable: true, configurable: true, writable: true, value: t }) : e[n] = t;
-var Mn = (e, n) => {
-  for (var t in n) Te2(e, t, { get: n[t], enumerable: true });
+var Ce2 = Object.defineProperty;
+var Mn = (e, n, t) => n in e ? Ce2(e, n, { enumerable: true, configurable: true, writable: true, value: t }) : e[n] = t;
+var Rn = (e, n) => {
+  for (var t in n) Ce2(e, t, { get: n[t], enumerable: true });
 };
-var je2 = (e, n, t) => Sn(e, typeof n != "symbol" ? n + "" : n, t);
-var ie2 = {};
-Mn(ie2, { Graph: () => T2, alg: () => H });
-var Pn = Object.defineProperty;
-var Se2 = (e, n) => {
-  for (var t in n) Pn(e, t, { get: n[t], enumerable: true });
+var Te2 = (e, n, t) => Mn(e, typeof n != "symbol" ? n + "" : n, t);
+var oe2 = {};
+Rn(oe2, { Graph: () => C, alg: () => z2 });
+var In = Object.defineProperty;
+var Re = (e, n) => {
+  for (var t in n) In(e, t, { get: n[t], enumerable: true });
 };
-var Q2 = class {
+var K = class {
   constructor(e) {
-    this._isDirected = true, this._isMultigraph = false, this._isCompound = false, this._nodes = {}, this._in = {}, this._preds = {}, this._out = {}, this._sucs = {}, this._edgeObjs = {}, this._edgeLabels = {}, this._nodeCount = 0, this._edgeCount = 0, this._defaultNodeLabelFn = () => {
+    this._isDirected = true, this._isMultigraph = false, this._isCompound = false, this._nodes = /* @__PURE__ */ Object.create(null), this._in = /* @__PURE__ */ Object.create(null), this._preds = /* @__PURE__ */ Object.create(null), this._out = /* @__PURE__ */ Object.create(null), this._sucs = /* @__PURE__ */ Object.create(null), this._edgeObjs = /* @__PURE__ */ Object.create(null), this._edgeLabels = /* @__PURE__ */ Object.create(null), this._nodeCount = 0, this._edgeCount = 0, this._defaultNodeLabelFn = () => {
     }, this._defaultEdgeLabelFn = () => {
-    }, e && (this._isDirected = "directed" in e ? e.directed : true, this._isMultigraph = "multigraph" in e ? e.multigraph : false, this._isCompound = "compound" in e ? e.compound : false), this._isCompound && (this._parent = {}, this._children = {}, this._children["\0"] = {});
+    }, e && (this._isDirected = "directed" in e ? e.directed : true, this._isMultigraph = "multigraph" in e ? e.multigraph : false, this._isCompound = "compound" in e ? e.compound : false), this._isCompound && (this._parent = /* @__PURE__ */ Object.create(null), this._children = /* @__PURE__ */ Object.create(null), this._children["\0"] = /* @__PURE__ */ Object.create(null));
   }
   isDirected() {
     return this._isDirected;
@@ -6361,18 +6363,19 @@ var Q2 = class {
     return Object.keys(this._nodes);
   }
   sources() {
-    return this.nodes().filter((e) => Object.keys(this._in[e]).length === 0);
+    return this.nodes().filter((e) => this.inEdges(e).length === 0);
   }
   sinks() {
-    return this.nodes().filter((e) => Object.keys(this._out[e]).length === 0);
+    return this.nodes().filter((e) => this.outEdges(e).length === 0);
   }
   setNodes(e, n) {
-    return e.forEach((t) => {
-      n !== void 0 ? this.setNode(t, n) : this.setNode(t);
+    let t = arguments.length > 1;
+    return e.forEach((r) => {
+      t ? this.setNode(r, n) : this.setNode(r);
     }), this;
   }
   setNode(e, n) {
-    return e in this._nodes ? (arguments.length > 1 && (this._nodes[e] = n), this) : (this._nodes[e] = arguments.length > 1 ? n : this._defaultNodeLabelFn(e), this._isCompound && (this._parent[e] = "\0", this._children[e] = {}, this._children["\0"][e] = true), this._in[e] = {}, this._preds[e] = {}, this._out[e] = {}, this._sucs[e] = {}, ++this._nodeCount, this);
+    return e in this._nodes ? (arguments.length > 1 && (this._nodes[e] = n), this) : (this._nodes[e] = arguments.length > 1 ? n : this._defaultNodeLabelFn(e), this._isCompound && (this._parent[e] = "\0", this._children[e] = /* @__PURE__ */ Object.create(null), this._children["\0"][e] = true), this._in[e] = /* @__PURE__ */ Object.create(null), this._preds[e] = /* @__PURE__ */ Object.create(null), this._out[e] = /* @__PURE__ */ Object.create(null), this._sucs[e] = /* @__PURE__ */ Object.create(null), ++this._nodeCount, this);
   }
   node(e) {
     return this._nodes[e];
@@ -6391,7 +6394,7 @@ var Q2 = class {
   }
   setParent(e, n) {
     if (!this._isCompound) throw new Error("Cannot set parent in a non-compound graph");
-    if (n === void 0) n = "\0";
+    if (e += "", n === void 0) n = "\0";
     else {
       n += "";
       for (let t = n; t !== void 0; t = this.parent(t)) if (t === e) throw new Error("Setting " + n + " as parent of " + e + " would create a cycle");
@@ -6443,9 +6446,9 @@ var Q2 = class {
     }), Object.values(this._edgeObjs).forEach((o) => {
       n.hasNode(o.v) && n.hasNode(o.w) && n.setEdge(o, this.edge(o));
     });
-    let t = {}, r = (o) => {
+    let t = /* @__PURE__ */ Object.create(null), r = (o) => {
       let i = this.parent(o);
-      return !i || n.hasNode(i) ? (t[o] = i, i) : i in t ? t[i] : r(i);
+      return i == null || n.hasNode(i) ? (t[o] = i, i) : i in t ? t[i] : r(i);
     };
     return this._isCompound && n.nodes().forEach((o) => n.setParent(o, r(o))), n;
   }
@@ -6459,20 +6462,22 @@ var Q2 = class {
     return Object.values(this._edgeObjs);
   }
   setPath(e, n) {
-    return e.reduce((t, r) => (n !== void 0 ? this.setEdge(t, r, n) : this.setEdge(t, r), r)), this;
+    if (e.length === 0) return this;
+    let t = arguments.length > 1;
+    return e.reduce((r, o) => (t ? this.setEdge(r, o, n) : this.setEdge(r, o), o)), this;
   }
   setEdge(e, n, t, r) {
-    let o, i, s, a, l3 = false;
-    typeof e == "object" && e !== null && "v" in e ? (o = e.v, i = e.w, s = e.name, arguments.length === 2 && (a = n, l3 = true)) : (o = e, i = n, s = r, arguments.length > 2 && (a = t, l3 = true)), o = "" + o, i = "" + i, s !== void 0 && (s = "" + s);
-    let u = z2(this._isDirected, o, i, s);
-    if (u in this._edgeLabels) return l3 && (this._edgeLabels[u] = a), this;
+    let o, i, s, a, d = false;
+    typeof e == "object" && e !== null && "v" in e ? (o = e.v, i = e.w, s = e.name, arguments.length === 2 && (a = n, d = true)) : (o = e, i = n, s = r, arguments.length > 2 && (a = t, d = true)), o = "" + o, i = "" + i, s !== void 0 && (s = "" + s);
+    let l3 = X2(this._isDirected, o, i, s);
+    if (l3 in this._edgeLabels) return d && (this._edgeLabels[l3] = a), this;
     if (s !== void 0 && !this._isMultigraph) throw new Error("Cannot set a named edge when isMultigraph = false");
-    this.setNode(o), this.setNode(i), this._edgeLabels[u] = l3 ? a : this._defaultEdgeLabelFn(o, i, s);
-    let d = Fn(this._isDirected, o, i, s);
-    return o = d.v, i = d.w, Object.freeze(d), this._edgeObjs[u] = d, Re(this._preds[i], o), Re(this._sucs[o], i), this._in[i][u] = d, this._out[o][u] = d, this._edgeCount++, this;
+    this.setNode(o), this.setNode(i), this._edgeLabels[l3] = d ? a : this._defaultEdgeLabelFn(o, i, s);
+    let u = Pn(this._isDirected, o, i, s);
+    return o = u.v, i = u.w, Object.freeze(u), this._edgeObjs[l3] = u, Se2(this._preds[i], o), Se2(this._sucs[o], i), this._in[i][l3] = u, this._out[o][l3] = u, this._edgeCount++, this;
   }
   edge(e, n, t) {
-    let r = arguments.length === 1 ? oe2(this._isDirected, e) : z2(this._isDirected, e, n, t);
+    let r = arguments.length === 1 ? re(this._isDirected, e) : X2(this._isDirected, e, n, t);
     return this._edgeLabels[r];
   }
   edgeAsObj(e, n, t) {
@@ -6480,13 +6485,13 @@ var Q2 = class {
     return typeof r != "object" || r === null ? { label: r } : r;
   }
   hasEdge(e, n, t) {
-    return (arguments.length === 1 ? oe2(this._isDirected, e) : z2(this._isDirected, e, n, t)) in this._edgeLabels;
+    return (arguments.length === 1 ? re(this._isDirected, e) : X2(this._isDirected, e, n, t)) in this._edgeLabels;
   }
   removeEdge(e, n, t) {
-    let r = arguments.length === 1 ? oe2(this._isDirected, e) : z2(this._isDirected, e, n, t), o = this._edgeObjs[r];
+    let r = arguments.length === 1 ? re(this._isDirected, e) : X2(this._isDirected, e, n, t), o = this._edgeObjs[r];
     if (o) {
       let i = o.v, s = o.w;
-      delete this._edgeLabels[r], delete this._edgeObjs[r], Ie2(this._preds[s], i), Ie2(this._sucs[i], s), delete this._in[s][r], delete this._out[i][r], this._edgeCount--;
+      delete this._edgeLabels[r], delete this._edgeObjs[r], Me2(this._preds[s], i), Me2(this._sucs[i], s), delete this._in[s][r], delete this._out[i][r], this._edgeCount--;
     }
     return this;
   }
@@ -6497,7 +6502,7 @@ var Q2 = class {
     return this.isDirected() ? this.filterEdges(this._out[e], e, n) : this.nodeEdges(e, n);
   }
   nodeEdges(e, n) {
-    if (e in this._nodes) return this.filterEdges({ ...this._in[e], ...this._out[e] }, e, n);
+    if (e in this._nodes) return this.filterEdges(Object.assign(/* @__PURE__ */ Object.create(null), this._in[e], this._out[e]), e, n);
   }
   _removeFromParentsChildList(e) {
     delete this._children[this._parent[e]][e];
@@ -6505,16 +6510,16 @@ var Q2 = class {
   filterEdges(e, n, t) {
     if (!e) return;
     let r = Object.values(e);
-    return t ? r.filter((o) => o.v === n && o.w === t || o.v === t && o.w === n) : r;
+    return t == null ? r : r.filter((o) => o.v === n && o.w === t || o.v === t && o.w === n);
   }
 };
-function Re(e, n) {
+function Se2(e, n) {
   e[n] ? e[n]++ : e[n] = 1;
 }
-function Ie2(e, n) {
+function Me2(e, n) {
   e[n] !== void 0 && !--e[n] && delete e[n];
 }
-function z2(e, n, t, r) {
+function X2(e, n, t, r) {
   let o = "" + n, i = "" + t;
   if (!e && o > i) {
     let s = o;
@@ -6522,64 +6527,63 @@ function z2(e, n, t, r) {
   }
   return o + "" + i + "" + (r === void 0 ? "\0" : r);
 }
-function Fn(e, n, t, r) {
+function Pn(e, n, t, r) {
   let o = "" + n, i = "" + t;
   if (!e && o > i) {
     let a = o;
     o = i, i = a;
   }
   let s = { v: o, w: i };
-  return r && (s.name = r), s;
+  return r != null && (s.name = r), s;
 }
-function oe2(e, n) {
-  return z2(e, n.v, n.w, n.name);
+function re(e, n) {
+  return X2(e, n.v, n.w, n.name);
 }
-var Dn = {};
-Se2(Dn, { read: () => Bn, write: () => An });
-function An(e) {
-  let n = { options: { directed: e.isDirected(), multigraph: e.isMultigraph(), compound: e.isCompound() }, nodes: Vn(e), edges: Yn(e) }, t = e.graph();
+var Fn = {};
+Re(Fn, { read: () => Yn, write: () => Dn });
+function Dn(e) {
+  let n = { options: { directed: e.isDirected(), multigraph: e.isMultigraph(), compound: e.isCompound() }, nodes: An(e), edges: Vn(e) }, t = e.graph();
   return t !== void 0 && (n.value = structuredClone(t)), n;
 }
-function Vn(e) {
+function An(e) {
   return e.nodes().map((n) => {
     let t = e.node(n), r = e.parent(n), o = { v: n };
     return t !== void 0 && (o.value = t), r !== void 0 && (o.parent = r), o;
   });
 }
-function Yn(e) {
+function Vn(e) {
   return e.edges().map((n) => {
     let t = e.edge(n), r = { v: n.v, w: n.w };
     return n.name !== void 0 && (r.name = n.name), t !== void 0 && (r.value = t), r;
   });
 }
-function Bn(e) {
-  let n = new Q2(e.options);
+function Yn(e) {
+  let n = new K(e.options);
   return e.value !== void 0 && n.setGraph(e.value), e.nodes.forEach((t) => {
-    n.setNode(t.v, t.value), t.parent && n.setParent(t.v, t.parent);
+    n.setNode(t.v, t.value), t.parent != null && n.setParent(t.v, t.parent);
   }), e.edges.forEach((t) => {
     n.setEdge({ v: t.v, w: t.w, name: t.name }, t.value);
   }), n;
 }
-var H = {};
-Se2(H, { CycleException: () => K, bellmanFord: () => Me2, components: () => zn, dijkstra: () => J2, dijkstraAll: () => $n, findCycles: () => Un, floydWarshall: () => Kn, isAcyclic: () => Zn, postorder: () => nt2, preorder: () => tt2, prim: () => rt2, shortestPaths: () => ot2, tarjan: () => Fe2, topsort: () => De });
+var z2 = {};
+Re(z2, { CycleException: () => J2, bellmanFord: () => Ie2, components: () => Xn, dijkstra: () => U2, dijkstraAll: () => qn, findCycles: () => Un, floydWarshall: () => Kn, isAcyclic: () => Zn, postorder: () => rt2, preorder: () => ot2, prim: () => it2, shortestPaths: () => st2, tarjan: () => Fe2, topsort: () => Ae2 });
 var Wn = () => 1;
-function Me2(e, n, t, r) {
-  return Xn(e, String(n), t || Wn, r || function(o) {
+function Ie2(e, n, t, r) {
+  return Bn(e, String(n), t || Wn, r || function(o) {
     var i;
     return (i = e.outEdges(o)) != null ? i : [];
   });
 }
-function Xn(e, n, t, r) {
-  let o = {}, i, s = 0, a = e.nodes(), l3 = function(c) {
-    let f2 = o[c.v], h2 = o[c.w];
-    if (!f2 || !h2) return;
-    let g = t(c);
-    f2.distance + g < h2.distance && (o[c.w] = { distance: f2.distance + g, predecessor: c.v }, i = true);
-  }, u = function() {
+function Bn(e, n, t, r) {
+  let o = /* @__PURE__ */ Object.create(null), i, s = 0, a = e.nodes(), d = function(c, f2) {
+    let h2 = c.v === f2 ? c.w : c.v, p = o[f2], g = o[h2];
+    if (!p || !g) return;
+    let y2 = t(c);
+    p.distance + y2 < g.distance && (o[h2] = { distance: p.distance + y2, predecessor: f2 }, i = true);
+  }, l3 = function() {
     a.forEach(function(c) {
       r(c).forEach(function(f2) {
-        let h2 = f2.v === c ? f2.v : f2.w, g = h2 === f2.v ? f2.w : f2.v;
-        l3({ v: h2, w: g });
+        d(f2, c);
       });
     });
   };
@@ -6587,16 +6591,16 @@ function Xn(e, n, t, r) {
     let f2 = c === n ? 0 : Number.POSITIVE_INFINITY;
     o[c] = { distance: f2, predecessor: "" };
   });
-  let d = a.length;
-  for (let c = 1; c < d && (i = false, s++, u(), !!i); c++) ;
-  if (s === d - 1 && (i = false, u(), i)) throw new Error("The graph contains a negative weight cycle");
+  let u = a.length;
+  for (let c = 1; c < u && (i = false, s++, l3(), !!i); c++) ;
+  if (s === u - 1 && (i = false, l3(), i)) throw new Error("The graph contains a negative weight cycle");
   return o;
 }
-function zn(e) {
-  let n = {}, t = [], r;
+function Xn(e) {
+  let n = /* @__PURE__ */ new Set(), t = [], r;
   function o(i) {
     var s, a;
-    i in n || (n[i] = true, r.push(i), (s = e.successors(i)) == null || s.forEach(o), (a = e.predecessors(i)) == null || a.forEach(o));
+    n.has(i) || (n.add(i), r.push(i), (s = e.successors(i)) == null || s.forEach(o), (a = e.predecessors(i)) == null || a.forEach(o));
   }
   return e.nodes().forEach(function(i) {
     r = [], o(i), r.length && t.push(r);
@@ -6604,7 +6608,7 @@ function zn(e) {
 }
 var Pe2 = class {
   constructor() {
-    this._arr = [], this._keyIndices = {};
+    this._arr = [], this._keyIndices = /* @__PURE__ */ new Map();
   }
   size() {
     return this._arr.length;
@@ -6613,10 +6617,10 @@ var Pe2 = class {
     return this._arr.map((e) => e.key);
   }
   has(e) {
-    return e in this._keyIndices;
+    return this._keyIndices.has(String(e));
   }
   priority(e) {
-    let n = this._keyIndices[e];
+    let n = this._keyIndices.get(String(e));
     if (n !== void 0) return this._arr[n].priority;
   }
   min() {
@@ -6625,9 +6629,9 @@ var Pe2 = class {
   }
   add(e, n) {
     let t = this._keyIndices, r = String(e);
-    if (!(r in t)) {
+    if (!t.has(r)) {
       let o = this._arr, i = o.length;
-      return t[r] = i, o.push({ key: r, priority: n }), this._decrease(i), true;
+      return t.set(r, i), o.push({ key: r, priority: n }), this._decrease(i), true;
     }
     return false;
   }
@@ -6635,10 +6639,10 @@ var Pe2 = class {
     if (this.size() === 0) throw new Error("Queue underflow");
     this._swap(0, this._arr.length - 1);
     let e = this._arr.pop();
-    return delete this._keyIndices[e.key], this._heapify(0), e.key;
+    return this._keyIndices.delete(e.key), this._heapify(0), e.key;
   }
   decrease(e, n) {
-    let t = this._keyIndices[e];
+    let t = this._keyIndices.get(String(e));
     if (t === void 0) throw new Error(`Key not found: ${e}`);
     let r = this._arr[t].priority;
     if (n > r) throw new Error(`New priority is greater than current priority. Key: ${e} Old: ${r} New: ${n}`);
@@ -6654,74 +6658,88 @@ var Pe2 = class {
   }
   _swap(e, n) {
     let t = this._arr, r = this._keyIndices, o = t[e], i = t[n];
-    t[e] = i, t[n] = o, r[i.key] = e, r[o.key] = n;
+    t[e] = i, t[n] = o, r.set(i.key, e), r.set(o.key, n);
   }
 };
-var Hn = () => 1;
-function J2(e, n, t, r) {
+var zn = () => 1;
+function U2(e, n, t, r) {
   let o = function(i) {
     var s;
     return (s = e.outEdges(i)) != null ? s : [];
   };
-  return qn(e, String(n), t || Hn, r || o);
+  return Hn(e, String(n), t || zn, r || o);
 }
-function qn(e, n, t, r) {
-  let o = {}, i = new Pe2(), s, a, l3 = function(u) {
-    let d = u.v !== s ? u.v : u.w, c = o[d];
+function Hn(e, n, t, r) {
+  let o = /* @__PURE__ */ Object.create(null), i = new Pe2(), s, a, d = function(l3) {
+    let u = l3.v !== s ? l3.v : l3.w, c = o[u];
     if (!c) return;
-    let f2 = t(u), h2 = a.distance + f2;
-    if (f2 < 0) throw new Error("dijkstra does not allow negative edge weights. Bad edge: " + u + " Weight: " + f2);
-    h2 < c.distance && (c.distance = h2, c.predecessor = s, i.decrease(d, h2));
+    let f2 = t(l3), h2 = a.distance + f2;
+    if (f2 < 0) throw new Error("dijkstra does not allow negative edge weights. Bad edge: " + l3 + " Weight: " + f2);
+    h2 < c.distance && (c.distance = h2, c.predecessor = s, i.decrease(u, h2));
   };
-  for (e.nodes().forEach(function(u) {
-    let d = u === n ? 0 : Number.POSITIVE_INFINITY;
-    o[u] = { distance: d, predecessor: "" }, i.add(u, d);
+  for (e.nodes().forEach(function(l3) {
+    let u = l3 === n ? 0 : Number.POSITIVE_INFINITY;
+    o[l3] = { distance: u, predecessor: "" }, i.add(l3, u);
   }); i.size() > 0; ) {
     s = i.removeMin();
-    let u = o[s];
-    if (!u || u.distance === Number.POSITIVE_INFINITY) break;
-    a = u, r(s).forEach(l3);
+    let l3 = o[s];
+    if (!l3 || l3.distance === Number.POSITIVE_INFINITY) break;
+    a = l3, r(s).forEach(d);
   }
   return o;
 }
-function $n(e, n, t) {
+function qn(e, n, t) {
   return e.nodes().reduce(function(r, o) {
-    return r[o] = J2(e, o, n, t), r;
-  }, {});
+    return r[o] = U2(e, o, n, t), r;
+  }, /* @__PURE__ */ Object.create(null));
 }
 function Fe2(e) {
-  let n = 0, t = [], r = {}, o = [];
-  function i(s) {
-    var a;
-    let l3 = r[s] = { onStack: true, lowlink: n, index: n++ };
-    if (t.push(s), (a = e.successors(s)) == null || a.forEach(function(u) {
-      if (u in r) {
-        let d = r[u];
-        d != null && d.onStack && (l3.lowlink = Math.min(l3.lowlink, d.index));
+  return De(e, (n, t) => {
+    var r;
+    (r = e.successors(t)) == null || r.forEach((o) => n(o));
+  });
+}
+function $n(e) {
+  return De(e, (n, t, r) => {
+    var o;
+    (o = e.nodeEdges(t)) == null || o.forEach((i) => {
+      i !== r && n(i.v === t ? i.w : i.v, i);
+    });
+  });
+}
+function De(e, n) {
+  let t = 0, r = [], o = /* @__PURE__ */ new Map(), i = [];
+  function s(a, d) {
+    let l3 = { onStack: true, lowlink: t, index: t++ };
+    if (o.set(a, l3), r.push(a), n((u, c) => {
+      if (o.has(u)) {
+        let f2 = o.get(u);
+        f2 != null && f2.onStack && (l3.lowlink = Math.min(l3.lowlink, f2.index));
       } else {
-        i(u);
-        let d = r[u];
-        d && (l3.lowlink = Math.min(l3.lowlink, d.lowlink));
+        s(u, c);
+        let f2 = o.get(u);
+        f2 && (l3.lowlink = Math.min(l3.lowlink, f2.lowlink));
       }
-    }), l3.lowlink === l3.index) {
-      let u = [], d;
+    }, a, d), l3.lowlink === l3.index) {
+      let u = [], c;
       do {
-        d = t.pop();
-        let c = r[d];
-        c && (c.onStack = false), u.push(d);
-      } while (s !== d);
-      o.push(u);
+        c = r.pop();
+        let f2 = o.get(c);
+        f2 && (f2.onStack = false), u.push(c);
+      } while (a !== c);
+      i.push(u);
     }
   }
-  return e.nodes().forEach(function(s) {
-    s in r || i(s);
-  }), o;
+  return e.nodes().forEach(function(a) {
+    o.has(a) || s(a);
+  }), i;
 }
 function Un(e) {
-  return Fe2(e).filter(function(n) {
-    var t;
-    let r = n[0];
-    return r ? n.length > 1 || n.length === 1 && ((t = e.outEdges(r, r)) != null ? t : []).length > 0 : false;
+  let n;
+  return e.isDirected() ? n = Fe2(e) : n = $n(e), n.filter(function(t) {
+    var r;
+    let o = t[0];
+    return o ? t.length > 1 || t.length === 1 && ((r = e.outEdges(o, o)) != null ? r : []).length > 0 : false;
   });
 }
 var Jn = () => 1;
@@ -6732,190 +6750,215 @@ function Kn(e, n, t) {
   });
 }
 function Qn(e, n, t) {
-  let r = {}, o = e.nodes();
+  let r = /* @__PURE__ */ Object.create(null), o = e.nodes();
   return o.forEach(function(i) {
-    let s = {};
+    let s = /* @__PURE__ */ Object.create(null);
     r[i] = s, s[i] = { distance: 0, predecessor: "" }, o.forEach(function(a) {
       i !== a && (s[a] = { distance: Number.POSITIVE_INFINITY, predecessor: "" });
     }), t(i).forEach(function(a) {
-      let l3 = a.v === i ? a.w : a.v, u = n(a);
-      s[l3] = { distance: u, predecessor: i };
+      let d = a.v === i ? a.w : a.v, l3 = n(a), u = s[d];
+      (!u || l3 < u.distance) && (s[d] = { distance: l3, predecessor: i });
     });
   }), o.forEach(function(i) {
     let s = r[i];
     s && o.forEach(function(a) {
-      let l3 = r[a];
-      l3 && o.forEach(function(u) {
-        let d = l3[i], c = s[u], f2 = l3[u];
-        if (d && c && f2) {
-          let h2 = d.distance + c.distance;
+      let d = r[a];
+      d && o.forEach(function(l3) {
+        let u = d[i], c = s[l3], f2 = d[l3];
+        if (u && c && f2) {
+          let h2 = u.distance + c.distance;
           h2 < f2.distance && (f2.distance = h2, f2.predecessor = c.predecessor);
         }
       });
     });
   }), r;
 }
-var K = class extends Error {
+var J2 = class extends Error {
   constructor(e) {
     super(e), this.name = "CycleException";
   }
 };
-function De(e) {
-  let n = {}, t = {}, r = [];
+function Ae2(e) {
+  let n = /* @__PURE__ */ new Set(), t = /* @__PURE__ */ new Set(), r = [];
   function o(i) {
     var s;
-    if (i in t) throw new K();
-    i in n || (t[i] = true, n[i] = true, (s = e.predecessors(i)) == null || s.forEach(o), delete t[i], r.push(i));
+    if (t.has(i)) throw new J2();
+    n.has(i) || (t.add(i), n.add(i), (s = e.predecessors(i)) == null || s.forEach(o), t.delete(i), r.push(i));
   }
-  if (e.sinks().forEach(o), Object.keys(n).length !== e.nodeCount()) throw new K();
+  if (e.sinks().forEach(o), n.size !== e.nodeCount()) throw new J2();
   return r;
 }
 function Zn(e) {
-  try {
-    De(e);
-  } catch (n) {
-    if (n instanceof K) return false;
-    throw n;
+  if (e.isDirected()) {
+    try {
+      Ae2(e);
+    } catch (n) {
+      if (n instanceof J2) return false;
+      throw n;
+    }
+    return true;
   }
+  return et2(e);
+}
+function et2(e) {
+  let n = /* @__PURE__ */ new Set();
+  function t(r, o) {
+    var i;
+    n.add(r);
+    for (let s of (i = e.nodeEdges(r)) != null ? i : []) {
+      if (s === o) continue;
+      let a = s.v === r ? s.w : s.v;
+      if (n.has(a) || t(a, s)) return true;
+    }
+    return false;
+  }
+  for (let r of e.nodes()) if (!n.has(r) && t(r)) return false;
   return true;
 }
-function et2(e, n, t, r, o) {
+function nt2(e, n, t, r, o) {
   Array.isArray(n) || (n = [n]);
   let i = ((a) => {
-    var l3;
-    return (l3 = e.isDirected() ? e.successors(a) : e.neighbors(a)) != null ? l3 : [];
-  }), s = {};
+    var d;
+    return (d = e.isDirected() ? e.successors(a) : e.neighbors(a)) != null ? d : [];
+  }), s = /* @__PURE__ */ new Set();
   return n.forEach(function(a) {
     if (!e.hasNode(a)) throw new Error("Graph does not have node: " + a);
-    o = Ae2(e, a, t === "post", s, i, r, o);
+    o = tt2(a, t === "post", s, i, r, o);
   }), o;
 }
-function Ae2(e, n, t, r, o, i, s) {
-  return n in r || (r[n] = true, t || (s = i(s, n)), o(n).forEach(function(a) {
-    s = Ae2(e, a, t, r, o, i, s);
-  }), t && (s = i(s, n))), s;
+function tt2(e, n, t, r, o, i) {
+  if (t.has(e)) return i;
+  let s = [], a = (d) => {
+    t.add(d), n || (i = o(i, d)), s.push({ node: d, neighbors: r(d), next: 0 });
+  };
+  for (a(e); s.length > 0; ) {
+    let d = s[s.length - 1];
+    if (d.next < d.neighbors.length) {
+      let l3 = d.neighbors[d.next++];
+      t.has(l3) || a(l3);
+    } else s.pop(), n && (i = o(i, d.node));
+  }
+  return i;
 }
 function Ve2(e, n, t) {
-  return et2(e, n, t, function(r, o) {
+  return nt2(e, n, t, function(r, o) {
     return r.push(o), r;
   }, []);
 }
-function nt2(e, n) {
+function rt2(e, n) {
   return Ve2(e, n, "post");
 }
-function tt2(e, n) {
+function ot2(e, n) {
   return Ve2(e, n, "pre");
 }
-function rt2(e, n) {
+function it2(e, n) {
   var t;
-  let r = new Q2(), o = {}, i = new Pe2(), s;
-  function a(d) {
-    let c = d.v === s ? d.w : d.v, f2 = i.priority(c);
+  let r = new K({ directed: false }), o = /* @__PURE__ */ new Map(), i = new Pe2(), s;
+  function a(u) {
+    let c = u.v === s ? u.w : u.v, f2 = i.priority(c);
     if (f2 !== void 0) {
-      let h2 = n(d);
-      h2 < f2 && (o[c] = s, i.decrease(c, h2));
+      let h2 = n(u);
+      h2 < f2 && (o.set(c, s), i.decrease(c, h2));
     }
   }
   if (e.nodeCount() === 0) return r;
-  e.nodes().forEach(function(d) {
-    i.add(d, Number.POSITIVE_INFINITY), r.setNode(d);
+  e.nodes().forEach(function(u) {
+    i.add(u, Number.POSITIVE_INFINITY), r.setNode(u);
   });
-  let l3 = e.nodes()[0];
-  l3 !== void 0 && i.decrease(l3, 0);
-  let u = false;
+  let d = e.nodes()[0];
+  d !== void 0 && i.decrease(d, 0);
+  let l3 = false;
   for (; i.size() > 0; ) {
-    if (s = i.removeMin(), s in o) r.setEdge(s, o[s]);
+    if (s = i.removeMin(), o.has(s)) r.setEdge(s, o.get(s));
     else {
-      if (u) throw new Error("Input graph is not connected: " + e);
-      u = true;
+      if (l3) throw new Error("Input graph is not connected: " + e);
+      l3 = true;
     }
     (t = e.nodeEdges(s)) == null || t.forEach(a);
   }
   return r;
 }
-function ot2(e, n, t, r) {
-  return it2(e, n, t, r != null ? r : ((o) => {
+function st2(e, n, t, r) {
+  return at2(e, n, t, r != null ? r : ((o) => {
     var i;
     return (i = e.outEdges(o)) != null ? i : [];
   }));
 }
-function it2(e, n, t, r) {
-  if (t === void 0) return J2(e, n, t, r);
+function at2(e, n, t, r) {
+  if (t === void 0) return U2(e, n, t, r);
   let o = false, i = e.nodes();
   for (let s = 0; s < i.length; s++) {
     let a = i[s];
     if (a === void 0) continue;
-    let l3 = r(a);
-    for (let u = 0; u < l3.length; u++) {
-      let d = l3[u];
-      if (!d) continue;
-      let c = d.v === a ? d.v : d.w, f2 = c === d.v ? d.w : d.v;
-      t({ v: c, w: f2 }) < 0 && (o = true);
+    let d = r(a);
+    for (let l3 = 0; l3 < d.length; l3++) {
+      let u = d[l3];
+      u && t(u) < 0 && (o = true);
     }
-    if (o) return Me2(e, n, t, r);
+    if (o) return Ie2(e, n, t, r);
   }
-  return J2(e, n, t, r);
+  return U2(e, n, t, r);
 }
-var T2 = Q2;
-function M2(e, n, t, r) {
+var C = K;
+function I2(e, n, t, r) {
   let o = r;
-  for (; e.hasNode(o); ) o = $2(r);
+  for (; e.hasNode(o); ) o = q(r);
   return t.dummy = n, e.setNode(o, t), o;
 }
 function Ye2(e) {
-  let n = new T2().setGraph(e.graph());
+  let n = new C().setGraph(e.graph());
   return e.nodes().forEach((t) => n.setNode(t, e.node(t))), e.edges().forEach((t) => {
     let r = n.edge(t.v, t.w) || { weight: 0, minlen: 1 }, o = e.edge(t);
     n.setEdge(t.v, t.w, { weight: r.weight + o.weight, minlen: Math.max(r.minlen, o.minlen) });
   }), n;
 }
-function Z(e) {
-  let n = new T2({ multigraph: e.isMultigraph() }).setGraph(e.graph());
+function Q2(e) {
+  let n = new C({ multigraph: e.isMultigraph() }).setGraph(e.graph());
   return e.nodes().forEach((t) => {
     e.children(t).length || n.setNode(t, e.node(t));
   }), e.edges().forEach((t) => {
     n.setEdge(t, e.edge(t));
   }), n;
 }
-function se(e, n) {
+function ie2(e, n) {
   let t = e.x, r = e.y, o = n.x - t, i = n.y - r, s = e.width / 2, a = e.height / 2;
   if (!o && !i) throw new Error("Not possible to find intersection inside of the rectangle");
-  let l3, u;
-  return o === 0 || Math.abs(i) * s > Math.abs(o) * a ? (i < 0 && (a = -a), l3 = a * o / i, u = a) : (o < 0 && (s = -s), l3 = s, u = s * i / o), { x: t + l3, y: r + u };
+  let d, l3;
+  return o === 0 || Math.abs(i) * s > Math.abs(o) * a ? (i < 0 && (a = -a), d = a * o / i, l3 = a) : (o < 0 && (s = -s), d = s, l3 = s * i / o), { x: t + d, y: r + l3 };
 }
 function P2(e) {
-  let n = D2(de2(e) + 1).map(() => []);
+  let n = D2(ae2(e) + 1).map(() => []);
   return e.nodes().forEach((t) => {
     let r = e.node(t), o = r.rank;
     o !== void 0 && (n[o] || (n[o] = []), n[o][r.order] = t);
   }), n;
 }
-function Be2(e) {
+function We2(e) {
   let n = e.nodes().map((r) => {
     let o = e.node(r).rank;
     return o === void 0 ? Number.MAX_VALUE : o;
-  }), t = S2(Math.min, n);
+  }), t = R(Math.min, n);
   e.nodes().forEach((r) => {
     let o = e.node(r);
     Object.hasOwn(o, "rank") && (o.rank -= t);
   });
 }
-function We2(e) {
-  let n = e.nodes().map((s) => e.node(s).rank).filter((s) => s !== void 0), t = S2(Math.min, n), r = [];
+function Be2(e) {
+  let n = e.nodes().map((s) => e.node(s).rank).filter((s) => s !== void 0), t = R(Math.min, n), r = [];
   e.nodes().forEach((s) => {
     let a = e.node(s).rank - t;
     r[a] || (r[a] = []), r[a].push(s);
   });
   let o = 0, i = e.graph().nodeRankFactor;
   Array.from(r).forEach((s, a) => {
-    s === void 0 && a % i !== 0 ? --o : s !== void 0 && o && s.forEach((l3) => e.node(l3).rank += o);
+    s === void 0 && a % i !== 0 ? --o : s !== void 0 && o && s.forEach((d) => e.node(d).rank += o);
   });
 }
-function ae2(e, n, t, r) {
+function se(e, n, t, r) {
   let o = { width: 0, height: 0 };
-  return arguments.length >= 4 && (o.rank = t, o.order = r), M2(e, "border", o, n);
+  return arguments.length >= 4 && (o.rank = t, o.order = r), I2(e, "border", o, n);
 }
-function st2(e, n = Xe2) {
+function dt2(e, n = Xe2) {
   let t = [];
   for (let r = 0; r < e.length; r += n) {
     let o = e.slice(r, r + n);
@@ -6924,18 +6967,18 @@ function st2(e, n = Xe2) {
   return t;
 }
 var Xe2 = 65535;
-function S2(e, n) {
+function R(e, n) {
   if (n.length > Xe2) {
-    let t = st2(n);
+    let t = dt2(n);
     return e(...t.map((r) => e(...r)));
   } else return e(...n);
 }
-function de2(e) {
+function ae2(e) {
   let t = e.nodes().map((r) => {
     let o = e.node(r).rank;
     return o === void 0 ? Number.MIN_VALUE : o;
   });
-  return S2(Math.max, t);
+  return R(Math.max, t);
 }
 function ze2(e, n) {
   let t = { lhs: [], rhs: [] };
@@ -6943,7 +6986,7 @@ function ze2(e, n) {
     n(r) ? t.lhs.push(r) : t.rhs.push(r);
   }), t;
 }
-function le2(e, n) {
+function de2(e, n) {
   let t = Date.now();
   try {
     return n();
@@ -6951,12 +6994,12 @@ function le2(e, n) {
     console.log(e + " time: " + (Date.now() - t) + "ms");
   }
 }
-function q(e, n) {
+function H(e, n) {
   return n();
 }
-var at2 = 0;
-function $2(e) {
-  let n = ++at2;
+var lt2 = 0;
+function q(e) {
+  let n = ++lt2;
   return e + ("" + n);
 }
 function D2(e, n, t = 1) {
@@ -6972,140 +7015,137 @@ function W2(e, n) {
   for (let r of n) e[r] !== void 0 && (t[r] = e[r]);
   return t;
 }
-function X2(e, n) {
+function B2(e, n) {
   let t;
-  return typeof n == "string" ? t = (r) => r[n] : t = n, Object.entries(e).reduce((r, [o, i]) => (r[o] = t(i, o), r), {});
-}
-function He(e, n) {
-  return e.reduce((t, r, o) => (t[r] = n[o], t), {});
+  return typeof n == "string" ? t = (r) => r[n] : t = n, Object.entries(e).reduce((r, [o, i]) => (r[o] = t(i, o), r), /* @__PURE__ */ Object.create(null));
 }
 var V2 = "\0";
-function ee2(e, n, t) {
-  var u, d, c, f2, h2, g;
-  if (!(e && n && t && n.dummy === "edge" && t.dummy === "edge" && n.edgeObj && t.edgeObj && e[n.edgeObj.v] && e[t.edgeObj.v] && e[n.edgeObj.w] && e[t.edgeObj.w])) return 0;
+function Z(e, n, t) {
+  var l3, u, c, f2, h2, p;
+  if (!(e && n && t && n.dummy === "edge" && t.dummy === "edge" && n.edgeObj && t.edgeObj && Object.hasOwn(e, n.edgeObj.v) && e[n.edgeObj.v] && Object.hasOwn(e, t.edgeObj.v) && e[t.edgeObj.v] && Object.hasOwn(e, n.edgeObj.w) && e[n.edgeObj.w] && Object.hasOwn(e, t.edgeObj.w) && e[t.edgeObj.w])) return 0;
   let r = true;
   n.edgeObj.w === t.edgeObj.w && (r = false);
-  let o = r ? (d = (u = e[n.edgeObj.v]) == null ? void 0 : u.rank) != null ? d : NaN + 1 : (f2 = (c = e[n.edgeObj.w]) == null ? void 0 : c.rank) != null ? f2 : NaN - 1, i = Object.entries(e).find((m) => {
-    var L, y2;
-    return ((L = m[1].edgeObj) == null ? void 0 : L.v) === n.edgeObj.v && ((y2 = m[1].edgeObj) == null ? void 0 : y2.w) === n.edgeObj.w && m[1].rank === o;
-  }), s = Object.entries(e).find((m) => {
-    var L, y2;
-    return ((L = m[1].edgeObj) == null ? void 0 : L.v) === t.edgeObj.v && ((y2 = m[1].edgeObj) == null ? void 0 : y2.w) === t.edgeObj.w && m[1].rank === o;
+  let o = r ? ((u = (l3 = e[n.edgeObj.v]) == null ? void 0 : l3.rank) != null ? u : NaN) + 1 : ((f2 = (c = e[n.edgeObj.w]) == null ? void 0 : c.rank) != null ? f2 : NaN) - 1, i = Object.entries(e).find((g) => {
+    var y2, L;
+    return ((y2 = g[1].edgeObj) == null ? void 0 : y2.v) === n.edgeObj.v && ((L = g[1].edgeObj) == null ? void 0 : L.w) === n.edgeObj.w && g[1].rank === o;
+  }), s = Object.entries(e).find((g) => {
+    var y2, L;
+    return ((y2 = g[1].edgeObj) == null ? void 0 : y2.v) === t.edgeObj.v && ((L = g[1].edgeObj) == null ? void 0 : L.w) === t.edgeObj.w && g[1].rank === o;
   });
   if (!i || !s) return 0;
-  let a = (h2 = i[1].order) != null ? h2 : NaN, l3 = (g = s[1].order) != null ? g : NaN;
-  return isNaN(a - l3) ? 0 : a - l3;
+  let a = (h2 = i[1].order) != null ? h2 : NaN, d = (p = s[1].order) != null ? p : NaN;
+  return isNaN(a - d) ? 0 : a - d;
 }
-var ue2 = "3.1.4";
-var ce = class {
+var le2 = "3.1.5";
+var ue2 = class {
   constructor() {
-    je2(this, "_sentinel");
+    Te2(this, "_sentinel");
     let n = {};
     n._next = n._prev = n, this._sentinel = n;
   }
   dequeue() {
     let n = this._sentinel, t = n._prev;
-    if (t !== n) return qe(t), t;
+    if (t !== n) return He(t), t;
   }
   enqueue(n) {
     let t = this._sentinel;
-    n._prev && n._next && qe(n), n._next = t._next, t._next._prev = n, t._next = n, n._prev = t;
+    n._prev && n._next && He(n), n._next = t._next, t._next._prev = n, t._next = n, n._prev = t;
   }
   toString() {
     let n = [], t = this._sentinel, r = t._prev;
-    for (; r !== t; ) n.push(JSON.stringify(r, dt2)), r = r._prev;
+    for (; r !== t; ) n.push(JSON.stringify(r, ut2)), r = r._prev;
     return "[" + n.join(", ") + "]";
   }
 };
-function qe(e) {
+function He(e) {
   e._prev._next = e._next, e._next._prev = e._prev, delete e._next, delete e._prev;
 }
-function dt2(e, n) {
+function ut2(e, n) {
   if (e !== "_next" && e !== "_prev") return n;
 }
-var $e2 = ce;
-var lt2 = () => 1;
-function be(e, n) {
+var qe = ue2;
+var ct2 = () => 1;
+function he(e, n) {
   if (e.nodeCount() <= 1) return [];
-  let t = ct2(e, n || lt2);
-  return ut2(t.graph, t.buckets, t.zeroIdx).flatMap((o) => e.outEdges(o.v, o.w) || []);
+  let t = ht2(e, n || ct2);
+  return ft2(t.graph, t.buckets, t.zeroIdx).flatMap((o) => e.outEdges(o.v, o.w) || []);
 }
-function ut2(e, n, t) {
+function ft2(e, n, t) {
   var a;
   let r = [], o = n[n.length - 1], i = n[0], s;
   for (; e.nodeCount(); ) {
-    for (; s = i.dequeue(); ) fe2(e, n, t, s);
-    for (; s = o.dequeue(); ) fe2(e, n, t, s);
+    for (; s = i.dequeue(); ) ce(e, n, t, s);
+    for (; s = o.dequeue(); ) ce(e, n, t, s);
     if (e.nodeCount()) {
-      for (let l3 = n.length - 2; l3 > 0; --l3) if (s = (a = n[l3]) == null ? void 0 : a.dequeue(), s) {
-        r = r.concat(fe2(e, n, t, s, true) || []);
+      for (let d = n.length - 2; d > 0; --d) if (s = (a = n[d]) == null ? void 0 : a.dequeue(), s) {
+        r = r.concat(ce(e, n, t, s, true) || []);
         break;
       }
     }
   }
   return r;
 }
-function fe2(e, n, t, r, o) {
+function ce(e, n, t, r, o) {
   let i = [], s = o ? i : void 0;
   return (e.inEdges(r.v) || []).forEach((a) => {
-    let l3 = e.edge(a), u = e.node(a.v);
-    o && i.push({ v: a.v, w: a.w }), u.out -= l3, he(n, t, u);
+    let d = e.edge(a), l3 = e.node(a.v);
+    o && i.push({ v: a.v, w: a.w }), l3.out -= d, fe2(n, t, l3);
   }), (e.outEdges(r.v) || []).forEach((a) => {
-    let l3 = e.edge(a), u = a.w, d = e.node(u);
-    d.in -= l3, he(n, t, d);
+    let d = e.edge(a), l3 = a.w, u = e.node(l3);
+    u.in -= d, fe2(n, t, u);
   }), e.removeNode(r.v), s;
 }
-function ct2(e, n) {
-  let t = new T2(), r = 0, o = 0;
+function ht2(e, n) {
+  let t = new C(), r = 0, o = 0;
   e.nodes().forEach((a) => {
     t.setNode(a, { v: a, in: 0, out: 0 });
   }), e.edges().forEach((a) => {
-    let l3 = t.edge(a.v, a.w) || 0, u = n(a), d = l3 + u;
-    t.setEdge(a.v, a.w, d);
+    let d = t.edge(a.v, a.w) || 0, l3 = n(a), u = d + l3;
+    t.setEdge(a.v, a.w, u);
     let c = t.node(a.v), f2 = t.node(a.w);
-    o = Math.max(o, c.out += u), r = Math.max(r, f2.in += u);
+    o = Math.max(o, c.out += l3), r = Math.max(r, f2.in += l3);
   });
-  let i = ft2(o + r + 3).map(() => new $e2()), s = r + 1;
+  let i = bt2(o + r + 3).map(() => new qe()), s = r + 1;
   return t.nodes().forEach((a) => {
-    he(i, s, t.node(a));
+    fe2(i, s, t.node(a));
   }), { graph: t, buckets: i, zeroIdx: s };
 }
-function he(e, n, t) {
+function fe2(e, n, t) {
   var r, o, i;
   t.out ? t.in ? (i = e[t.out - t.in + n]) == null || i.enqueue(t) : (o = e[e.length - 1]) == null || o.enqueue(t) : (r = e[0]) == null || r.enqueue(t);
 }
-function ft2(e) {
+function bt2(e) {
   let n = [];
   for (let t = 0; t < e; t++) n.push(t);
   return n;
 }
-function Ue2(e, n) {
-  (e.graph().acyclicer === "greedy" ? be(e, r(e)) : ht2(e, n != null ? n : null)).forEach((o) => {
+function $e2(e, n) {
+  (e.graph().acyclicer === "greedy" ? he(e, r(e)) : gt2(e, n != null ? n : null)).forEach((o) => {
     let i = e.edge(o);
-    e.removeEdge(o), i.forwardName = o.name, i.reversed = true, e.setEdge(o.w, o.v, i, $2("rev"));
+    e.removeEdge(o), i.forwardName = o.name, i.reversed = true, e.setEdge(o.w, o.v, i, q("rev"));
   });
   function r(o) {
     return (i) => o.edge(i).weight;
   }
 }
-function ht2(e, n) {
-  let t = [], r = {}, o = {};
-  function i(l3) {
-    Object.hasOwn(o, l3) || (o[l3] = true, r[l3] = true, e.outEdges(l3).forEach((u) => {
-      Object.hasOwn(r, u.w) ? t.push(u) : i(u.w);
-    }), delete r[l3]);
+function gt2(e, n) {
+  let t = [], r = /* @__PURE__ */ new Set(), o = /* @__PURE__ */ new Set();
+  function i(d) {
+    o.has(d) || (o.add(d), r.add(d), e.outEdges(d).forEach((l3) => {
+      r.has(l3.w) ? t.push(l3) : i(l3.w);
+    }), r.delete(d));
   }
-  function s(l3) {
-    var u;
-    Object.hasOwn(o, l3) || (o[l3] = true, r[l3] = true, (u = e.outEdges(l3)) == null || u.forEach((d) => {
+  function s(d) {
+    var l3;
+    o.has(d) || (o.add(d), r.add(d), (l3 = e.outEdges(d)) == null || l3.forEach((u) => {
       var c, f2;
-      Object.hasOwn(r, d.w) || ((c = n.node(l3)) == null ? void 0 : c.rank) > ((f2 = n.node(d.w)) == null ? void 0 : f2.rank) && bt2(e, d.w, d) ? t.push(d) : s(d.w);
-    }), delete r[l3]);
+      r.has(u.w) || ((c = n.node(d)) == null ? void 0 : c.rank) > ((f2 = n.node(u.w)) == null ? void 0 : f2.rank) && pt2(e, u.w, u) ? t.push(u) : s(u.w);
+    }), r.delete(d));
   }
   let a = i;
   return n && typeof n.node == "function" && (a = s), e.sources().forEach(a), e.nodes().forEach(a), t;
 }
-function Je2(e) {
+function Ue2(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     if (t.reversed) {
@@ -7115,7 +7155,7 @@ function Je2(e) {
     }
   });
 }
-function bt2(e, n, t) {
+function pt2(e, n, t) {
   let r = /* @__PURE__ */ new Set();
   function o(i) {
     var s;
@@ -7126,30 +7166,30 @@ function bt2(e, n, t) {
   }
   return o(n);
 }
-function Ke2(e) {
-  e.graph().dummyChains = [], e.edges().forEach((n) => pt2(e, n));
+function Je2(e) {
+  e.graph().dummyChains = [], e.edges().forEach((n) => Et2(e, n));
 }
-function pt2(e, n) {
-  let t = n.v, r = e.node(t).rank, o = n.w, i = e.node(o).rank, s = n.name, a = e.edge(n), l3 = a.labelRank;
+function Et2(e, n) {
+  let t = n.v, r = e.node(t).rank, o = n.w, i = e.node(o).rank, s = n.name, a = e.edge(n), d = a.labelRank;
   if (i === r + 1) return;
   e.removeEdge(n);
-  let u, d, c;
-  for (c = 0, ++r; r < i; ++c, ++r) a.points = [], d = { width: 0, height: 0, edgeLabel: a, edgeObj: n, rank: r }, u = M2(e, "edge", d, "_d"), r === l3 && (d.width = a.width, d.height = a.height, d.dummy = "edge-label", d.labelpos = a.labelpos), e.setEdge(t, u, { weight: a.weight }, s), c === 0 && e.graph().dummyChains.push(u), t = u;
+  let l3, u, c;
+  for (c = 0, ++r; r < i; ++c, ++r) a.points = [], u = { width: 0, height: 0, edgeLabel: a, edgeObj: n, rank: r }, l3 = I2(e, "edge", u, "_d"), r === d && (u.width = a.width, u.height = a.height, u.dummy = "edge-label", u.labelpos = a.labelpos), e.setEdge(t, l3, { weight: a.weight }, s), c === 0 && e.graph().dummyChains.push(l3), t = l3;
   e.setEdge(t, o, { weight: a.weight }, s);
 }
-function Qe2(e) {
+function Ke2(e) {
   e.graph().dummyChains.forEach((n) => {
     let t = e.node(n), r = t.edgeLabel, o;
     for (e.setEdge(t.edgeObj, r); t.dummy; ) o = e.successors(n)[0], e.removeNode(n), r.points.push({ x: t.x, y: t.y }), t.dummy === "edge-label" && (r.x = t.x, r.y = t.y, r.width = t.width, r.height = t.height), n = o, t = e.node(n);
   });
 }
-function U2(e) {
-  let n = {};
+function $2(e) {
+  let n = /* @__PURE__ */ new Set();
   function t(r) {
     let o = e.node(r);
-    if (Object.hasOwn(n, r)) return o.rank;
-    n[r] = true;
-    let i = e.outEdges(r), s = i ? i.map((l3) => l3 == null ? Number.POSITIVE_INFINITY : t(l3.w) - e.edge(l3).minlen) : [], a = S2(Math.min, s);
+    if (n.has(r)) return o.rank;
+    n.add(r);
+    let i = e.outEdges(r), s = i ? i.map((d) => d == null ? Number.POSITIVE_INFINITY : t(d.w) - e.edge(d).minlen) : [], a = R(Math.min, s);
     return a === Number.POSITIVE_INFINITY && (a = 0), o.rank = a;
   }
   e.sources().forEach(t);
@@ -7157,17 +7197,17 @@ function U2(e) {
 function A(e, n) {
   return e.node(n.w).rank - e.node(n.v).rank - e.edge(n).minlen;
 }
-var ne2 = Et2;
-function Et2(e) {
-  let n = new T2({ directed: false }), t = e.nodes();
+var ee2 = yt2;
+function yt2(e) {
+  let n = new C({ directed: false }), t = e.nodes();
   if (t.length === 0) throw new Error("Graph must have at least one node");
   let r = t[0], o = e.nodeCount();
   n.setNode(r, {});
   let i, s;
-  for (; Lt2(n, e) < o && (i = yt2(n, e), !!i); ) s = n.hasNode(i.v) ? A(e, i) : -A(e, i), wt2(n, e, s);
+  for (; wt2(n, e) < o && (i = Nt2(n, e), !!i); ) s = n.hasNode(i.v) ? A(e, i) : -A(e, i), Gt2(n, e, s);
   return n;
 }
-function Lt2(e, n) {
+function wt2(e, n) {
   function t(r) {
     let o = n.nodeEdges(r);
     o && o.forEach((i) => {
@@ -7177,320 +7217,322 @@ function Lt2(e, n) {
   }
   return e.nodes().forEach(t), e.nodeCount();
 }
-function yt2(e, n) {
+function Nt2(e, n) {
   return n.edges().reduce((r, o) => {
     let i = Number.POSITIVE_INFINITY;
     return e.hasNode(o.v) !== e.hasNode(o.w) && (i = A(n, o)), i < r[0] ? [i, o] : r;
   }, [Number.POSITIVE_INFINITY, null])[1];
 }
-function wt2(e, n, t) {
+function Gt2(e, n, t) {
   e.nodes().forEach((r) => n.node(r).rank += t);
 }
-var { preorder: Nt2, postorder: Gt2 } = H;
-var en2 = Y2;
-Y2.initLowLimValues = pe;
-Y2.initCutValues = ge2;
-Y2.calcCutValue = nn2;
-Y2.leaveEdge = rn2;
-Y2.enterEdge = on2;
-Y2.exchangeEdges = sn2;
+var { preorder: vt2, postorder: kt2 } = z2;
+var Ze2 = Y2;
+Y2.initLowLimValues = ge2;
+Y2.initCutValues = be;
+Y2.calcCutValue = en2;
+Y2.leaveEdge = tn2;
+Y2.enterEdge = rn2;
+Y2.exchangeEdges = on2;
 function Y2(e) {
-  e = Ye2(e), U2(e);
-  let n = ne2(e);
-  pe(n), ge2(n, e);
+  e = Ye2(e), $2(e);
+  let n = ee2(e);
+  ge2(n), be(n, e);
   let t, r;
-  for (; t = rn2(n); ) r = on2(n, e, t), sn2(n, e, t, r);
+  for (; t = tn2(n); ) r = rn2(n, e, t), on2(n, e, t, r);
 }
-function ge2(e, n) {
-  let t = Gt2(e, e.nodes());
-  t = t.slice(0, t.length - 1), t.forEach((r) => vt2(e, n, r));
+function be(e, n) {
+  let t = kt2(e, e.nodes());
+  t = t.slice(0, t.length - 1), t.forEach((r) => xt2(e, n, r));
 }
-function vt2(e, n, t) {
+function xt2(e, n, t) {
   let o = e.node(t).parent, i = e.edge(t, o);
-  i.cutvalue = nn2(e, n, t);
+  i.cutvalue = en2(e, n, t);
 }
-function nn2(e, n, t) {
+function en2(e, n, t) {
   let o = e.node(t).parent, i = true, s = n.edge(t, o), a;
   s || (i = false, s = n.edge(o, t)), a = s.weight;
-  let l3 = n.inEdges(t) || [], u = n.outEdges(t) || [], d = l3.length, c = d + u.length;
+  let d = n.inEdges(t) || [], l3 = n.outEdges(t) || [], u = d.length, c = u + l3.length;
   for (let f2 = 0; f2 < c; f2++) {
-    let h2 = f2 < d ? l3[f2] : u[f2 - d], g = h2.v === t;
-    if (f2 >= d && h2.w === t) continue;
-    let m = g ? h2.w : h2.v;
-    if (m !== o) {
-      let L = g === i, y2 = n.edge(h2).weight;
-      a += L ? y2 : -y2;
-      let b = e.edge(t, m);
+    let h2 = f2 < u ? d[f2] : l3[f2 - u], p = h2.v === t;
+    if (f2 >= u && h2.w === t) continue;
+    let g = p ? h2.w : h2.v;
+    if (g !== o) {
+      let y2 = p === i, L = n.edge(h2).weight;
+      a += y2 ? L : -L;
+      let b = e.edge(t, g);
       if (b) {
-        let p = b.cutvalue;
-        a += L ? -p : p;
+        let E = b.cutvalue;
+        a += y2 ? -E : E;
       }
     }
   }
   return a;
 }
-function pe(e, n) {
-  arguments.length < 2 && (n = e.nodes()[0]), tn2(e, {}, 1, n);
+function ge2(e, n) {
+  arguments.length < 2 && (n = e.nodes()[0]), nn2(e, /* @__PURE__ */ new Set(), 1, n);
 }
-function tn2(e, n, t, r, o) {
+function nn2(e, n, t, r, o) {
   let i = t, s = e.node(r);
-  n[r] = true;
+  n.add(r);
   let a = e.neighbors(r);
-  return a && a.forEach((l3) => {
-    Object.hasOwn(n, l3) || (t = tn2(e, n, t, l3, r));
+  return a && a.forEach((d) => {
+    n.has(d) || (t = nn2(e, n, t, d, r));
   }), s.low = i, s.lim = t++, o ? s.parent = o : delete s.parent, t;
 }
-function rn2(e) {
+function tn2(e) {
   return e.edges().find((n) => e.edge(n).cutvalue < 0);
 }
-function on2(e, n, t) {
+function rn2(e, n, t) {
   let r = t.v, o = t.w;
   n.hasEdge(r, o) || (r = t.w, o = t.v);
-  let i = e.node(r), s = e.node(o), a = i, l3 = false;
-  return i.lim > s.lim && (a = s, l3 = true), n.edges().filter((d) => l3 === Ze2(e, e.node(d.v), a) && l3 !== Ze2(e, e.node(d.w), a)).reduce((d, c) => A(n, c) < A(n, d) ? c : d);
+  let i = e.node(r), s = e.node(o), a = i, d = false;
+  return i.lim > s.lim && (a = s, d = true), n.edges().filter((u) => d === Qe2(e, e.node(u.v), a) && d !== Qe2(e, e.node(u.w), a)).reduce((u, c) => A(n, c) < A(n, u) ? c : u);
 }
-function sn2(e, n, t, r) {
+function on2(e, n, t, r) {
   let o = t.v, i = t.w;
-  e.removeEdge(o, i), e.setEdge(r.v, r.w, {}), pe(e), ge2(e, n), kt2(e, n);
+  e.removeEdge(o, i), e.setEdge(r.v, r.w, {}), ge2(e), be(e, n), Ot2(e, n);
 }
-function kt2(e, n) {
+function Ot2(e, n) {
   let t = e.nodes().find((o) => !e.node(o).parent);
   if (!t) return;
-  let r = Nt2(e, [t]);
+  let r = vt2(e, [t]);
   r = r.slice(1), r.forEach((o) => {
-    let s = e.node(o).parent, a = n.edge(o, s), l3 = false;
-    a || (a = n.edge(s, o), l3 = true), n.node(o).rank = n.node(s).rank + (l3 ? a.minlen : -a.minlen);
+    let s = e.node(o).parent, a = n.edge(o, s), d = false;
+    a || (a = n.edge(s, o), d = true), n.node(o).rank = n.node(s).rank + (d ? a.minlen : -a.minlen);
   });
 }
-function Ze2(e, n, t) {
+function Qe2(e, n, t) {
   return t.low <= n.lim && n.lim <= t.lim;
 }
-var dn2 = xt2;
-function xt2(e) {
+var an2 = _t2;
+function _t2(e) {
   let n = e.graph().ranker;
   if (typeof n == "function") return n(e);
   switch (n) {
     case "network-simplex":
-      an2(e);
+      sn2(e);
       break;
     case "tight-tree":
-      Ot2(e);
+      Ct2(e);
       break;
     case "longest-path":
-      _t2(e);
+      jt2(e);
       break;
     case "none":
       break;
     default:
-      an2(e);
+      sn2(e);
   }
 }
-var _t2 = U2;
-function Ot2(e) {
-  U2(e), ne2(e);
-}
-function an2(e) {
-  en2(e);
-}
-var ln2 = Ct2;
+var jt2 = $2;
 function Ct2(e) {
-  let n = jt2(e), t = e.graph();
+  $2(e), ee2(e);
+}
+function sn2(e) {
+  Ze2(e);
+}
+var dn2 = Tt2;
+function Tt2(e) {
+  let n = Mt2(e), t = e.graph();
   if (!Array.isArray(t.dummyChains)) return;
   t.dummyChains.forEach((o) => {
-    let i = e.node(o), s = i.edgeObj, a = Tt2(e, n, s.v, s.w), l3 = a.path, u = a.lca, d = 0, c = l3[d], f2 = true;
+    let i = e.node(o), s = i.edgeObj, a = St2(e, n, s.v, s.w), d = a.path, l3 = a.lca, u = 0, c = d[u], f2 = true;
     for (; o !== s.w; ) {
       if (i = e.node(o), f2) {
-        for (; (c = l3[d]) !== u && e.node(c).maxRank < i.rank; ) d++;
-        c === u && (f2 = false);
+        for (; (c = d[u]) !== l3 && e.node(c).maxRank < i.rank; ) u++;
+        c === l3 && (f2 = false);
       }
       if (!f2) {
-        for (; d < l3.length - 1 && e.node(l3[d + 1]).minRank <= i.rank; ) d++;
-        c = l3[d];
+        for (; u < d.length - 1 && e.node(d[u + 1]).minRank <= i.rank; ) u++;
+        c = d[u];
       }
       c !== void 0 && e.setParent(o, c), o = e.successors(o)[0];
     }
   });
 }
-function Tt2(e, n, t, r) {
-  let o = [], i = [], s = Math.min(n[t].low, n[r].low), a = Math.max(n[t].lim, n[r].lim), l3;
-  l3 = t;
+function St2(e, n, t, r) {
+  let o = [], i = [], s = Math.min(n.get(t).low, n.get(r).low), a = Math.max(n.get(t).lim, n.get(r).lim), d;
+  d = t;
   do
-    l3 = e.parent(l3), o.push(l3);
-  while (l3 && (n[l3].low > s || a > n[l3].lim));
-  let u = l3, d = r;
-  for (; (d = e.parent(d)) !== u; ) i.push(d);
-  return { path: o.concat(i.reverse()), lca: u };
+    d = e.parent(d), o.push(d);
+  while (d && (n.get(d).low > s || a > n.get(d).lim));
+  let l3 = d, u = r;
+  for (; (u = e.parent(u)) !== l3; ) i.push(u);
+  return { path: o.concat(i.reverse()), lca: l3 };
 }
-function jt2(e) {
-  let n = {}, t = 0;
+function Mt2(e) {
+  let n = /* @__PURE__ */ new Map(), t = 0;
   function r(o) {
     let i = t;
-    e.children(o).forEach(r), n[o] = { low: i, lim: t++ };
+    e.children(o).forEach(r), n.set(o, { low: i, lim: t++ });
   }
   return e.children(V2).forEach(r), n;
 }
-function un2(e) {
-  let n = M2(e, "root", {}, "_root"), t = Rt2(e), r = Object.values(t), o = S2(Math.max, r) - 1, i = 2 * o + 1;
+function ln2(e) {
+  let n = I2(e, "root", {}, "_root"), t = Rt2(e), r = Array.from(t.values()), o = R(Math.max, r) - 1, i = 2 * o + 1;
   e.graph().nestingRoot = n, e.edges().forEach((a) => e.edge(a).minlen *= i);
   let s = It2(e) + 1;
   e.children(V2).forEach((a) => {
-    cn2(e, n, i, s, o, t, a);
+    un2(e, n, i, s, o, t, a);
   }), e.graph().nodeRankFactor = i;
 }
-function cn2(e, n, t, r, o, i, s) {
+function un2(e, n, t, r, o, i, s) {
   var c;
   let a = e.children(s);
   if (!a.length) {
     s !== n && e.setEdge(n, s, { weight: 0, minlen: t });
     return;
   }
-  let l3 = ae2(e, "_bt"), u = ae2(e, "_bb"), d = e.node(s);
-  e.setParent(l3, s), d.borderTop = l3, e.setParent(u, s), d.borderBottom = u, a.forEach((f2) => {
+  let d = se(e, "_bt"), l3 = se(e, "_bb"), u = e.node(s);
+  e.setParent(d, s), u.borderTop = d, e.setParent(l3, s), u.borderBottom = l3, a.forEach((f2) => {
     var b;
-    cn2(e, n, t, r, o, i, f2);
-    let h2 = e.node(f2), g = h2.borderTop ? h2.borderTop : f2, m = h2.borderBottom ? h2.borderBottom : f2, L = h2.borderTop ? r : 2 * r, y2 = g !== m ? 1 : o - ((b = i[s]) != null ? b : 0) + 1;
-    e.setEdge(l3, g, { weight: L, minlen: y2, nestingEdge: true }), e.setEdge(m, u, { weight: L, minlen: y2, nestingEdge: true });
-  }), e.parent(s) || e.setEdge(n, l3, { weight: 0, minlen: o + ((c = i[s]) != null ? c : 0) });
+    un2(e, n, t, r, o, i, f2);
+    let h2 = e.node(f2), p = h2.borderTop ? h2.borderTop : f2, g = h2.borderBottom ? h2.borderBottom : f2, y2 = h2.borderTop ? r : 2 * r, L = p !== g ? 1 : o - ((b = i.get(s)) != null ? b : 0) + 1;
+    e.setEdge(d, p, { weight: y2, minlen: L, nestingEdge: true }), e.setEdge(g, l3, { weight: y2, minlen: L, nestingEdge: true });
+  }), e.parent(s) || e.setEdge(n, d, { weight: 0, minlen: o + ((c = i.get(s)) != null ? c : 0) });
 }
 function Rt2(e) {
-  let n = {};
+  let n = /* @__PURE__ */ new Map();
   function t(r, o) {
     let i = e.children(r);
-    i && i.length && i.forEach((s) => t(s, o + 1)), n[r] = o;
+    i && i.length && i.forEach((s) => t(s, o + 1)), n.set(r, o);
   }
   return e.children(V2).forEach((r) => t(r, 1)), n;
 }
 function It2(e) {
   return e.edges().reduce((n, t) => n + e.edge(t).weight, 0);
 }
-function fn2(e) {
+function cn2(e) {
   let n = e.graph();
   e.removeNode(n.nestingRoot), delete n.nestingRoot, e.edges().forEach((t) => {
     e.edge(t).nestingEdge && e.removeEdge(t);
   });
 }
-var bn = Mt2;
-function Mt2(e) {
+var hn2 = Ft2;
+function Ft2(e) {
   function n(t) {
     let r = e.children(t), o = e.node(t);
     if (r.length && r.forEach(n), o && Object.hasOwn(o, "minRank")) {
       o.borderLeft = [], o.borderRight = [];
-      for (let i = o.minRank, s = o.maxRank + 1; i < s; ++i) hn2(e, "borderLeft", "_bl", t, o, i), hn2(e, "borderRight", "_br", t, o, i);
+      for (let i = o.minRank, s = o.maxRank + 1; i < s; ++i) fn2(e, "borderLeft", "_bl", t, o, i), fn2(e, "borderRight", "_br", t, o, i);
     }
   }
   e.children(V2).forEach(n);
 }
-function hn2(e, n, t, r, o, i) {
-  let s = { width: 0, height: 0, rank: i, borderType: n }, a = o[n][i - 1], l3 = M2(e, "border", s, t);
-  o[n][i] = l3, e.setParent(l3, r), a && e.setEdge(a, l3, { weight: 1 });
+function fn2(e, n, t, r, o, i) {
+  let s = { width: 0, height: 0, rank: i, borderType: n }, a = o[n][i - 1], d = I2(e, "border", s, t);
+  o[n][i] = d, e.setParent(d, r), a && e.setEdge(a, d, { weight: 1 });
+}
+function gn2(e) {
+  var t;
+  let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
+  (n === "lr" || n === "rl") && mn2(e);
 }
 function pn2(e) {
   var t;
   let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
-  (n === "lr" || n === "rl") && En(e);
+  (n === "bt" || n === "rl") && Dt2(e), (n === "lr" || n === "rl") && (At2(e), mn2(e));
 }
 function mn2(e) {
-  var t;
-  let n = (t = e.graph().rankdir) == null ? void 0 : t.toLowerCase();
-  (n === "bt" || n === "rl") && Pt2(e), (n === "lr" || n === "rl") && (Ft2(e), En(e));
+  e.nodes().forEach((n) => bn(e.node(n))), e.edges().forEach((n) => bn(e.edge(n)));
 }
-function En(e) {
-  e.nodes().forEach((n) => gn2(e.node(n))), e.edges().forEach((n) => gn2(e.edge(n)));
-}
-function gn2(e) {
+function bn(e) {
   let n = e.width;
   e.width = e.height, e.height = n;
 }
-function Pt2(e) {
+function Dt2(e) {
+  e.nodes().forEach((n) => pe(e.node(n))), e.edges().forEach((n) => {
+    var r;
+    let t = e.edge(n);
+    (r = t.points) == null || r.forEach(pe), Object.hasOwn(t, "y") && pe(t);
+  });
+}
+function pe(e) {
+  e.y = -e.y;
+}
+function At2(e) {
   e.nodes().forEach((n) => me(e.node(n))), e.edges().forEach((n) => {
     var r;
     let t = e.edge(n);
-    (r = t.points) == null || r.forEach(me), Object.hasOwn(t, "y") && me(t);
+    (r = t.points) == null || r.forEach(me), Object.hasOwn(t, "x") && me(t);
   });
 }
 function me(e) {
-  e.y = -e.y;
-}
-function Ft2(e) {
-  e.nodes().forEach((n) => Ee2(e.node(n))), e.edges().forEach((n) => {
-    var r;
-    let t = e.edge(n);
-    (r = t.points) == null || r.forEach(Ee2), Object.hasOwn(t, "x") && Ee2(t);
-  });
-}
-function Ee2(e) {
   let n = e.x;
   e.x = e.y, e.y = n;
 }
-function Le2(e, n = null) {
-  let t = {}, r = e.nodes().filter((d) => !e.children(d).length), o = r.map((d) => e.node(d).rank), i = S2(Math.max, o), s = D2(i + 1).map(() => []);
-  function a(d) {
-    if (t[d]) return;
-    t[d] = true;
-    let c = e.node(d);
-    s[c.rank].push(d);
-    let f2 = e.successors(d);
-    f2 && [...f2].sort((g, m) => u(g, m)).forEach(a);
+function Ee2(e, n = null) {
+  let t = /* @__PURE__ */ new Set(), r = e.nodes().filter((u) => !e.children(u).length), o = r.map((u) => e.node(u).rank), i = R(Math.max, o), s = D2(i + 1).map(() => []);
+  function a(u) {
+    if (t.has(u)) return;
+    t.add(u);
+    let c = e.node(u);
+    s[c.rank].push(u);
+    let f2 = e.successors(u);
+    f2 && [...f2].sort((p, g) => l3(p, g)).forEach(a);
   }
-  r.sort((d, c) => e.node(d).rank - e.node(c).rank).forEach(a);
-  function u(d, c) {
-    let f2 = e.node(d), h2 = e.node(c);
-    return ee2(n, f2, h2);
+  r.sort((u, c) => e.node(u).rank - e.node(c).rank).forEach(a);
+  function l3(u, c) {
+    let f2 = e.node(u), h2 = e.node(c);
+    return Z(n, f2, h2);
   }
   return s;
 }
-function ye2(e, n) {
+function Le2(e, n) {
   let t = 0;
-  for (let r = 1; r < n.length; ++r) t += At2(e, n[r - 1], n[r]);
+  for (let r = 1; r < n.length; ++r) t += Yt2(e, n[r - 1], n[r]);
   return t;
 }
-function At2(e, n, t) {
-  let r = He(t, t.map((u, d) => d)), o = n.flatMap((u) => {
-    let d = e.outEdges(u);
-    return d ? d.map((c) => ({ pos: r[c.w], weight: e.edge(c).weight })).sort((c, f2) => c.pos - f2.pos) : [];
+function Yt2(e, n, t) {
+  let r = /* @__PURE__ */ new Map();
+  t.forEach((l3, u) => r.set(l3, u));
+  let o = n.flatMap((l3) => {
+    let u = e.outEdges(l3);
+    return u ? u.map((c) => ({ pos: r.get(c.w), weight: e.edge(c).weight })).sort((c, f2) => c.pos - f2.pos) : [];
   }), i = 1;
   for (; i < t.length; ) i <<= 1;
   let s = 2 * i - 1;
   i -= 1;
-  let a = new Array(s).fill(0), l3 = 0;
-  return o.forEach((u) => {
-    let d = u.pos + i;
-    a[d] += u.weight;
+  let a = new Array(s).fill(0), d = 0;
+  return o.forEach((l3) => {
+    let u = l3.pos + i;
+    a[u] += l3.weight;
     let c = 0;
-    for (; d > 0; ) d % 2 && (c += a[d + 1]), d = d - 1 >> 1, a[d] += u.weight;
-    l3 += u.weight * c;
-  }), l3;
+    for (; u > 0; ) u % 2 && (c += a[u + 1]), u = u - 1 >> 1, a[u] += l3.weight;
+    d += l3.weight * c;
+  }), d;
 }
-function we2(e, n = []) {
+function ye2(e, n = []) {
   return n.map((t) => {
     let r = e.inEdges(t);
     if (!r || !r.length) return { v: t };
     {
       let o = r.reduce((i, s) => {
-        let a = e.edge(s), l3 = e.node(s.v);
-        return { sum: i.sum + a.weight * l3.order, weight: i.weight + a.weight };
+        let a = e.edge(s), d = e.node(s.v);
+        return { sum: i.sum + a.weight * d.order, weight: i.weight + a.weight };
       }, { sum: 0, weight: 0 });
       return { v: t, barycenter: o.sum / o.weight, weight: o.weight };
     }
   });
 }
-function Ne2(e, n) {
-  let t = {};
+function we2(e, n) {
+  let t = /* @__PURE__ */ new Map();
   e.forEach((o, i) => {
     let s = { indegree: 0, in: [], out: [], vs: [o.v], i };
-    o.barycenter !== void 0 && (s.barycenter = o.barycenter, s.weight = o.weight), t[o.v] = s;
+    o.barycenter !== void 0 && (s.barycenter = o.barycenter, s.weight = o.weight), t.set(o.v, s);
   }), n.edges().forEach((o) => {
-    let i = t[o.v], s = t[o.w];
+    let i = t.get(o.v), s = t.get(o.w);
     i !== void 0 && s !== void 0 && (s.indegree++, i.out.push(s));
   });
-  let r = Object.values(t).filter((o) => !o.indegree);
-  return Vt2(r);
+  let r = Array.from(t.values()).filter((o) => !o.indegree);
+  return Wt2(r);
 }
-function Vt2(e) {
+function Wt2(e) {
   let n = [];
   function t(o) {
     return (i) => {
-      i.merged || (i.barycenter === void 0 || o.barycenter === void 0 || i.barycenter >= o.barycenter) && Yt2(o, i);
+      i.merged || (i.barycenter === void 0 || o.barycenter === void 0 || i.barycenter >= o.barycenter) && Bt2(o, i);
     };
   }
   function r(o) {
@@ -7504,133 +7546,135 @@ function Vt2(e) {
   }
   return n.filter((o) => !o.merged).map((o) => W2(o, ["vs", "i", "barycenter", "weight"]));
 }
-function Yt2(e, n) {
+function Bt2(e, n) {
   let t = 0, r = 0;
   e.weight && (t += e.barycenter * e.weight, r += e.weight), n.weight && (t += n.barycenter * n.weight, r += n.weight), e.vs = n.vs.concat(e.vs), e.barycenter = t / r, e.weight = r, e.i = Math.min(n.i, e.i), n.merged = true;
 }
-function Ge2(e, n, t, r, o) {
-  let i = {}, s = null, a = null, l3 = o;
-  typeof n == "boolean" ? (l3 = n, i = {}) : n && (i = n, s = t != null ? t : null, a = r != null ? r : null);
-  let u = ze2(e, (y2) => Object.hasOwn(y2, "barycenter")), d = u.lhs, c = u.rhs.sort((y2, b) => b.i - y2.i), f2 = [], h2 = 0, g = 0, m = 0;
-  d.sort(Bt2(a, s, !!l3));
-  for (let [y2, b] of Object.entries(i)) {
-    let p = d.findIndex((E) => E.vs[0] === y2);
-    d.splice(p + 1, 0, b);
+function Ne2(e, n, t, r, o) {
+  let i = /* @__PURE__ */ Object.create(null), s = null, a = null, d = o;
+  typeof n == "boolean" ? (d = n, i = /* @__PURE__ */ Object.create(null)) : n && (i = n, s = t != null ? t : null, a = r != null ? r : null);
+  let l3 = ze2(e, (L) => Object.hasOwn(L, "barycenter")), u = l3.lhs, c = l3.rhs.sort((L, b) => b.i - L.i), f2 = [], h2 = 0, p = 0, g = 0;
+  u.sort(Xt2(a, s, !!d));
+  for (let [L, b] of Object.entries(i)) {
+    let E = u.findIndex((m) => m.vs[0] === L);
+    u.splice(E + 1, 0, b);
   }
-  m = Ln(f2, c, m), d.forEach((y2) => {
-    m += y2.vs.length, f2.push(y2.vs), h2 += y2.barycenter * y2.weight, g += y2.weight, m = Ln(f2, c, m);
+  g = En(f2, c, g), u.forEach((L) => {
+    g += L.vs.length, f2.push(L.vs), h2 += L.barycenter * L.weight, p += L.weight, g = En(f2, c, g);
   });
-  let L = { vs: f2.flat(1) };
-  return g && (L.barycenter = h2 / g, L.weight = g), L;
+  let y2 = { vs: f2.flat(1) };
+  return p && (y2.barycenter = h2 / p, y2.weight = p), y2;
 }
-function Ln(e, n, t) {
+function En(e, n, t) {
   let r;
   for (; n.length && (r = n[n.length - 1]).i <= t; ) n.pop(), e.push(r.vs), t++;
   return t;
 }
-function Bt2(e, n, t) {
+function Xt2(e, n, t) {
   return (r, o) => {
     if (r.barycenter < o.barycenter) return -1;
     if (r.barycenter > o.barycenter) return 1;
     if (e && (typeof r.vs[0] == "string" || typeof o.vs[0] == "string")) {
-      let i = e.node(r.vs[0]), s = e.node(o.vs[0]), a = ee2(n, i, s);
+      let i = e.node(r.vs[0]), s = e.node(o.vs[0]), a = Z(n, i, s);
       if (a !== 0) return a;
     }
     return t ? o.i - r.i : r.i - o.i;
   };
 }
-function te2(e, n, t, r, o) {
-  var y2, b, p, E, w, k, _, O, j2, R3, I2;
+function ne2(e, n, t, r, o) {
+  var y2, L, b, E, m, N, _, j2, k, T2, M2;
   let i = null, s = o;
   typeof r == "boolean" ? (s = r, i = null) : r !== void 0 && (i = r);
-  let a = e.children(n), l3 = e.node(n), u = l3 ? l3.borderLeft : void 0, d = l3 ? l3.borderRight : void 0, c = {};
-  u && (a = a.filter((v) => v !== u && v !== d));
-  let f2 = we2(e, a);
-  f2.forEach((v) => {
-    if (e.children(v.v).length) {
-      let { result: x2 } = te2(e, v.v, t, i, s);
-      c[v.v] = x2, Object.hasOwn(x2, "barycenter") && Xt2(v, x2);
+  let a = e.children(n), d = e.node(n), l3 = d ? d.borderLeft : void 0, u = d ? d.borderRight : void 0, c = /* @__PURE__ */ new Map();
+  l3 && (a = a.filter((G) => G !== l3 && G !== u));
+  let f2 = ye2(e, a);
+  f2.forEach((G) => {
+    if (e.children(G.v).length) {
+      let x2 = ne2(e, G.v, t, i, s);
+      c.set(G.v, x2), Object.hasOwn(x2, "barycenter") && Ht2(G, x2);
     }
   });
-  let h2 = Ne2(f2, t);
-  Wt2(h2, c);
-  let g = {}, m = false;
-  for (let v = 0; v < h2.length; v++) for (let x2 = v + 1; x2 < h2.length; x2++) if (!(!h2[v] || !h2[x2] || !((y2 = h2[v]) != null && y2.barycenter) || !((b = h2[x2]) != null && b.barycenter)) && ((p = h2[v]) == null ? void 0 : p.barycenter) === h2[x2].barycenter) {
-    let G = (w = (E = h2[v]) == null ? void 0 : E.vs[0]) != null ? w : "", N = (_ = (k = h2[x2]) == null ? void 0 : k.vs[0]) != null ? _ : "", C = e.node(G), B2 = e.node(N);
-    if (C.dummy === "edge" && B2.dummy === "edge" && ((O = C.edgeObj) == null ? void 0 : O.v) === ((j2 = B2.edgeObj) == null ? void 0 : j2.v) && ((R3 = C.edgeObj) == null ? void 0 : R3.w) === ((I2 = B2.edgeObj) == null ? void 0 : I2.w)) if (C.edgeLabel.reversed) {
-      g[N] = h2[v], h2.splice(v, 1), v--;
+  let h2 = we2(f2, t);
+  zt2(h2, c);
+  let p = /* @__PURE__ */ Object.create(null);
+  for (let G = 0; G < h2.length; G++) for (let x2 = G + 1; x2 < h2.length; x2++) if (!(!h2[G] || !h2[x2] || !((y2 = h2[G]) != null && y2.barycenter) || !((L = h2[x2]) != null && L.barycenter)) && ((b = h2[G]) == null ? void 0 : b.barycenter) === h2[x2].barycenter) {
+    let S2 = (m = (E = h2[G]) == null ? void 0 : E.vs[0]) != null ? m : "", v = (_ = (N = h2[x2]) == null ? void 0 : N.vs[0]) != null ? _ : "", w = e.node(S2), O = e.node(v);
+    if (w.dummy === "edge" && O.dummy === "edge" && ((j2 = w.edgeObj) == null ? void 0 : j2.v) === ((k = O.edgeObj) == null ? void 0 : k.v) && ((T2 = w.edgeObj) == null ? void 0 : T2.w) === ((M2 = O.edgeObj) == null ? void 0 : M2.w)) if (w.edgeLabel.reversed) {
+      p[v] = h2[G], h2.splice(G, 1), G--;
       break;
-    } else g[G] || (g[G] = h2[x2], h2.splice(x2, 1), x2--);
-    else m = true;
+    } else p[S2] || (p[S2] = h2[x2], h2.splice(x2, 1), x2--);
   }
-  let L = Ge2(h2, g, i, e, s);
-  if (u && d) {
-    L.vs = [u, L.vs, d].flat(1);
-    let v = e.predecessors(u);
-    if (v && v.length) {
-      let x2 = e.node(v[0]), G = e.predecessors(d), N = e.node(G[0]);
-      Object.hasOwn(L, "barycenter") || (L.barycenter = 0, L.weight = 0), L.barycenter = (L.barycenter * L.weight + x2.order + N.order) / (L.weight + 2), L.weight += 2;
+  let g = Ne2(h2, p, i, e, s);
+  if (l3 && u) {
+    g.vs = [l3, g.vs, u].flat(1);
+    let G = e.predecessors(l3);
+    if (G && G.length) {
+      let x2 = e.node(G[0]), S2 = e.predecessors(u), v = e.node(S2[0]);
+      Object.hasOwn(g, "barycenter") || (g.barycenter = 0, g.weight = 0), g.barycenter = (g.barycenter * g.weight + x2.order + v.order) / (g.weight + 2), g.weight += 2;
     }
   }
-  return Object.defineProperty(L, "result", { value: L, enumerable: false, configurable: true, writable: true }), Object.defineProperty(L, "usedBias", { value: m, enumerable: false, configurable: true, writable: true }), L;
+  return g;
 }
-function Wt2(e, n) {
+function zt2(e, n) {
   e.forEach((t) => {
-    t.vs = t.vs.flatMap((r) => n[r] ? n[r].vs : r);
+    t.vs = t.vs.flatMap((r) => {
+      let o = n.get(r);
+      return o ? o.vs : r;
+    });
   });
 }
-function Xt2(e, n) {
+function Ht2(e, n) {
   e.barycenter !== void 0 ? (e.barycenter = (e.barycenter * e.weight + n.barycenter * n.weight) / (e.weight + n.weight), e.weight += n.weight) : (e.barycenter = n.barycenter, e.weight = n.weight);
 }
-function ve2(e, n, t, r) {
+function Ge2(e, n, t, r) {
   r || (r = e.nodes());
-  let o = zt2(e), i = new T2({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
+  let o = qt2(e), i = new C({ compound: true }).setGraph({ root: o }).setDefaultNodeLabel((s) => e.node(s));
   return r.forEach((s) => {
-    let a = e.node(s), l3 = e.parent(s);
+    let a = e.node(s), d = e.parent(s);
     if (a.rank === n || a.minRank <= n && n <= a.maxRank) {
-      i.setNode(s), i.setParent(s, l3 || o);
-      let u = e[t](s);
-      u && u.forEach((d) => {
-        let c = d.v === s ? d.w : d.v, f2 = i.edge(c, s), h2 = f2 !== void 0 ? f2.weight : 0;
-        i.setEdge(c, s, { weight: e.edge(d).weight + h2 });
+      i.setNode(s), i.setParent(s, d || o);
+      let l3 = e[t](s);
+      l3 && l3.forEach((u) => {
+        let c = u.v === s ? u.w : u.v, f2 = i.edge(c, s), h2 = f2 !== void 0 ? f2.weight : 0;
+        i.setEdge(c, s, { weight: e.edge(u).weight + h2 });
       }), Object.hasOwn(a, "minRank") && i.setNode(s, { borderLeft: a.borderLeft[n], borderRight: a.borderRight[n] });
     }
   }), i;
 }
-function zt2(e) {
+function qt2(e) {
   let n;
-  for (; e.hasNode(n = $2("_root")); ) ;
+  for (; e.hasNode(n = q("_root")); ) ;
   return n;
 }
-function ke2(e, n, t) {
-  let r = {}, o;
+function ve2(e, n, t) {
+  let r = /* @__PURE__ */ new Map(), o;
   t.forEach((i) => {
-    let s = e.parent(i), a, l3;
+    let s = e.parent(i), a, d;
     for (; s; ) {
-      if (a = e.parent(s), a ? (l3 = r[a], r[a] = s) : (l3 = o, o = s), l3 && l3 !== s) {
-        n.setEdge(l3, s);
+      if (a = e.parent(s), a ? (d = r.get(a), r.set(a, s)) : (d = o, o = s), d && d !== s) {
+        n.setEdge(d, s);
         return;
       }
       s = a;
     }
   });
 }
-function re(e, n = {}, t = null) {
+function te2(e, n = {}, t = null) {
   if (typeof n.customOrder == "function") {
-    n.customOrder(e, re);
+    n.customOrder(e, te2);
     return;
   }
-  let r = de2(e), o = yn(e, D2(1, r + 1), "inEdges"), i = yn(e, D2(r, -1, -1), "outEdges"), s = Le2(e, t);
-  if (wn(e, s), n.disableOptimalOrderHeuristic) return;
-  let a = Number.POSITIVE_INFINITY, l3, u = n.constraints || [];
-  for (let d = 0, c = 0; c < 4; ++d, ++c) {
-    Ht2(d % 2 ? o : i, d % 4 >= 2, u, t), s = P2(e);
-    let f2 = ye2(e, s);
-    f2 < a ? (c = 0, l3 = Object.assign({}, s), a = f2) : f2 === a && (l3 = structuredClone(s));
+  let r = ae2(e), o = Ln(e, D2(1, r + 1), "inEdges"), i = Ln(e, D2(r, -1, -1), "outEdges"), s = Ee2(e, t);
+  if (yn(e, s), n.disableOptimalOrderHeuristic) return;
+  let a = Number.POSITIVE_INFINITY, d, l3 = n.constraints || [];
+  for (let u = 0, c = 0; c < 4; ++u, ++c) {
+    $t2(u % 2 ? o : i, u % 4 >= 2, l3, t), s = P2(e);
+    let f2 = Le2(e, s);
+    f2 < a ? (c = 0, d = Object.assign({}, s), a = f2) : f2 === a && (d = structuredClone(s));
   }
-  wn(e, l3);
+  yn(e, d);
 }
-function yn(e, n, t) {
+function Ln(e, n, t) {
   let r = /* @__PURE__ */ new Map(), o = (i, s) => {
     r.has(i) || r.set(i, []), r.get(i).push(s);
   };
@@ -7639,154 +7683,153 @@ function yn(e, n, t) {
     if (typeof s.rank == "number" && o(s.rank, i), typeof s.minRank == "number" && typeof s.maxRank == "number") for (let a = s.minRank; a <= s.maxRank; a++) a !== s.rank && o(a, i);
   }
   return n.map(function(i) {
-    return ve2(e, i, t, r.get(i) || []);
+    return Ge2(e, i, t, r.get(i) || []);
   });
 }
-function Ht2(e, n, t, r) {
-  let o = true, i = new T2();
-  e.forEach(function(s) {
-    t.forEach((d) => i.setEdge(d.left, d.right));
-    let a = s.graph().root, { result: l3, usedBias: u } = te2(s, a, i, r, o);
-    n && u && (o = !o), l3.vs.forEach((d, c) => s.node(d).order = c), ke2(s, i, l3.vs);
+function $t2(e, n, t, r) {
+  let o = new C();
+  e.forEach(function(i) {
+    t.forEach((d) => o.setEdge(d.left, d.right));
+    let s = i.graph().root, a = ne2(i, s, o, r, n);
+    a.vs.forEach((d, l3) => i.node(d).order = l3), ve2(i, o, a.vs);
   });
 }
-function wn(e, n) {
+function yn(e, n) {
   Object.values(n).forEach((t) => t.forEach((r, o) => e.node(r).order = o));
 }
-function qt2(e, n) {
-  let t = {};
+function Ut2(e, n) {
+  let t = /* @__PURE__ */ Object.create(null);
   function r(o, i) {
-    let s = 0, a = 0, l3 = o.length, u = i[i.length - 1];
-    return i.forEach((d, c) => {
-      let f2 = Ut2(e, d), h2 = f2 ? e.node(f2).order : l3;
-      (f2 || d === u) && (i.slice(a, c + 1).forEach((g) => {
-        let m = e.predecessors(g);
-        m && m.forEach((L) => {
-          let y2 = e.node(L), b = y2.order;
-          (b < s || h2 < b) && !(y2.dummy && e.node(g).dummy) && Gn(t, L, g);
+    let s = 0, a = 0, d = o.length, l3 = i[i.length - 1];
+    return i.forEach((u, c) => {
+      let f2 = Kt2(e, u), h2 = f2 ? e.node(f2).order : d;
+      (f2 || u === l3) && (i.slice(a, c + 1).forEach((p) => {
+        let g = e.predecessors(p);
+        g && g.forEach((y2) => {
+          let L = e.node(y2), b = L.order;
+          (b < s || h2 < b) && !(L.dummy && e.node(p).dummy) && Nn(t, y2, p);
         });
       }), a = c + 1, s = h2);
     }), i;
   }
   return n.length && n.reduce(r), t;
 }
-function $t2(e, n) {
-  let t = {};
+function Jt2(e, n) {
+  let t = /* @__PURE__ */ Object.create(null);
   function r(a) {
-    var l3;
-    return ((l3 = e.node(a)) == null ? void 0 : l3.dummy) === "border";
+    var d;
+    return ((d = e.node(a)) == null ? void 0 : d.dummy) === "border";
   }
   if (!e.nodes().some(r)) return t;
-  function i(a, l3, u, d, c) {
-    D2(l3, u).forEach((f2) => {
+  function i(a, d, l3, u, c) {
+    D2(d, l3).forEach((f2) => {
       let h2 = a[f2];
       if (h2 !== void 0 && e.node(h2).dummy) {
-        let g = e.predecessors(h2);
-        g && g.forEach((m) => {
-          if (m === void 0) return;
-          let L = e.node(m);
-          L.dummy && (L.order < d || L.order > c) && Gn(t, m, h2);
+        let p = e.predecessors(h2);
+        p && p.forEach((g) => {
+          if (g === void 0) return;
+          let y2 = e.node(g);
+          y2.dummy && (y2.order < u || y2.order > c) && Nn(t, g, h2);
         });
       }
     });
   }
-  function s(a, l3) {
-    let u = -1, d = -1, c = 0;
-    return l3.forEach((f2, h2) => {
+  function s(a, d) {
+    let l3 = -1, u = -1, c = 0;
+    return d.forEach((f2, h2) => {
       if (r(f2)) {
-        let g = e.predecessors(f2);
-        if (g && g.length) {
-          let m = g[0];
-          if (m === void 0) return;
-          d = e.node(m).order, i(l3, c, h2, u, d), c = h2, u = d;
+        let p = e.predecessors(f2);
+        if (p && p.length) {
+          let g = p[0];
+          if (g === void 0) return;
+          u = e.node(g).order, i(d, c, h2, l3, u), c = h2, l3 = u;
         }
       }
-      i(l3, c, l3.length, d, a.length);
-    }), l3;
+      i(d, c, d.length, u, a.length);
+    }), d;
   }
   return n.length && n.reduce(s), t;
 }
-function Ut2(e, n) {
+function Kt2(e, n) {
   if (e.node(n).dummy) {
     let t = e.predecessors(n);
     if (t) return t.find((r) => e.node(r).dummy);
   }
 }
-function Gn(e, n, t) {
+function Nn(e, n, t) {
   if (n > t) {
     let o = n;
     n = t, t = o;
   }
-  let r = e[n];
-  r || (e[n] = r = {}), r[t] = true;
+  let r = Object.hasOwn(e, n) ? e[n] : void 0;
+  r || (r = /* @__PURE__ */ Object.create(null), Object.defineProperty(e, n, { value: r, writable: true, enumerable: true, configurable: true })), r[t] = true;
 }
-function Jt2(e, n, t) {
+function Qt2(e, n, t) {
   if (n > t) {
     let o = n;
     n = t, t = o;
   }
-  let r = e[n];
+  let r = Object.hasOwn(e, n) ? e[n] : void 0;
   return r !== void 0 && Object.hasOwn(r, t);
 }
-function Kt2(e, n, t, r, o) {
-  let i = {}, s = {}, a = {};
-  return n.forEach((l3) => {
-    l3.forEach((u, d) => {
-      i[u] = u, s[u] = u, a[u] = d;
+function Zt2(e, n, t, r, o) {
+  let i = /* @__PURE__ */ Object.create(null), s = /* @__PURE__ */ Object.create(null), a = /* @__PURE__ */ new Map();
+  return n.forEach((d) => {
+    d.forEach((l3, u) => {
+      i[l3] = l3, s[l3] = l3, a.set(l3, u);
     });
-  }), n.forEach((l3) => {
-    let u = -1, d = -1, c = false, f2 = l3, h2 = l3.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
-    h2 > 0 && (f2 = [l3[h2], ...l3.slice(0, h2), ...l3.slice(h2 + 1)], c = true), f2.forEach((g) => {
-      var L;
-      let m = r(g);
-      if (m && m.length) {
-        o != null && o.includes(g) && (m = m.filter((p) => Nn(p, e, o)));
-        let y2 = m.sort((p, E) => {
-          let w = a[p], k = a[E];
-          return (w !== void 0 ? w : 0) - (k !== void 0 ? k : 0);
-        }), b = (y2.length - 1) / 2;
-        for (let p = Math.floor(b), E = Math.ceil(b); p <= E; ++p) {
-          let w = y2[p];
-          if (w === void 0) continue;
-          let k = a[w];
-          if (k !== void 0 && s[g] === g && u < k && a[w] !== d && !Jt2(t, g, w)) {
-            let _ = i[w];
-            _ !== void 0 && (s[w] = g, s[g] = i[g] = _, u = k, c && (u = -1, d = (L = a[w]) != null ? L : -1, c = false));
+  }), n.forEach((d) => {
+    let l3 = -1, u = -1, c = false, f2 = d, h2 = d.findIndex((p) => (o == null ? void 0 : o.includes(p)) || wn(p, e, o));
+    h2 > 0 && (f2 = [d[h2], ...d.slice(0, h2), ...d.slice(h2 + 1)], c = true), f2.forEach((p) => {
+      let g = r(p);
+      if (g && g.length) {
+        o != null && o.includes(p) && (g = g.filter((b) => wn(b, e, o)));
+        let y2 = g.sort((b, E) => {
+          let m = a.get(b), N = a.get(E);
+          return (m !== void 0 ? m : 0) - (N !== void 0 ? N : 0);
+        }), L = (y2.length - 1) / 2;
+        for (let b = Math.floor(L), E = Math.ceil(L); b <= E; ++b) {
+          let m = y2[b];
+          if (m === void 0) continue;
+          let N = a.get(m);
+          if (N !== void 0 && s[p] === p && l3 < N && N !== u && !Qt2(t, p, m)) {
+            let _ = i[m];
+            _ !== void 0 && (s[m] = p, s[p] = i[p] = _, l3 = N, c && (l3 = -1, u = N, c = false));
           }
         }
       }
     });
   }), { root: i, align: s };
 }
-function Qt2(e, n, t, r, o = false) {
-  let i = {}, s = Zt2(e, n, t, o), a = o ? "borderLeft" : "borderRight";
-  function l3(h2, g) {
-    let m = s.nodes().slice(), L = {}, y2 = m.pop();
-    for (; y2; ) {
-      if (L[y2]) h2(y2);
+function er(e, n, t, r, o = false) {
+  let i = /* @__PURE__ */ Object.create(null), s = nr(e, n, t, o), a = o ? "borderLeft" : "borderRight";
+  function d(h2, p) {
+    let g = s.nodes().slice(), y2 = /* @__PURE__ */ new Set(), L = g.pop();
+    for (; L; ) {
+      if (y2.has(L)) h2(L);
       else {
-        L[y2] = true, m.push(y2);
-        for (let b of g(y2)) m.push(b);
+        y2.add(L), g.push(L);
+        for (let b of p(L)) g.push(b);
       }
-      y2 = m.pop();
+      L = g.pop();
     }
   }
-  function u(h2) {
-    let g = s.inEdges(h2);
-    g ? i[h2] = g.reduce((m, L) => {
-      var p;
-      let y2 = (p = i[L.v]) != null ? p : 0, b = s.edge(L);
-      return Math.max(m, y2 + (b !== void 0 ? b : 0));
+  function l3(h2) {
+    let p = s.inEdges(h2);
+    p ? i[h2] = p.reduce((g, y2) => {
+      var E;
+      let L = (E = i[y2.v]) != null ? E : 0, b = s.edge(y2);
+      return Math.max(g, L + (b !== void 0 ? b : 0));
     }, 0) : i[h2] = 0;
   }
-  function d(h2) {
-    let g = s.outEdges(h2), m = Number.POSITIVE_INFINITY;
-    g && (m = g.reduce((y2, b) => {
-      let p = i[b.w], E = s.edge(b);
-      return Math.min(y2, (p !== void 0 ? p : 0) - (E !== void 0 ? E : 0));
+  function u(h2) {
+    let p = s.outEdges(h2), g = Number.POSITIVE_INFINITY;
+    p && (g = p.reduce((L, b) => {
+      let E = i[b.w], m = s.edge(b);
+      return Math.min(L, (E !== void 0 ? E : 0) - (m !== void 0 ? m : 0));
     }, Number.POSITIVE_INFINITY));
-    let L = e.node(h2);
-    m !== Number.POSITIVE_INFINITY && L.borderType !== a && (i[h2] = Math.max(i[h2] !== void 0 ? i[h2] : 0, m));
+    let y2 = e.node(h2);
+    g !== Number.POSITIVE_INFINITY && y2.borderType !== a && (i[h2] = Math.max(i[h2] !== void 0 ? i[h2] : 0, g));
   }
   function c(h2) {
     return s.predecessors(h2) || [];
@@ -7794,106 +7837,106 @@ function Qt2(e, n, t, r, o = false) {
   function f2(h2) {
     return s.successors(h2) || [];
   }
-  return l3(u, c), l3(d, f2), Object.keys(r).forEach((h2) => {
-    var m;
-    let g = t[h2];
-    g !== void 0 && (i[h2] = (m = i[g]) != null ? m : 0);
+  return d(l3, c), d(u, f2), Object.keys(r).forEach((h2) => {
+    var g;
+    let p = Object.hasOwn(t, h2) ? t[h2] : void 0;
+    p !== void 0 && (i[h2] = (g = i[p]) != null ? g : 0);
   }), i;
 }
-function Zt2(e, n, t, r) {
-  let o = new T2(), i = e.graph(), s = rr(i.nodesep, i.edgesep, r);
+function nr(e, n, t, r) {
+  let o = new C(), i = e.graph(), s = ir(i.nodesep, i.edgesep, r);
   return n.forEach((a) => {
-    let l3;
-    a.forEach((u) => {
-      let d = t[u];
-      if (d !== void 0) {
-        if (o.setNode(d), l3 !== void 0) {
-          let c = t[l3];
+    let d;
+    a.forEach((l3) => {
+      let u = Object.hasOwn(t, l3) ? t[l3] : void 0;
+      if (u !== void 0) {
+        if (o.setNode(u), d !== void 0) {
+          let c = Object.hasOwn(t, d) ? t[d] : void 0;
           if (c !== void 0) {
-            let f2 = o.edge(c, d);
-            o.setEdge(c, d, Math.max(s(e, u, l3), f2 || 0));
+            let f2 = o.edge(c, u);
+            o.setEdge(c, u, Math.max(s(e, l3, d), f2 || 0));
           }
         }
-        l3 = u;
+        d = l3;
       }
     });
   }), o;
 }
-function er(e, n) {
+function tr(e, n) {
   return Object.values(n).reduce((t, r) => {
     let o = Number.NEGATIVE_INFINITY, i = Number.POSITIVE_INFINITY;
-    Object.entries(r).forEach(([a, l3]) => {
-      let u = or(e, a) / 2;
-      o = Math.max(l3 + u, o), i = Math.min(l3 - u, i);
+    Object.entries(r).forEach(([a, d]) => {
+      let l3 = sr(e, a) / 2;
+      o = Math.max(d + l3, o), i = Math.min(d - l3, i);
     });
     let s = o - i;
     return s < t[0] && (t = [s, r]), t;
   }, [Number.POSITIVE_INFINITY, null])[1];
 }
-function nr(e, n) {
-  let t = Object.values(n), r = S2(Math.min, t), o = S2(Math.max, t);
+function rr(e, n) {
+  let t = Object.values(n), r = R(Math.min, t), o = R(Math.max, t);
   ["u", "d"].forEach((i) => {
     ["l", "r"].forEach((s) => {
-      let a = i + s, l3 = e[a];
-      if (!l3 || l3 === n) return;
-      let u = Object.values(l3), d = r - S2(Math.min, u);
-      s !== "l" && (d = o - S2(Math.max, u)), d && (e[a] = X2(l3, (c) => c + d));
+      let a = i + s, d = e[a];
+      if (!d || d === n) return;
+      let l3 = Object.values(d), u = r - R(Math.min, l3);
+      s !== "l" && (u = o - R(Math.max, l3)), u && (e[a] = B2(d, (c) => c + u));
     });
   });
 }
-function tr(e, n = void 0) {
+function or(e, n = void 0) {
   let t = e.ul;
-  return t ? X2(t, (r, o) => {
+  return t ? B2(t, (r, o) => {
     var s, a;
     if (n) {
-      let l3 = n.toLowerCase(), u = e[l3];
-      if (u && u[o] !== void 0) return u[o];
+      let d = n.toLowerCase(), l3 = e[d];
+      if (l3 && Object.hasOwn(l3, o) && l3[o] !== void 0) return l3[o];
     }
-    let i = Object.values(e).map((l3) => {
-      let u = l3[o];
-      return u !== void 0 ? u : 0;
-    }).sort((l3, u) => l3 - u);
+    let i = Object.values(e).map((d) => {
+      let l3 = Object.hasOwn(d, o) ? d[o] : void 0;
+      return l3 !== void 0 ? l3 : 0;
+    }).sort((d, l3) => d - l3);
     return (((s = i[1]) != null ? s : 0) + ((a = i[2]) != null ? a : 0)) / 2;
-  }) : {};
+  }) : /* @__PURE__ */ Object.create(null);
 }
-function vn(e, n) {
-  let t = P2(e), r = Object.assign(qt2(e, t), $t2(e, t)), o = {}, i;
+function Gn(e, n) {
+  let t = P2(e), r = Object.assign(Ut2(e, t), Jt2(e, t)), o = {}, i;
   ["u", "d"].forEach((a) => {
-    i = a === "u" ? t : Object.values(t).reverse(), ["l", "r"].forEach((l3) => {
-      l3 === "r" && (i = i.map((f2) => Object.values(f2).reverse()));
-      let d = Kt2(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = Qt2(e, i, d.root, d.align, l3 === "r");
-      l3 === "r" && (c = X2(c, (f2) => -f2)), o[a + l3] = c;
+    i = a === "u" ? t : Object.values(t).reverse(), ["l", "r"].forEach((d) => {
+      d === "r" && (i = i.map((f2) => Object.values(f2).reverse()));
+      let u = Zt2(e, i, r, (f2) => (a === "u" ? e.predecessors(f2) : e.successors(f2)) || [], n), c = er(e, i, u.root, u.align, d === "r");
+      d === "r" && (c = B2(c, (f2) => -f2)), o[a + d] = c;
     });
   });
-  let s = er(e, o);
-  return nr(o, s), tr(o, e.graph().align);
+  let s = tr(e, o);
+  return rr(o, s), or(o, e.graph().align);
 }
-function rr(e, n, t) {
+function ir(e, n, t) {
   return (r, o, i) => {
-    let s = r.node(o), a = r.node(i), l3 = 0, u;
-    if (l3 += s.width / 2, Object.hasOwn(s, "labelpos")) switch (s.labelpos.toLowerCase()) {
+    let s = r.node(o), a = r.node(i), d = 0, l3;
+    if (d += s.width / 2, Object.hasOwn(s, "labelpos")) switch (s.labelpos.toLowerCase()) {
       case "l":
-        u = -s.width / 2;
+        l3 = -s.width / 2;
         break;
       case "r":
-        u = s.width / 2;
+        l3 = s.width / 2;
         break;
     }
-    if (u && (l3 += t ? u : -u), u = void 0, l3 += (s.dummy ? n : e) / 2, l3 += (a.dummy ? n : e) / 2, l3 += a.width / 2, Object.hasOwn(a, "labelpos")) switch (a.labelpos.toLowerCase()) {
+    if (l3 && (d += t ? l3 : -l3), l3 = void 0, d += (s.dummy ? n : e) / 2, d += (a.dummy ? n : e) / 2, d += a.width / 2, Object.hasOwn(a, "labelpos")) switch (a.labelpos.toLowerCase()) {
       case "l":
-        u = a.width / 2;
+        l3 = a.width / 2;
         break;
       case "r":
-        u = -a.width / 2;
+        l3 = -a.width / 2;
         break;
     }
-    return u && (l3 += t ? u : -u), l3;
+    return l3 && (d += t ? l3 : -l3), d;
   };
 }
-function or(e, n) {
+function sr(e, n) {
   return e.node(n).width;
 }
-function Nn(e, n, t) {
+function wn(e, n, t) {
   var s;
   if (!t) return false;
   let r = (s = n.node(e)) == null ? void 0 : s.edgeObj;
@@ -7901,28 +7944,28 @@ function Nn(e, n, t) {
   let o = t.indexOf(r == null ? void 0 : r.v), i = t.indexOf(r == null ? void 0 : r.w);
   return o !== -1 && i !== -1 && o === (i + 1) % t.length || o === (i - 1) % t.length;
 }
-function kn2(e, n) {
-  e = Z(e), ir(e), Object.entries(vn(e, n)).forEach(([t, r]) => e.node(t).x = r);
+function vn(e, n) {
+  e = Q2(e), ar(e), Object.entries(Gn(e, n)).forEach(([t, r]) => e.node(t).x = r);
 }
-function ir(e) {
+function ar(e) {
   let n = P2(e), t = e.graph(), r = t.ranksep, o = t.rankalign, i = 0;
   n.forEach((s) => {
-    let a = s.reduce((l3, u) => {
+    let a = s.reduce((d, l3) => {
       var c;
-      let d = (c = e.node(u).height) != null ? c : 0;
-      return l3 > d ? l3 : d;
+      let u = (c = e.node(l3).height) != null ? c : 0;
+      return d > u ? d : u;
     }, 0);
-    s.forEach((l3) => {
-      let u = e.node(l3);
-      o === "top" ? u.y = i + u.height / 2 : o === "bottom" ? u.y = i + a - u.height / 2 : u.y = i + a / 2;
+    s.forEach((d) => {
+      let l3 = e.node(d);
+      o === "top" ? l3.y = i + l3.height / 2 : o === "bottom" ? l3.y = i + a - l3.height / 2 : l3.y = i + a / 2;
     }), i += a + r;
   });
 }
-var xn2 = /* @__PURE__ */ new WeakMap();
+var kn2 = /* @__PURE__ */ new WeakMap();
 function Oe2(e, n = {}) {
-  return In(e, q, n), e;
+  return Sn(e, H, n), e;
 }
-function _n(e, n, t) {
+function xn2(e, n, t) {
   let r = n;
   for (; r !== void 0; ) {
     let o = e.parent(r);
@@ -7930,115 +7973,115 @@ function _n(e, n, t) {
     r = o;
   }
 }
-function In(e, n, t) {
-  var y2;
-  let r = e.nodes().filter((b) => e.children(b).length), o = {};
+function Sn(e, n, t) {
+  var L;
+  let r = e.nodes().filter((b) => e.children(b).length), o = /* @__PURE__ */ new Map();
   r.forEach((b) => {
-    let p = e.node(b);
-    if (p && p.rankdir) {
-      let E = new T2({ multigraph: true, compound: true });
-      E.setGraph({ rankdir: p.rankdir });
-      let w = e.children(b);
-      w.forEach((G) => {
-        let N = { ...e.node(G) };
-        E.setNode(G, N);
-        let C = e.parent(G);
-        C && C !== b && w.includes(C) && E.setParent(G, C);
+    let E = e.node(b);
+    if (E && E.rankdir) {
+      let m = new C({ multigraph: true, compound: true });
+      m.setGraph({ rankdir: E.rankdir });
+      let N = e.children(b);
+      N.forEach((v) => {
+        let w = { ...e.node(v) };
+        m.setNode(v, w);
+        let O = e.parent(v);
+        O && O !== b && N.includes(O) && m.setParent(v, O);
       });
-      let k = /* @__PURE__ */ new Set();
-      e.edges().forEach((G) => {
-        let N = _n(e, G.v, b), C = _n(e, G.w, b);
-        if (N === G.v && C === G.w) E.setEdge(G, { ...e.edge(G) });
-        else if (N && C && N !== C) {
-          let B2 = `${N}\0${C}`;
-          k.has(B2) || (k.add(B2), E.setEdge(N, C, { ...e.edge(G) }));
+      let _ = /* @__PURE__ */ new Set();
+      e.edges().forEach((v) => {
+        let w = xn2(e, v.v, b), O = xn2(e, v.w, b);
+        if (w === v.v && O === v.w) m.setEdge(v, { ...e.edge(v) });
+        else if (w && O && w !== O) {
+          let je2 = `${w}\0${O}`;
+          _.has(je2) || (_.add(je2), m.setEdge(w, O, { ...e.edge(v) }));
         }
-      }), In(E, n, t);
-      let _ = Rn(E);
-      Cn(_, n, t, null), Tn(E, _);
-      let O = 1 / 0, j2 = 1 / 0, R3 = -1 / 0, I2 = -1 / 0;
-      E.nodes().forEach((G) => {
-        if (G === b) return;
-        let N = E.node(G);
-        N && typeof N.x == "number" && typeof N.y == "number" && typeof N.width == "number" && typeof N.height == "number" && (O = Math.min(O, N.x - N.width / 2), R3 = Math.max(R3, N.x + N.width / 2), j2 = Math.min(j2, N.y - N.height / 2), I2 = Math.max(I2, N.y + N.height / 2));
-      }), (!isFinite(O) || !isFinite(j2) || !isFinite(R3) || !isFinite(I2)) && (O = j2 = 0, R3 = I2 = 0);
-      let v = R3 - O, x2 = I2 - j2;
-      o[b] = { minX: O, minY: j2, maxX: R3, maxY: I2, width: v, height: x2, offsetX: O, offsetY: j2 }, p._dagreClusterSubgraph = E;
+      }), Sn(m, n, t);
+      let j2 = Tn(m);
+      _n(j2, n, t, null), jn(m, j2);
+      let k = 1 / 0, T2 = 1 / 0, M2 = -1 / 0, G = -1 / 0;
+      m.nodes().forEach((v) => {
+        if (v === b) return;
+        let w = m.node(v);
+        w && typeof w.x == "number" && typeof w.y == "number" && typeof w.width == "number" && typeof w.height == "number" && (k = Math.min(k, w.x - w.width / 2), M2 = Math.max(M2, w.x + w.width / 2), T2 = Math.min(T2, w.y - w.height / 2), G = Math.max(G, w.y + w.height / 2));
+      }), (!isFinite(k) || !isFinite(T2) || !isFinite(M2) || !isFinite(G)) && (k = T2 = 0, M2 = G = 0);
+      let x2 = M2 - k, S2 = G - T2;
+      o.set(b, { minX: k, minY: T2, maxX: M2, maxY: G, width: x2, height: S2, offsetX: k, offsetY: T2 }), E._dagreClusterSubgraph = m;
     }
   });
   let i = [], s = (b) => {
-    let p = [], E = (e.children(b) || []).filter((w) => w !== b);
-    for (; E.length > 0; ) {
-      let w = E.shift();
-      p.push(w), (e.children(w) || []).filter((k) => k !== w).forEach((k) => E.push(k));
+    let E = [], m = (e.children(b) || []).filter((N) => N !== b);
+    for (; m.length > 0; ) {
+      let N = m.shift();
+      E.push(N), (e.children(N) || []).filter((_) => _ !== N).forEach((_) => m.push(_));
     }
-    return p;
+    return E;
   }, a = /* @__PURE__ */ new Map();
   r.forEach((b) => {
-    let p = e.node(b);
-    p && p.rankdir && o[b] && a.set(b, (e.children(b) || []).filter((E) => E !== b));
+    let E = e.node(b);
+    E && E.rankdir && o.has(b) && a.set(b, (e.children(b) || []).filter((m) => m !== b));
   });
-  let l3 = new Set([...a.values()].flat()), u = /* @__PURE__ */ new Map();
-  a.forEach((b, p) => {
-    l3.has(p) || u.set(p, s(p));
+  let d = new Set([...a.values()].flat()), l3 = /* @__PURE__ */ new Map();
+  a.forEach((b, E) => {
+    d.has(E) || l3.set(E, s(E));
   });
-  let d = new Set([...u.values()].flat()), c = (b) => {
-    for (let [p, E] of u) if (E.includes(b)) return p;
+  let u = new Set([...l3.values()].flat()), c = (b) => {
+    for (let [E, m] of l3) if (m.includes(b)) return E;
     return b;
   }, f2 = [];
   e.edges().forEach((b) => {
-    (d.has(b.v) || d.has(b.w)) && f2.push({ edge: b, label: e.edge(b) });
+    (u.has(b.v) || u.has(b.w)) && f2.push({ edge: b, label: e.edge(b) });
   });
   let h2 = /* @__PURE__ */ new Map();
-  d.forEach((b) => {
-    let p = e.parent(b);
-    h2.set(b, typeof p == "string" ? p : void 0);
-  }), u.forEach((b, p) => {
-    let E = e.node(p), w = [];
-    b.forEach((O) => {
-      let j2 = e.node(O);
-      j2 && (w.push({ id: O, node: j2, parent: h2.get(O) }), e.removeNode(O));
+  u.forEach((b) => {
+    let E = e.parent(b);
+    h2.set(b, typeof E == "string" ? E : void 0);
+  }), l3.forEach((b, E) => {
+    let m = e.node(E), N = [];
+    b.forEach((k) => {
+      let T2 = e.node(k);
+      T2 && (N.push({ id: k, node: T2, parent: h2.get(k) }), e.removeNode(k));
     });
-    let k = f2.filter(({ edge: O }) => b.includes(O.v) || b.includes(O.w)), _ = o[p];
-    E && (i.push({ clusterId: p, subgraph: E._dagreClusterSubgraph, bounds: _, children: b, removedNodes: w, removedEdges: k }), E.width = _.width, E.height = _.height);
+    let _ = f2.filter(({ edge: k }) => b.includes(k.v) || b.includes(k.w)), j2 = o.get(E);
+    m && (i.push({ clusterId: E, subgraph: m._dagreClusterSubgraph, bounds: j2, children: b, removedNodes: N, removedEdges: _ }), m.width = j2.width, m.height = j2.height);
   });
-  let g = /* @__PURE__ */ new Set();
-  f2.forEach(({ edge: b, label: p }) => {
-    let E = c(b.v), w = c(b.w);
-    if (E !== w && e.hasNode(E) && e.hasNode(w)) {
-      let k = `${E}\0${w}`;
-      g.has(k) || (g.add(k), e.setEdge(E, w, { ...p, width: 0, height: 0 }));
+  let p = /* @__PURE__ */ new Set();
+  f2.forEach(({ edge: b, label: E }) => {
+    let m = c(b.v), N = c(b.w);
+    if (m !== N && e.hasNode(m) && e.hasNode(N)) {
+      let _ = `${m}\0${N}`;
+      !p.has(_) && !e.hasEdge(m, N) && (p.add(_), e.setEdge(m, N, { ...E, width: 0, height: 0 }));
     }
   });
-  let m = Rn(e), L = Cn(m, n, t, (y2 = xn2.get(e)) != null ? y2 : null);
-  xn2.set(e, L), Tn(e, m), g.forEach((b) => {
-    let p = b.indexOf("\0"), E = b.slice(0, p), w = b.slice(p + 1);
-    e.hasEdge(E, w) && e.removeEdge(E, w);
-  }), i.forEach(({ clusterId: b, subgraph: p, bounds: E, removedNodes: w, removedEdges: k }) => {
-    var v, x2;
-    let _ = e.node(b), O = (v = _ == null ? void 0 : _.x) != null ? v : 0, j2 = (x2 = _ == null ? void 0 : _.y) != null ? x2 : 0, R3 = (E.minX + E.maxX) / 2, I2 = (E.minY + E.maxY) / 2;
-    w.forEach(({ id: G, node: N, parent: C }) => {
-      e.setNode(G, N), C !== void 0 && e.setParent(G, C);
-    }), k.forEach(({ edge: G, label: N }) => {
-      e.setEdge(G, N);
-    }), p.nodes().forEach((G) => {
-      if (G === b) return;
-      let N = p.node(G), C = e.node(G);
-      C && N && typeof N.x == "number" && typeof N.y == "number" && (C.x = O + (N.x - R3), C.y = j2 + (N.y - I2));
-    }), On(e, p, O - R3, j2 - I2), delete _._dagreClusterSubgraph;
+  let g = Tn(e), y2 = _n(g, n, t, (L = kn2.get(e)) != null ? L : null);
+  kn2.set(e, y2), jn(e, g), p.forEach((b) => {
+    let E = b.indexOf("\0"), m = b.slice(0, E), N = b.slice(E + 1);
+    e.hasEdge(m, N) && e.removeEdge(m, N);
+  }), i.forEach(({ clusterId: b, subgraph: E, bounds: m, removedNodes: N, removedEdges: _ }) => {
+    var x2, S2;
+    let j2 = e.node(b), k = (x2 = j2 == null ? void 0 : j2.x) != null ? x2 : 0, T2 = (S2 = j2 == null ? void 0 : j2.y) != null ? S2 : 0, M2 = (m.minX + m.maxX) / 2, G = (m.minY + m.maxY) / 2;
+    N.forEach(({ id: v, node: w, parent: O }) => {
+      e.setNode(v, w), O !== void 0 && e.setParent(v, O);
+    }), _.forEach(({ edge: v, label: w }) => {
+      e.setEdge(v, w);
+    }), E.nodes().forEach((v) => {
+      if (v === b) return;
+      let w = E.node(v), O = e.node(v);
+      O && w && typeof w.x == "number" && typeof w.y == "number" && (O.x = k + (w.x - M2), O.y = T2 + (w.y - G));
+    }), On(e, E, k - M2, T2 - G), delete j2._dagreClusterSubgraph;
   }), r.forEach((b) => {
-    var w, k;
-    let p = e.node(b), E = o[b];
-    if (p && p.rankdir && p._dagreClusterSubgraph && E) {
-      let _ = p._dagreClusterSubgraph, O = (w = p.x) != null ? w : 0, j2 = (k = p.y) != null ? k : 0, R3 = (E.minX + E.maxX) / 2, I2 = (E.minY + E.maxY) / 2;
-      _.nodes().forEach((v) => {
-        if (v === b) return;
-        let x2 = _.node(v), G = e.node(v);
-        if (G && x2 && typeof x2.x == "number" && typeof x2.y == "number") {
-          let N = x2.x - R3, C = x2.y - I2;
-          G.x = O + N, G.y = j2 + C;
+    var N, _;
+    let E = e.node(b), m = o.get(b);
+    if (E && E.rankdir && E._dagreClusterSubgraph && m) {
+      let j2 = E._dagreClusterSubgraph, k = (N = E.x) != null ? N : 0, T2 = (_ = E.y) != null ? _ : 0, M2 = (m.minX + m.maxX) / 2, G = (m.minY + m.maxY) / 2;
+      j2.nodes().forEach((x2) => {
+        if (x2 === b) return;
+        let S2 = j2.node(x2), v = e.node(x2);
+        if (v && S2 && typeof S2.x == "number" && typeof S2.y == "number") {
+          let w = S2.x - M2, O = S2.y - G;
+          v.x = k + w, v.y = T2 + O;
         }
-      }), On(e, _, O - R3, j2 - I2), delete p._dagreClusterSubgraph;
+      }), On(e, j2, k - M2, T2 - G), delete E._dagreClusterSubgraph;
     }
   });
 }
@@ -8049,14 +8092,14 @@ function On(e, n, t, r) {
     s.points = i.points.map((a) => ({ x: a.x + t, y: a.y + r })), Object.hasOwn(i, "x") && (s.x = i.x + t, s.y = i.y + r);
   });
 }
-function Cn(e, n, t, r = null) {
-  var l3, u;
-  let o = (t == null ? void 0 : t.useDynamic) !== false, i = o && (l3 = r == null ? void 0 : r.graph) != null ? l3 : null, s = o && (u = r == null ? void 0 : r.rawNodes) != null ? u : null;
-  n("    makeSpaceForEdgeLabels", () => hr(e)), n("    removeSelfEdges", () => Nr(e)), n("    acyclic", () => Ue2(e, i)), n("    nestingGraph.run", () => un2(e)), n("    rank", () => dn2(Z(e))), n("    injectEdgeLabelProxies", () => br(e)), n("    removeEmptyRanks", () => We2(e)), n("    nestingGraph.cleanup", () => fn2(e)), n("    normalizeRanks", () => Be2(e)), n("    assignRankMinMax", () => gr2(e)), n("    removeEdgeLabelProxies", () => pr2(e)), n("    normalize.run", () => Ke2(e)), n("    parentDummyChains", () => ln2(e)), n("    addBorderSegments", () => bn(e)), n("    order", () => re(e, t, s)), n("    insertSelfEdges", () => Gr(e)), n("    adjustCoordinateSystem", () => pn2(e)), n("    position", () => kn2(e, t.corePath)), n("    positionSelfEdges", () => vr(e));
-  let a = JSON.parse(JSON.stringify(e._nodes));
-  return n("    removeBorderNodes", () => wr(e)), n("    normalize.undo", () => Qe2(e)), n("    fixupEdgeLabelCoords", () => Lr(e)), n("    undoCoordinateSystem", () => mn2(e)), n("    translateGraph", () => mr(e)), n("    assignNodeIntersects", () => Er(e)), n("    reversePoints", () => yr(e)), n("    acyclic.undo", () => Je2(e)), { graph: e, rawNodes: a };
+function _n(e, n, t, r = null) {
+  var d, l3;
+  let o = (t == null ? void 0 : t.useDynamic) !== false, i = o && (d = r == null ? void 0 : r.graph) != null ? d : null, s = o && (l3 = r == null ? void 0 : r.rawNodes) != null ? l3 : null;
+  n("    makeSpaceForEdgeLabels", () => gr2(e)), n("    removeSelfEdges", () => vr(e)), n("    acyclic", () => $e2(e, i)), n("    nestingGraph.run", () => ln2(e)), n("    rank", () => an2(Q2(e))), n("    injectEdgeLabelProxies", () => pr2(e)), n("    removeEmptyRanks", () => Be2(e)), n("    nestingGraph.cleanup", () => cn2(e)), n("    normalizeRanks", () => We2(e)), n("    assignRankMinMax", () => mr(e)), n("    removeEdgeLabelProxies", () => Er(e)), n("    normalize.run", () => Je2(e)), n("    parentDummyChains", () => dn2(e)), n("    addBorderSegments", () => hn2(e)), n("    order", () => te2(e, t, s)), n("    insertSelfEdges", () => kr(e)), n("    adjustCoordinateSystem", () => gn2(e)), n("    position", () => vn(e, t.corePath)), n("    positionSelfEdges", () => xr(e));
+  let a = Object.assign(/* @__PURE__ */ Object.create(null), JSON.parse(JSON.stringify(e._nodes)));
+  return n("    removeBorderNodes", () => Gr(e)), n("    normalize.undo", () => Ke2(e)), n("    fixupEdgeLabelCoords", () => wr(e)), n("    undoCoordinateSystem", () => pn2(e)), n("    translateGraph", () => Lr(e)), n("    assignNodeIntersects", () => yr(e)), n("    reversePoints", () => Nr(e)), n("    acyclic.undo", () => Ue2(e)), { graph: e, rawNodes: a };
 }
-function Tn(e, n) {
+function jn(e, n) {
   e.nodes().forEach((t) => {
     let r = e.node(t), o = n.node(t);
     r && (r.x = o.x, r.y = o.y, r.order = o.order, r.rank = o.rank, n.children(t).length && (r.width = o.width, r.height = o.height));
@@ -8065,29 +8108,29 @@ function Tn(e, n) {
     r.points = o.points, Object.hasOwn(o, "x") && (r.x = o.x, r.y = o.y);
   }), e.graph().width = n.graph().width, e.graph().height = n.graph().height;
 }
-var sr = ["nodesep", "edgesep", "ranksep", "marginx", "marginy"];
-var ar = { ranksep: 50, edgesep: 20, nodesep: 50, rankdir: "TB", rankalign: "center" };
-var dr2 = ["acyclicer", "ranker", "rankdir", "align", "rankalign"];
-var lr2 = ["width", "height", "rank"];
-var jn = { width: 0, height: 0 };
-var ur2 = ["minlen", "weight", "width", "height", "labeloffset"];
-var cr2 = { minlen: 1, weight: 1, width: 0, height: 0, labeloffset: 10, labelpos: "r" };
-var fr = ["labelpos"];
-function Rn(e) {
-  let n = new T2({ multigraph: true, compound: true }), t = _e2(e.graph());
-  return n.setGraph(Object.assign({}, ar, xe2(t, sr), W2(t, dr2))), e.nodes().forEach((r) => {
-    let o = _e2(e.node(r)), i = xe2(o, lr2);
-    Object.keys(jn).forEach((a) => {
-      i[a] === void 0 && (i[a] = jn[a]);
+var dr2 = ["nodesep", "edgesep", "ranksep", "marginx", "marginy"];
+var lr2 = { ranksep: 50, edgesep: 20, nodesep: 50, rankdir: "TB", rankalign: "center" };
+var ur2 = ["acyclicer", "ranker", "rankdir", "align", "rankalign"];
+var cr2 = ["width", "height", "rank"];
+var Cn = { width: 0, height: 0 };
+var fr = ["minlen", "weight", "width", "height", "labeloffset"];
+var hr = { minlen: 1, weight: 1, width: 0, height: 0, labeloffset: 10, labelpos: "r" };
+var br = ["labelpos"];
+function Tn(e) {
+  let n = new C({ multigraph: true, compound: true }), t = xe2(e.graph());
+  return n.setGraph(Object.assign({}, lr2, ke2(t, dr2), W2(t, ur2))), e.nodes().forEach((r) => {
+    let o = xe2(e.node(r)), i = ke2(o, cr2);
+    Object.keys(Cn).forEach((a) => {
+      i[a] === void 0 && (i[a] = Cn[a]);
     }), n.setNode(r, i);
     let s = e.parent(r);
     s !== void 0 && n.setParent(r, s);
   }), e.edges().forEach((r) => {
-    let o = _e2(e.edge(r));
-    n.setEdge(r, Object.assign({}, cr2, xe2(o, ur2), W2(o, fr)));
+    let o = xe2(e.edge(r));
+    n.setEdge(r, Object.assign({}, hr, ke2(o, fr), W2(o, br)));
   }), n;
 }
-function hr(e) {
+function gr2(e) {
   let n = e.graph();
   n.ranksep /= 2, e.edges().forEach((t) => {
     var o;
@@ -8095,23 +8138,23 @@ function hr(e) {
     r.minlen *= 2, ((o = r.labelpos) != null ? o : "r").toLowerCase() !== "c" && (n.rankdir === "TB" || n.rankdir === "BT" ? r.width += r.labeloffset : r.height += r.labeloffset);
   });
 }
-function br(e) {
+function pr2(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     if (t.width && t.height) {
       let r = e.node(n.v), i = { rank: (e.node(n.w).rank - r.rank) / 2 + r.rank, e: n };
-      M2(e, "edge-proxy", i, "_ep");
+      I2(e, "edge-proxy", i, "_ep");
     }
   });
 }
-function gr2(e) {
+function mr(e) {
   let n = 0;
   e.nodes().forEach((t) => {
     let r = e.node(t);
     r.borderTop && (r.minRank = e.node(r.borderTop).rank, r.maxRank = e.node(r.borderBottom).rank, n = Math.max(n, r.maxRank));
   }), e.graph().maxRank = n;
 }
-function pr2(e) {
+function Er(e) {
   e.nodes().forEach((n) => {
     let t = e.node(n);
     if (t.dummy === "edge-proxy") {
@@ -8120,33 +8163,33 @@ function pr2(e) {
     }
   });
 }
-function mr(e) {
+function Lr(e) {
   let n = Number.POSITIVE_INFINITY, t = 0, r = Number.POSITIVE_INFINITY, o = 0, i = e.graph(), s = i.marginx || 0, a = i.marginy || 0;
-  function l3(u) {
-    let d = u.x, c = u.y, f2 = u.width, h2 = u.height;
-    n = Math.min(n, d - f2 / 2), t = Math.max(t, d + f2 / 2), r = Math.min(r, c - h2 / 2), o = Math.max(o, c + h2 / 2);
+  function d(l3) {
+    let u = l3.x, c = l3.y, f2 = l3.width, h2 = l3.height;
+    n = Math.min(n, u - f2 / 2), t = Math.max(t, u + f2 / 2), r = Math.min(r, c - h2 / 2), o = Math.max(o, c + h2 / 2);
   }
-  e.nodes().forEach((u) => l3(e.node(u))), e.edges().forEach((u) => {
-    let d = e.edge(u);
-    Object.hasOwn(d, "x") && l3(d);
-  }), n -= s, r -= a, e.nodes().forEach((u) => {
-    let d = e.node(u);
-    d.x -= n, d.y -= r;
-  }), e.edges().forEach((u) => {
-    let d = e.edge(u);
-    d.points.forEach((c) => {
+  e.nodes().forEach((l3) => d(e.node(l3))), e.edges().forEach((l3) => {
+    let u = e.edge(l3);
+    Object.hasOwn(u, "x") && d(u);
+  }), n -= s, r -= a, e.nodes().forEach((l3) => {
+    let u = e.node(l3);
+    u.x -= n, u.y -= r;
+  }), e.edges().forEach((l3) => {
+    let u = e.edge(l3);
+    u.points.forEach((c) => {
       c.x -= n, c.y -= r;
-    }), Object.hasOwn(d, "x") && (d.x -= n), Object.hasOwn(d, "y") && (d.y -= r);
+    }), Object.hasOwn(u, "x") && (u.x -= n), Object.hasOwn(u, "y") && (u.y -= r);
   }), i.width = t - n + s, i.height = o - r + a;
 }
-function Er(e) {
+function yr(e) {
   e.edges().forEach((n) => {
     if (n.v === n.w) return;
     let t = e.edge(n), r = e.node(n.v), o = e.node(n.w), i, s;
-    t.points ? (i = t.points[0], s = t.points[t.points.length - 1]) : (t.points = [], i = o, s = r), t.points.unshift(se(r, i)), t.points.push(se(o, s));
+    t.points ? (i = t.points[0], s = t.points[t.points.length - 1]) : (t.points = [], i = o, s = r), t.points.unshift(ie2(r, i)), t.points.push(ie2(o, s));
   });
 }
-function Lr(e) {
+function wr(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     if (Object.hasOwn(t, "x")) switch ((t.labelpos === "l" || t.labelpos === "r") && (t.width -= t.labeloffset), t.labelpos) {
@@ -8159,13 +8202,13 @@ function Lr(e) {
     }
   });
 }
-function yr(e) {
+function Nr(e) {
   e.edges().forEach((n) => {
     let t = e.edge(n);
     t.reversed && t.points.reverse();
   });
 }
-function wr(e) {
+function Gr(e) {
   e.nodes().forEach((n) => {
     if (e.children(n).length) {
       let t = e.node(n), r = e.node(t.borderTop), o = e.node(t.borderBottom), i = e.node(t.borderLeft[t.borderLeft.length - 1]), s = e.node(t.borderRight[t.borderRight.length - 1]);
@@ -8175,7 +8218,7 @@ function wr(e) {
     e.node(n).dummy === "border" && e.removeNode(n);
   });
 }
-function Nr(e) {
+function vr(e) {
   e.edges().forEach((n) => {
     if (n.v === n.w) {
       let t = e.node(n.v);
@@ -8183,42 +8226,42 @@ function Nr(e) {
     }
   });
 }
-function Gr(e) {
+function kr(e) {
   P2(e).forEach((t) => {
     let r = 0;
     t.forEach((o, i) => {
       let s = e.node(o);
       typeof s.rank != "number" && (s.rank = 0), s.order = i + r, (s.selfEdges || []).forEach((a) => {
-        M2(e, "selfedge", { width: a.label.width, height: a.label.height, rank: s.rank, order: i + ++r, e: a.e, edgeLabel: a.label }, "_se"), (!Array.isArray(a.label.points) || a.label.points.length !== 7) && (a.label.points = [{ x: 0, y: -10 }, { x: 0, y: -10 }, { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }, { x: 0, y: 0 }]);
+        I2(e, "selfedge", { width: a.label.width, height: a.label.height, rank: s.rank, order: i + ++r, e: a.e, edgeLabel: a.label }, "_se"), (!Array.isArray(a.label.points) || a.label.points.length !== 7) && (a.label.points = [{ x: 0, y: -10 }, { x: 0, y: -10 }, { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }, { x: 0, y: 0 }]);
       }), delete s.selfEdges;
     });
   });
 }
-function vr(e) {
+function xr(e) {
   e.nodes().forEach((n) => {
     let t = e.node(n), r = (o) => typeof o == "number" && isFinite(o);
     if (t.dummy === "selfedge") {
-      let o = t, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l3 = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t.x) ? t.x : s, c = r(t.y) ? t.y : a, f2 = l3 / 2, h2 = u / 2;
-      o.edgeLabel.points = [{ x: d + f2, y: c - h2 }, { x: d + f2, y: c - h2 }, { x: d, y: c }, { x: d - f2, y: c + h2 }, { x: d - f2, y: c + h2 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
+      let o = t, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, d = r(i == null ? void 0 : i.width) ? i.width : 0, l3 = r(i == null ? void 0 : i.height) ? i.height : 0, u = r(t.x) ? t.x : s, c = r(t.y) ? t.y : a, f2 = d / 2, h2 = l3 / 2;
+      o.edgeLabel.points = [{ x: u + f2, y: c - h2 }, { x: u + f2, y: c - h2 }, { x: u, y: c }, { x: u - f2, y: c + h2 }, { x: u - f2, y: c + h2 }, { x: u, y: c }, { x: u, y: c }], o.edgeLabel.x = u, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
     } else t && Array.isArray(t.selfEdges) && t.selfEdges.forEach((o) => {
       if (!Array.isArray(o.label.points) || o.label.points.length !== 7) {
-        let i = r(t.x) ? t.x : 0, s = r(t.y) ? t.y : 0, a = r(t.width) ? t.width : 0, l3 = r(t.height) ? t.height : 0, u = a / 2, d = l3 / 2;
-        o.label.points = [{ x: i + u, y: s - d }, { x: i + u, y: s - d }, { x: i, y: s }, { x: i - u, y: s + d }, { x: i - u, y: s + d }, { x: i, y: s }, { x: i, y: s }];
+        let i = r(t.x) ? t.x : 0, s = r(t.y) ? t.y : 0, a = r(t.width) ? t.width : 0, d = r(t.height) ? t.height : 0, l3 = a / 2, u = d / 2;
+        o.label.points = [{ x: i + l3, y: s - u }, { x: i + l3, y: s - u }, { x: i, y: s }, { x: i - l3, y: s + u }, { x: i - l3, y: s + u }, { x: i, y: s }, { x: i, y: s }];
       }
     });
   });
 }
-function xe2(e, n) {
-  return X2(W2(e, n), Number);
+function ke2(e, n) {
+  return B2(W2(e, n), Number);
 }
-function _e2(e) {
-  let n = {};
+function xe2(e) {
+  let n = /* @__PURE__ */ Object.create(null);
   return e && Object.entries(e).forEach(([t, r]) => {
     typeof t == "string" && (t = t.toLowerCase()), n[t] = r;
   }), n;
 }
-function Ce2(e) {
-  let n = P2(e), t = new T2({ compound: true, multigraph: true }).setGraph({});
+function _e2(e) {
+  let n = P2(e), t = new C({ compound: true, multigraph: true }).setGraph({});
   return e.nodes().forEach((r) => {
     t.setNode(r, { label: r }), t.setParent(r, "layer" + e.node(r).rank);
   }), e.edges().forEach((r) => t.setEdge(r.v, r.w, {}, r.name)), n.forEach((r, o) => {
@@ -8226,8 +8269,8 @@ function Ce2(e) {
     t.setNode(i, { rank: "same" }), r.reduce((s, a) => (t.setEdge(s, a, { style: "invis" }), a));
   }), t;
 }
-var kr = { graphlib: ie2, version: ue2, layout: Oe2, debug: Ce2, util: { time: le2, notime: q } };
-var $o = kr;
+var Or = { graphlib: oe2, version: le2, layout: Oe2, debug: _e2, util: { time: de2, notime: H } };
+var Uo = Or;
 
 // src/svg/geometry.js
 var overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -8565,7 +8608,7 @@ var nodeKey = (i) => `n${i}`;
 var gkey = (i) => `g${i}`;
 var reserveKey = (i) => `r${i}`;
 function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
-  const g = new $o.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
+  const g = new Uo.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
   g.setGraph({ rankdir, nodesep: 36, ranksep: 46, marginx: 14, marginy: groups.length ? 26 : 14 });
   g.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...nodes.keys()].map((name2, i) => [name2, nodeKey(i)]));
@@ -8599,7 +8642,7 @@ function runLayout({ nodes, edges, groups }, rankdir, rtl, widths, reserve) {
     const label = size ? { label: e.label, width: size.width + 2, height: size.height, labelpos: "c" } : {};
     g.setEdge(key.get(e.back ? e.to : e.from), key.get(e.back ? e.from : e.to), label, `e${i}`);
   });
-  $o.layout(g, { customOrder: orderRanks });
+  Uo.layout(g, { customOrder: orderRanks });
   edges.forEach((e, i) => {
     if (!e.back) return;
     const name2 = `e${i}`;
@@ -9329,7 +9372,7 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
   const { entities } = model;
   const rels = relationships(model);
   const loops = rels.filter((rel) => rel.from === rel.to);
-  const g = new $o.graphlib.Graph({ multigraph: true });
+  const g = new Uo.graphlib.Graph({ multigraph: true });
   g.setGraph({ rankdir, nodesep: 44, ranksep: 62, marginx: 14, marginy: 14 });
   g.setDefaultEdgeLabel(() => ({}));
   const key = new Map([...entities.keys()].map((name2, i) => [name2, `n${i}`]));
@@ -9355,7 +9398,7 @@ function layout4(model, rankdir, ui, pageDir = "ltr") {
     const label2 = rel.label ? { label: rel.label, width: measure(rel.label, EDGE_FS2) + 10, height: 18, labelpos: "c" } : {};
     g.setEdge(key.get(rel.from), key.get(rel.to), label2, `e${i}`);
   });
-  $o.layout(g, { customOrder: orderRanks });
+  Uo.layout(g, { customOrder: orderRanks });
   const rtl = pageDir === "rtl";
   if (rtl) mirrorLayout(g);
   const steps2 = [.../* @__PURE__ */ new Set([...[...entities.values()].map((e) => e.line), ...rels.map((r) => r.line)])].sort((a, b) => a - b);
@@ -9453,7 +9496,7 @@ function endsSvg(points, rel) {
   if (points.length < 2) return "";
   return endMark(points.at(-1), points.at(-2), rel.toCard) + endMark(points[0], points[1], rel.fromCard);
 }
-var R = { back: 12, side: 5, gap: 5 };
+var R2 = { back: 12, side: 5, gap: 5 };
 function endMark(point, toward, card) {
   const dx = point.x - toward.x;
   const dy = point.y - toward.y;
@@ -9464,20 +9507,20 @@ function endMark(point, toward, card) {
   const py = ux;
   const at3 = (back, side) => ({ x: point.x - ux * back + px * side, y: point.y - uy * back + py * side });
   const line = (a, b) => `<line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}"/>`;
-  const bar = (back) => line(at3(back, -R.side), at3(back, R.side));
+  const bar = (back) => line(at3(back, -R2.side), at3(back, R2.side));
   const foot = (apexBack) => {
     const apex = at3(apexBack, 0);
-    return [line(at3(0, -R.side), apex), line(at3(0, 0), apex), line(at3(0, R.side), apex)].join("");
+    return [line(at3(0, -R2.side), apex), line(at3(0, 0), apex), line(at3(0, R2.side), apex)].join("");
   };
   const circle = (back) => {
     const c = at3(back, 0);
     return `<circle cx="${f(c.x)}" cy="${f(c.y)}" r="3.4" style="fill: var(--paper, #ffffff)"/>`;
   };
   const marks = {
-    "1": () => bar(R.back),
-    "0..1": () => bar(R.back) + circle(R.back + R.gap),
-    "*": () => foot(R.back),
-    "1..*": () => foot(R.back) + bar(R.back + R.gap)
+    "1": () => bar(R2.back),
+    "0..1": () => bar(R2.back) + circle(R2.back + R2.gap),
+    "*": () => foot(R2.back),
+    "1..*": () => foot(R2.back) + bar(R2.back + R2.gap)
   }[card]();
   return `<g class="am-er-end am-edge">${marks}</g>`;
 }
@@ -9545,7 +9588,7 @@ User ..|> Store: implements
   render(text2, { args = "", uid, ui, dir = "ltr" }) {
     const { classes, relations } = parseClass(text2);
     const id = uid();
-    const g = new $o.graphlib.Graph({ multigraph: true });
+    const g = new Uo.graphlib.Graph({ multigraph: true });
     g.setGraph({ rankdir: args.match(/\b(TB|LR|BT|RL)\b/i)?.[1].toUpperCase() ?? "TB", nodesep: 44, ranksep: 64, marginx: 18, marginy: 18 });
     g.setDefaultEdgeLabel(() => ({}));
     const keys = new Map([...classes.keys()].map((name2, i) => [name2, `n${i}`]));
@@ -9565,7 +9608,7 @@ User ..|> Store: implements
         labelpos: "c"
       }, `e${i}`);
     });
-    $o.layout(g, { customOrder: orderRanks });
+    Uo.layout(g, { customOrder: orderRanks });
     if (dir === "rtl") mirrorLayout(g);
     const edges = g.edges().map((edge) => {
       const rel = g.edge(edge);
@@ -10212,7 +10255,7 @@ function lineChart(m) {
 }
 
 // src/components/chart-pie.js
-var R2 = 96;
+var R3 = 96;
 var R_IN = 60;
 var GAP2 = 32;
 var LABEL_MAX2 = 170;
@@ -10236,16 +10279,16 @@ function drawPie(data, { unit = "", dir = "ltr", label }) {
   const heights = lines.map((ls) => Math.max(ls.length * LH5 + ROW_PAD, 24));
   const legendH = heights.reduce((a, b) => a + b, 0);
   const legendW = SW + labelW + COL_GAP + valueW + (asShares ? 0 : COL_GAP + shareW);
-  const H2 = Math.ceil(Math.max(2 * R2, legendH) + 2 * PAD3);
-  const W3 = Math.ceil(PAD3 + 2 * R2 + GAP2 + legendW + PAD3);
-  const [cx, cy] = [PAD3 + R2, H2 / 2];
+  const H2 = Math.ceil(Math.max(2 * R3, legendH) + 2 * PAD3);
+  const W3 = Math.ceil(PAD3 + 2 * R3 + GAP2 + legendW + PAD3);
+  const [cx, cy] = [PAD3 + R3, H2 / 2];
   const X3 = mirror(W3, rtl);
-  const lx = PAD3 + 2 * R2 + GAP2;
+  const lx = PAD3 + 2 * R3 + GAP2;
   const [valueX, shareX] = [lx + SW + labelW + COL_GAP + valueW, lx + legendW];
   const at3 = (r, turn2) => `${f(X3(cx + r * Math.sin(turn2 * TAU)))},${f(cy - r * Math.cos(turn2 * TAU))}`;
   const [outer, inner] = rtl ? [0, 1] : [1, 0];
   const ring = (r, from, to, sweep) => `A${r},${r} 0 0 ${sweep} ${at3(r, (from + to) / 2)} A${r},${r} 0 0 ${sweep} ${at3(r, to)}`;
-  const slice = (from, to) => to - from > 1 - 1e-9 ? `M${at3(R2, from)} ${ring(R2, from, to, outer)} Z M${at3(R_IN, from)} ${ring(R_IN, from, to, inner)} Z` : `M${at3(R2, from)} ${ring(R2, from, to, outer)} L${at3(R_IN, to)} ${ring(R_IN, to, from, inner)} Z`;
+  const slice = (from, to) => to - from > 1 - 1e-9 ? `M${at3(R3, from)} ${ring(R3, from, to, outer)} Z M${at3(R_IN, from)} ${ring(R_IN, from, to, inner)} Z` : `M${at3(R3, from)} ${ring(R3, from, to, outer)} L${at3(R_IN, to)} ${ring(R_IN, to, from, inner)} Z`;
   const body = [];
   let [turn, top2] = [0, cy - legendH / 2];
   for (const [i, row] of rows.entries()) {
@@ -10394,7 +10437,7 @@ var steps_default = {
 - Code mode: put it in a panel with one code block and, optionally, one flow, state or tree diagram. <item> is the text of an item in the diagram, exactly as the diagram writes it (a flow node, a state, a tree entry). The lines are the last number or the range before the colon, N or N-M. The note is one short sentence. The first colon ends the item, so an item cannot hold a colon: to link a tree entry such as "Part 1: Writing rules", rename that entry in the diagram so it has no colon. Spaces around the dash of a range are fine (1 - 2).
 - Line numbers are the ones the code block shows: the file's own numbers with src= and lines=, the numbers from start=, else from 1. A linked code block always shows its line numbers.
 - The steps run in the order you write them. A diagram item with no step stays a plain item. Write no diagram, and the block is a step-by-step walkthrough of the code: the items are then just names for the steps.
-- On the page a click on an item boxes its lines, shows its note above them and marks its edges; a click on a line number picks the step that covers the line; the bar above the pair has Previous, Next and the step count; the arrow keys move and Esc clears. Side by side from about 720px of width, stacked below it.
+- On the page a click on an item boxes its lines, shows its note above them and marks its edges; a click on a line number picks the step that covers the line; the bar above the pair has Previous, Next and the step count; the arrow keys move and Esc clears. Side by side from about 720px of width; stacked, the diagram first, below that or when the diagram does not fit beside the code or the list.
 - In print, in a PNG or PDF and with no script, the page shows no bar and no boxes. Every step is numbered on its item and beside its first line, and a numbered list of the steps follows the pair.
 - Explain mode: put it in a panel with one flow, state or tree diagram and no code block, and write each step as <item>: <explanation>. The item is everything before the first colon, with no line numbers, so it may end in a number ("Step 2: ..."). The explanation is one short sentence of inline Markdown, and may be empty. The pair is the diagram and a numbered list of the steps, in the order you wrote the diagram and the steps block. Explain mode example:
 
@@ -11937,6 +11980,9 @@ function cspMeta(scripts, { live = false } = {}) {
   return `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
 }
 
+// src/runtime/layout-plan.js
+var MIN_SCALE = 0.75;
+
 // src/steps-panel.js
 var isFence = (b, lang) => b.type === "fence" && b.lang === lang;
 var isCode = (b) => b.type === "fence" && !COMPONENTS.has(b.lang) && !RAW_LANGS.has(b.lang);
@@ -11986,6 +12032,10 @@ function renderPanel(blocks, ctx, host) {
   }
   return assemble({ blocks, rest, ...picked, steps: steps2, first }, ctx, host, problem);
 }
+var minWidth = (html) => {
+  const width = Number(html.match(/<svg viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/)?.[1]);
+  return width > 0 ? ` style="--steps-diagram-min:${Math.floor(width * MIN_SCALE)}px"` : "";
+};
 function assemble({ blocks, rest, code, diagram, steps: steps2, first }, ctx, host, problem) {
   const { renderBlocks: renderBlocks2, renderBlock: renderBlock2, RenderError: RenderError2 } = host;
   const attempt = (draw2) => {
@@ -12003,7 +12053,7 @@ function assemble({ blocks, rest, code, diagram, steps: steps2, first }, ctx, ho
   const diagramHtml = diagram ? attempt(() => renderBlock2({ ...diagram, link }, ctx)) : "";
   if (diagramHtml === null) return renderBlocks2(rest.filter((b) => b !== diagram), ctx);
   checkSteps(steps2, { link, hasDiagram: Boolean(diagram), codeHtml }, (message, step) => problem(message, first.line + step.line));
-  const diagramPart = diagram ? `<div class="am-steps-diagram">${groupSvg(diagramHtml)}</div>` : "";
+  const diagramPart = diagram ? `<div class="am-steps-diagram"${minWidth(diagramHtml)}>${groupSvg(diagramHtml)}</div>` : "";
   const second = code ? markCodeLines(codeHtml, steps2) : explainList(steps2, ctx.ui);
   const secondFirst = blocks.indexOf(code ?? first) < blocks.indexOf(diagram);
   const pair = diagram && secondFirst ? `${second}${diagramPart}` : `${diagramPart}${second}`;
