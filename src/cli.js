@@ -374,7 +374,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   // A page with STE, code, ref or math warnings is likely to be rendered again, so it opens only when --open asks for it.
   const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
   if (held) print(`  Not opened because of the warnings; to render again, add --replace ${written}`);
-  return finish(written, held ? { ...opts, 'no-open': true } : opts, config, ctx);
+  return finish(written, held ? { ...opts, 'no-open': true } : opts, config, ctx, result);
 }
 
 // The new-version button for the page, from the version the background check last saw (src/update.js).
@@ -645,7 +645,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
     return reportError(e, fail);
   }
   if (!emit(result, file, ctx, { note: video ? ' (an MP4 or WebM with the same name is not updated; run am video --mp4 or --webm again if you need it)' : '', inPlace: true, pages })) return 1;
-  return finish(file, opts, config, ctx);
+  return finish(file, opts, config, ctx, result);
 }
 
 async function cmdExport(arg, opts, ctx) {
@@ -713,7 +713,7 @@ async function cmdVideo(src, opts, ctx, from) {
   for (const format of ['mp4', 'webm']) {
     if (opts[format] && !(await exportVideo(written, result.wav, format, ctx))) return 1;
   }
-  return finish(written, opts, config, ctx);
+  return finish(written, opts, config, ctx, result);
 }
 
 function validVoice(voice, fail) {
@@ -995,7 +995,9 @@ function summaryLine(result) {
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 // Wrap-up after a successful render: print maintenance notices, open the browser per config. io.open can inject the opener.
-function finish(file, opts, config, ctx) {
+function finish(file, opts, config, ctx, result) {
+  if (config.values.mirror_asks === false && result?.stats?.components?.ask > 0)
+    ctx.print('! Ask mirroring is off: do not put the page\'s asks into the host\'s question tool; the page\'s Reply button is the only answer channel.');
   printHints(config, ctx);
   if (shouldOpen(opts, ctx.env, config.values)) (ctx.io.open ?? openFile)(file);
   return 0;
