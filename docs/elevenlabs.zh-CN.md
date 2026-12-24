@@ -28,7 +28,7 @@ Agent 只能读到启动它之前已经设好的变量。想把 ElevenLabs 固�
 
 以前的默认声音 Will [将在 2026 年 12 月 31 日停用](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)，Warren 是 ElevenLabs 建议的替代声音。想要听起来是母语的中文，请自己选中文声音。各模型支持的语言见[模型列表](https://elevenlabs.io/docs/overview/models)。
 
-ElevenLabs 声音库里的声音（包括 Warren）[在免费套餐下不能通过 API 使用](https://elevenlabs.io/docs/overview/capabilities/voices)，调用时会返回 `402 paid_plan_required`。ElevenLabs 拒绝默认声音（402 或 404）时，`am` 会改用系统语音为整个视频配音，并打印一行提示。没有系统语音时，视频只有字幕。免费套餐想用 ElevenLabs，请把 `ELEVENLABS_VOICE_ID` 设成你的套餐能用的声音。你在这里设置的声音，`am` 不会替换；用 `--voice elevenlabs` 或 `am config set voice elevenlabs` 指定 ElevenLabs 时，也不会切换。
+ElevenLabs 声音库里的声音（包括 Warren）[在免费套餐下不能通过 API 使用](https://elevenlabs.io/docs/overview/capabilities/voices)，调用时会返回 `402 paid_plan_required`。ElevenLabs 拒绝默认声音（402 或 404）时，`am` 会改用系统语音为整个视频配音，并打印一行提示。没有系统语音时，视频只有字幕。免费套餐想用 ElevenLabs，请把 `ELEVENLABS_VOICE_ID` 设成你的套餐能用的声音。你在这里设置的声音，`am` 不会替换；用 `--voice elevenlabs` 或 `am config set voice elevenlabs` 指定 ElevenLabs 时，也不会切换。视频不会记住你用过这个参数，所以用 `am patch` 修改时要再加一次 `--voice elevenlabs`。
 
 ## 费用与缓存
 
