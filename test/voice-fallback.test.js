@@ -1,7 +1,8 @@
-// What am does when ElevenLabs refuses its default voice (paid_plan_required on the free plan, voice_not_found when it is gone).
+// What am does when ElevenLabs refuses its default voice (paid_plan_required on the free plan, voice_not_found when it is gone),
+// and when the system voice writes only silence (macOS say in a sandbox exits 0 with a WAV that has no samples).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -15,14 +16,20 @@ const ELEVEN = 1000;
 const SYSTEM = 2000;
 const clip = (amplitude) => new Int16Array(SAMPLE_RATE / 10).fill(amplitude);
 
-// Stands in for both say and espeak-ng, so the tests need neither and never run the real one.
+// Stands in for both say and espeak-ng, so the tests need neither and never run the real one. A line that matches a pattern
+// in the file `silent` gets a WAV without samples.
 const FAKE_VOICE = `#!/bin/sh
+bin="$(dirname "$0")"
 out=
+text=
 while [ $# -gt 0 ]; do
-  case "$1" in -o|-w) out="$2" ;; esac
+  case "$1" in -o|-w) out="$2" ;; -f) text="$2" ;; esac
   shift
 done
-[ -z "$out" ] || cp "$(dirname "$0")/clip.wav" "$out"
+[ -n "$out" ] || exit 0
+clip=clip.wav
+if grep -q -f "$bin/silent" "$text"; then clip=empty.wav; fi
+cp "$bin/$clip" "$out"
 `;
 const noFakeVoice = process.platform === 'win32' && 'the fake system voice is a shell script';
 
@@ -32,6 +39,7 @@ before(() => {
   mkdirSync(join(dir, 'bin'));
   mkdirSync(join(dir, 'empty'));
   writeFileSync(join(dir, 'bin', 'clip.wav'), wav(clip(SYSTEM)));
+  writeFileSync(join(dir, 'bin', 'empty.wav'), wav(new Int16Array(0)));
   for (const name of ['say', 'espeak-ng']) {
     writeFileSync(join(dir, 'bin', name), FAKE_VOICE);
     chmodSync(join(dir, 'bin', name), 0o755);
@@ -48,7 +56,8 @@ function sink() {
 const FREE_PLAN = [402, 'paid_plan_required'];
 
 // replies: the HTTP status and error code of each ElevenLabs request in turn; the last one repeats.
-async function run(args, { replies = [FREE_PLAN], env = {}, stdin = DRAFT, systemVoice = true, home = mkdtempSync(join(dir, 'home-')) } = {}) {
+// silent: a grep pattern for the lines the system voice reads as silence.
+async function run(args, { replies = [FREE_PLAN], env = {}, stdin = DRAFT, systemVoice = true, silent = '', home = mkdtempSync(join(dir, 'home-')) } = {}) {
   const out = sink();
   const err = sink();
   const realFetch = globalThis.fetch;
@@ -59,6 +68,7 @@ async function run(args, { replies = [FREE_PLAN], env = {}, stdin = DRAFT, syste
     const [status, code] = replies[Math.min(requests++, replies.length - 1)];
     return status === 200 ? new Response(clip(ELEVEN).buffer) : new Response(JSON.stringify({ detail: { code, message: 'm' } }), { status });
   };
+  writeFileSync(join(dir, 'bin', 'silent'), silent && `${silent}\n`);
   process.env.PATH = systemVoice ? `${join(dir, 'bin')}${delimiter}${realPath}` : join(dir, 'empty');
   try {
     const code = await main(args, {
@@ -159,4 +169,111 @@ test('voice fallback: am patch keeps the error and the page when ElevenLabs is c
     assert.match(page(name), /<html[^>]* data-voice="elevenlabs"/);
     assert.doesNotMatch(page(name), /A new first line/);
   }
+});
+
+test('voice fallback: am patch keeps the error and the page when no system voice can take over', async () => {
+  const r = await patchVoiced('patch-no-system.html', [], { systemVoice: false });
+  assert.equal(r.code, 1, r.err);
+  assert.match(r.err, /✗ Voice-over failed: ElevenLabs returned 402: /);
+  assert.deepEqual(notices(r), []);
+  assert.deepEqual(amplitudes(page('patch-no-system.html')), [ELEVEN]);
+});
+
+const NO_KEY = { ELEVENLABS_API_KEY: '' };
+const ALL = '.';
+const cacheFiles = (home) => readdirSync(join(home, 'cache', 'tts')).map((f) => join(home, 'cache', 'tts', f));
+
+function assertCaptionsOnly(r, name) {
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(page(name), /<html[^>]* data-voice=|data:audio/);
+  assert.match(r.out, /voice: none \(captions only\)/);
+  const { 1: data } = page(name).match(/id="amv-data">(.*?)<\/script>/);
+  const beats = JSON.parse(data).segments.flatMap((s) => s.beats);
+  assert.equal(beats.length, LINES);
+  for (const b of beats) assert.ok(b.end > b.start, `${b.start} to ${b.end}`);
+  assert.match(notices(r).at(-1), /^! The system voice \((say|espeak-ng)\) wrote only silence, so the video has captions only\. This happens inside a sandbox: run am video again outside it to add narration\.$/);
+}
+
+function assertSilenceStopped(r) {
+  assert.equal(r.code, 1, r.err);
+  assert.match(r.err, /✗ Voice-over failed: The system voice \((say|espeak-ng)\) wrote only silence, which happens inside a sandbox; run am again outside it\. Add --voice off for captions only/);
+}
+
+test('silent system voice: an automatic voice choice makes the video with captions only and says so', { skip: noFakeVoice }, async () => {
+  const r = await run(['video', '-', '-o', 'silent-auto.html'], { env: NO_KEY, silent: ALL });
+  assertCaptionsOnly(r, 'silent-auto.html');
+  assert.equal(notices(r).length, 1, r.err);
+});
+
+test('silent system voice: the switch from a refused ElevenLabs voice ends with captions only too', { skip: noFakeVoice }, async () => {
+  const r = await run(['video', '-', '-o', 'silent-switch.html'], { silent: ALL });
+  assertCaptionsOnly(r, 'silent-switch.html');
+  assert.equal(notices(r).length, 2, r.err);
+  assert.match(notices(r)[0], /^! ElevenLabs refused its default voice/);
+});
+
+test('silent system voice: --voice system and the config value system stop without a file', { skip: noFakeVoice }, async () => {
+  const home = mkdtempSync(join(dir, 'home-'));
+  assert.equal((await run(['config', 'set', 'voice', 'system'], { home })).code, 0);
+  for (const [name, args, options] of [['silent-flag.html', ['--voice', 'system'], {}], ['silent-config.html', [], { home }]]) {
+    const r = await run(['video', '-', '-o', name, ...args], { silent: ALL, ...options });
+    assertSilenceStopped(r);
+    assert.deepEqual(notices(r), []);
+    assert.equal(existsSync(join(dir, name)), false, 'no page is written');
+  }
+});
+
+test('silent system voice: am patch stops and leaves the voiced page as it was', { skip: noFakeVoice }, async () => {
+  const name = 'silent-patch.html';
+  assert.equal((await run(['video', '-', '-o', name], { env: NO_KEY })).code, 0);
+  const made = page(name);
+  assert.match(made, /<html[^>]* data-voice="system"/);
+  const old = made.replace(' data-voice="system"', '');
+  for (const [before, args] of [[made, []], [made, ['--voice', 'auto']], [old, []]]) {
+    writeFileSync(join(dir, name), before);
+    const r = await run(['patch', name, '--panel', 'Handshake', '--no-open', ...args], { env: NO_KEY, silent: ALL, stdin: '- one\n> A new line.\n' });
+    assertSilenceStopped(r);
+    assert.deepEqual(notices(r), []);
+    assert.ok(page(name) === before, 'the page is unchanged');
+  }
+});
+
+test('silent system voice: one silent line among good ones keeps the narration and is not cached', { skip: noFakeVoice }, async () => {
+  const home = mkdtempSync(join(dir, 'home-'));
+  const r = await run(['video', '-', '-o', 'silent-line.html'], { env: NO_KEY, home, silent: 'SYN-ACK' });
+  assert.equal(r.code, 0, r.err);
+  assert.match(page('silent-line.html'), /<html[^>]* data-voice="system"/);
+  assert.deepEqual(amplitudes(page('silent-line.html')), [SYSTEM]);
+  assert.deepEqual(notices(r), []);
+  assert.equal(cacheFiles(home).length, LINES - 1);
+
+  // The silent line is the only one read this time.
+  const again = await run(['video', '-', '-o', 'silent-line.html'], { env: NO_KEY, home, silent: 'SYN-ACK' });
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(amplitudes(page('silent-line.html')), [SYSTEM]);
+  assert.deepEqual(notices(again), []);
+});
+
+test('silent system voice: lines from the cache do not count as read', { skip: noFakeVoice }, async () => {
+  const home = mkdtempSync(join(dir, 'home-'));
+  assert.equal((await run(['video', '-', '-o', 'cached.html'], { env: NO_KEY, home })).code, 0);
+  const all = await run(['video', '-', '-o', 'cached.html', '--voice', 'system'], { env: NO_KEY, home, silent: ALL });
+  assert.equal(all.code, 0, all.err);
+  assert.deepEqual(amplitudes(page('cached.html')), [SYSTEM]);
+  assertSilenceStopped(await run(['video', '-', '-o', 'one-new.html', '--voice', 'system'], { env: NO_KEY, home, silent: ALL, stdin: `${DRAFT}> One new line.\n` }));
+});
+
+test('silent system voice: silence is never cached, and an old silent clip is read again', { skip: noFakeVoice }, async () => {
+  const home = mkdtempSync(join(dir, 'home-'));
+  assert.equal((await run(['video', '-', '-o', 'cache.html'], { env: NO_KEY, home, silent: ALL })).code, 0);
+  assert.deepEqual(cacheFiles(home), []);
+
+  assert.equal((await run(['video', '-', '-o', 'cache.html'], { env: NO_KEY, home })).code, 0);
+  const files = cacheFiles(home);
+  assert.equal(files.length, LINES);
+  for (const file of files) writeFileSync(file, Buffer.alloc(1764));
+  const r = await run(['video', '-', '-o', 'cache.html'], { env: NO_KEY, home });
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(amplitudes(page('cache.html')), [SYSTEM]);
+  for (const file of files) assert.ok(readFileSync(file).some(Boolean), 'the silent clip is replaced');
 });
