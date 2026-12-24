@@ -1,11 +1,9 @@
-// Before/after comparison for refactors: with a fixed clock, run the render / video / patch matrix and compare the HTML from the working tree with another git ref.
-// Usage: node scripts/snapshot.mjs [ref] (default origin/main)
-// Prints whether each combination's HTML is byte-identical. Compares only; leaves no files in the repository.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { themeNames } from '../src/themes/registry.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -86,10 +84,10 @@ function firstPanel(source) {
   };
 }
 
-function snapshot(repo, work) {
+async function snapshot(repo, work) {
   const out = join(work, repo === ROOT ? 'current' : 'ref');
   mkdirSync(out, { recursive: true });
-  execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--run', repo, out], { stdio: 'inherit' });
+  await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.url), '--run', repo, out]);
   return JSON.parse(readFileSync(join(out, 'result.json'), 'utf8'));
 }
 
@@ -99,8 +97,10 @@ const refDir = join(work, 'src-ref');
 try {
   execFileSync('git', ['-C', ROOT, 'worktree', 'add', '--detach', refDir, ref], { stdio: 'ignore' });
   symlinkSync(join(ROOT, 'node_modules'), join(refDir, 'node_modules'));
-  const before = snapshot(refDir, work);
-  const after = snapshot(ROOT, work);
+  const renders = await Promise.allSettled([snapshot(refDir, work), snapshot(ROOT, work)]);
+  const failed = renders.find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  const [before, after] = renders.map((r) => r.value);
   const changed = Object.keys(after).filter((k) => after[k] !== before[k]);
   const patchBroken = Object.keys(after).filter((k) => after[k].endsWith('patch changed the page -->'));
   console.log(`${Object.keys(after).length} combinations, differences from ${ref}: ${changed.length}, pages changed by patch: ${patchBroken.length}`);
