@@ -171,6 +171,14 @@ test('voice fallback: am patch keeps the error and the page when ElevenLabs is c
   }
 });
 
+test('voice fallback: am patch keeps the error and the page when no system voice can take over', async () => {
+  const r = await patchVoiced('patch-no-system.html', [], { systemVoice: false });
+  assert.equal(r.code, 1, r.err);
+  assert.match(r.err, /✗ Voice-over failed: ElevenLabs returned 402: /);
+  assert.deepEqual(notices(r), []);
+  assert.deepEqual(amplitudes(page('patch-no-system.html')), [ELEVEN]);
+});
+
 const NO_KEY = { ELEVENLABS_API_KEY: '' };
 const ALL = '.';
 const cacheFiles = (home) => readdirSync(join(home, 'cache', 'tts')).map((f) => join(home, 'cache', 'tts', f));
@@ -218,12 +226,16 @@ test('silent system voice: --voice system and the config value system stop witho
 test('silent system voice: am patch stops and leaves the voiced page as it was', { skip: noFakeVoice }, async () => {
   const name = 'silent-patch.html';
   assert.equal((await run(['video', '-', '-o', name], { env: NO_KEY })).code, 0);
-  assert.match(page(name), /<html[^>]* data-voice="system"/);
   const made = page(name);
-  const r = await run(['patch', name, '--panel', 'Handshake', '--no-open'], { env: NO_KEY, silent: ALL, stdin: '- one\n> A new line.\n' });
-  assertSilenceStopped(r);
-  assert.deepEqual(notices(r), []);
-  assert.ok(page(name) === made, 'the page is unchanged');
+  assert.match(made, /<html[^>]* data-voice="system"/);
+  const old = made.replace(' data-voice="system"', '');
+  for (const [before, args] of [[made, []], [made, ['--voice', 'auto']], [old, []]]) {
+    writeFileSync(join(dir, name), before);
+    const r = await run(['patch', name, '--panel', 'Handshake', '--no-open', ...args], { env: NO_KEY, silent: ALL, stdin: '- one\n> A new line.\n' });
+    assertSilenceStopped(r);
+    assert.deepEqual(notices(r), []);
+    assert.ok(page(name) === before, 'the page is unchanged');
+  }
 });
 
 test('silent system voice: one silent line among good ones keeps the narration and is not cached', { skip: noFakeVoice }, async () => {

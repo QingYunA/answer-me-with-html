@@ -30,7 +30,7 @@ Warren is the voice ElevenLabs suggests in place of Will, the earlier default, w
 
 Voices from the ElevenLabs Voice Library, Warren included, [are not available through the API on the free plan](https://elevenlabs.io/docs/overview/capabilities/voices): it answers `402 paid_plan_required`. When ElevenLabs refuses the default voice, `am` makes the whole video with the system voice and prints one line that says so. Without a system voice, the video has captions only. To use ElevenLabs on the free plan, set `ELEVENLABS_VOICE_ID` to a voice your plan allows. `am` never replaces a voice you set there, and it does not switch when you choose ElevenLabs with `--voice elevenlabs` or `am config set voice elevenlabs`.
 
-A video remembers which voice read it, not the flag you used. When you patch it, add `--voice elevenlabs` to stay with ElevenLabs, or to go back to it after a switch.
+A video remembers which voice read it, not the flag you used. When you patch it, add `--voice elevenlabs` to stay with ElevenLabs, or to go back to it after a switch. If no system voice can take over, the patch stops and the video keeps its sound.
 
 ## Cost and cache
 

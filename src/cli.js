@@ -205,6 +205,8 @@ Client -> Server: ACK
   A line whose language has no installed voice keeps its caption without narration, and the run says which language that was.
   Set the ElevenLabs voice with ELEVENLABS_VOICE_ID and the model with ELEVENLABS_MODEL_ID (default eleven_v4_turbo).
   With auto, when ElevenLabs refuses its default voice, the system voice reads the whole video and a ! line says so.
+  When the system voice writes only silence, as in a sandbox, the video has captions only and a ! line says so; --voice system stops instead.
+  In both cases am patch of a video with sound stops rather than drop the sound.
   local calls a local OpenAI-compatible speech service (POST /v1/audio/speech, returns 16-bit PCM WAV):
   AM_TTS_URL (required, service base URL), AM_TTS_MODEL, AM_TTS_VOICE (required when the service has no default),
   AM_TTS_API_KEY is sent as a Bearer token when set; AM_TTS_EXTRA holds model-specific parameters (a JSON object); AM_TTS_MODEL / AM_TTS_VOICE override the same fields in it,
@@ -634,7 +636,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
       }
       if (opts['audio-map'] === undefined && !validVoice(voice, fail)) return 2;
       // Video pages also keep the original page's theme, mode and STE strictness (e.g. 3b1b / --style off); this command's arguments win.
-      result = await buildVideo(patched, voice, { ...opts, theme: overrides.theme, mode: overrides.mode, style: overrides.style, previousLanguage: page.lang }, config, ctx);
+      result = await buildVideo(patched, voice, { ...opts, theme: overrides.theme, mode: overrides.mode, style: overrides.style, previousLanguage: page.lang, voiced: page.voiced }, config, ctx);
     } else {
       result = renderDoc(patched, overrides, { theme, mode, style }, { themes: ctx.themes, previousLanguage: page.lang, baseDir: cwd, codeDir: cwd, knownImages: readEmbeddedImages(html), knownCode: readEmbeddedCode(html), update: updateFor(config, ctx), closeAfter: config.values.close_after_reply, commentsOpen: config.values.comments_open, colophon: config.values.colophon, scale: page.scale, resize: page.resize });
     }
@@ -756,7 +758,7 @@ async function buildVideo(src, voice, opts, config, { fail, env, io, themes }) {
     try {
       return await render(chosen);
     } catch (e) {
-      if (!e.onlySilence || voice !== 'auto') throw e;
+      if (!e.onlySilence || voice !== 'auto' || opts.voiced) throw e;
       fail(`! The system voice (${chosen.name}) wrote only silence, so the video has captions only. This happens inside a sandbox: run am video again outside it to add narration.`);
       return render(null);
     }
@@ -766,6 +768,7 @@ async function buildVideo(src, voice, opts, config, { fail, env, io, themes }) {
   } catch (e) {
     if (!e.defaultVoiceRefused || (opts.voice ?? config.values.voice) === 'elevenlabs') throw e;
     const fallback = pickProvider('auto', { ...env, ELEVENLABS_API_KEY: undefined });
+    if (!fallback && opts.voiced) throw e;
     const used = fallback ? `the system voice (${fallback.name}) reads the whole video` : 'the video has captions only (no system voice found)';
     fail(`! ElevenLabs refused its default voice (${e.defaultVoiceRefused}), so ${used}. To use ElevenLabs, set ELEVENLABS_VOICE_ID to a voice your plan allows, then run am video again.`);
     return renderVoiced(fallback);
