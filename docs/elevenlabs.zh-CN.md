@@ -23,12 +23,12 @@ Agent 只能读到启动它之前已经设好的变量。想把 ElevenLabs 固�
 
 | 变量 | 作用 | 不设时 |
 | :--- | :--- | :--- |
-| `ELEVENLABS_VOICE_ID` | 声音。在 ElevenLabs 的声音页复制 ID | `bIHbv24MWmeRgasZH58o`（Will，官方声音） |
+| `ELEVENLABS_VOICE_ID` | 声音。在 ElevenLabs 的声音页复制 ID | `7QN34D2r3hCNwbOYIeK0`（Warren） |
 | `ELEVENLABS_MODEL_ID` | 模型，如 `eleven_v4_turbo`、`eleven_flash_v2_5`、`eleven_multilingual_v2` | `eleven_v4_turbo` |
 
-默认值在免费套餐下可用，中英文稿件都能念。Will 母语是英语，ElevenLabs 只在 `eleven_multilingual_v2` 下把中文列为它的已验证语言。想要听起来是母语的中文，请自己选中文声音。各模型支持的语言见[模型列表](https://elevenlabs.io/docs/overview/models)。
+以前的默认声音 Will [将在 2026 年 12 月 31 日停用](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)，Warren 是 ElevenLabs 建议的替代声音。想要听起来是母语的中文，请自己选中文声音。各模型支持的语言见[模型列表](https://elevenlabs.io/docs/overview/models)。
 
-公共声音库里的声音需要付费套餐，免费套餐调用时 API 会返回 `402 paid_plan_required`。
+ElevenLabs 声音库里的声音（包括 Warren）[在免费套餐下不能通过 API 使用](https://elevenlabs.io/docs/overview/capabilities/voices)，调用时会返回 `402 paid_plan_required`。免费套餐请改用系统语音（`--voice system`），或把 `ELEVENLABS_VOICE_ID` 设成你的套餐能用的声音。
 
 ## 费用与缓存
 
@@ -41,5 +41,5 @@ ElevenLabs 按字符计费。每句旁白只合成一次，按声音、模型和
 | 报错 | 原因 |
 | :--- | :--- |
 | `ElevenLabs returned 401` 或 `missing_permissions` | key 不对，或没有语音合成权限 |
-| `ElevenLabs returned 402`，含 `paid_plan_required` | 用了声音库里的声音，而你是免费套餐；换官方声音或升级套餐 |
+| `ElevenLabs returned 402`，含 `paid_plan_required` | 用了声音库里的声音（默认声音也是），而你是免费套餐；加 `--voice system`、换成你的套餐能用的声音，或升级套餐 |
 | `Cannot connect to ElevenLabs` | 60 秒内没有响应，或没有网络；加 `--voice off` 只出字幕 |

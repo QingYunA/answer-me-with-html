@@ -834,8 +834,8 @@ test('ElevenLabs: defaults to eleven_v4_turbo, ELEVENLABS_MODEL_ID changes the m
     await flash.synth('你好');
     assert.deepEqual(bodies.map((b) => b.model_id), ['eleven_v4_turbo', 'eleven_flash_v2_5']);
     assert.match(def.id, /:eleven_v4_turbo$/);
-    // The default voice is Will, a premade voice that works on the free plan; ELEVENLABS_VOICE_ID overrides it.
-    assert.match(urls[0], /text-to-speech\/bIHbv24MWmeRgasZH58o\?/);
+    // The default voice is Warren, ElevenLabs' replacement for Will (#431); ELEVENLABS_VOICE_ID overrides it.
+    assert.match(urls[0], /text-to-speech\/7QN34D2r3hCNwbOYIeK0\?/);
     await pickProvider('elevenlabs', { ...base, ELEVENLABS_VOICE_ID: 'abc' }).synth('你好');
     assert.match(urls[2], /text-to-speech\/abc\?/);
     assert.notEqual(def.id, flash.id);
