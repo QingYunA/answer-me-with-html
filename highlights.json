@@ -1,33 +1,33 @@
 {
-  "version": "0.6.5",
+  "version": "0.6.6",
   "en": [
-    "New explorer template: an architecture viewer you can drill into",
-    "With resize on, readers set the page width, and the next page keeps it",
-    "Diff blocks mark the changed words, and images open at full size"
+    "Videos use the Warren voice, as ElevenLabs retires Will on December 31",
+    "If ElevenLabs refuses that voice, the system voice reads the video",
+    "A steps diagram too wide for its row goes above the explanation"
   ],
   "zh": [
-    "新增 explorer 模板：能一层层点进去的架构浏览页",
-    "打开 resize 后，读者能调页面宽度，下一页沿用",
-    "diff 块标出改动的词，图片可以点开看大图"
+    "ElevenLabs 将在 12 月 31 日停用 Will，视频默认声音换成 Warren",
+    "ElevenLabs 拒绝默认声音时，视频改用系统语音",
+    "steps 图放不进一行时，改为图在上、讲解在下"
   ],
   "zh-Hant": [
-    "新增 explorer 範本：能一層層點進去的架構瀏覽頁",
-    "開啟 resize 後，讀者能調整頁面寬度，下一頁沿用",
-    "diff 區塊標出改動的字詞，圖片可以點開看大圖"
+    "ElevenLabs 將在 12 月 31 日停用 Will，影片預設聲音換成 Warren",
+    "ElevenLabs 拒絕預設聲音時，影片改用系統語音",
+    "steps 圖放不進一行時，改為圖在上、講解在下"
   ],
   "ja": [
-    "新しい explorer テンプレート：階層を掘り下げられるアーキテクチャビューア",
-    "resize をオンにすると、読者がページ幅を変えられ、次のページにも引き継がれます",
-    "diff ブロックで変わった語を強調し、画像はクリックで拡大表示"
+    "ElevenLabs の Will が 12 月 31 日に終了するため、動画の標準音声を Warren に変更",
+    "ElevenLabs が標準音声を拒否したときは、システム音声が動画を読み上げます",
+    "steps の図が横に収まらないときは、図を上、説明を下に並べます"
   ],
   "he": [
-    "תבנית explorer חדשה: סייר ארכיטקטורה עם רמות שאפשר להיכנס אליהן",
-    "עם resize מופעל, הקוראים קובעים את רוחב העמוד, והוא נשמר לעמוד הבא",
-    "בלוקי diff מסמנים את המילים ששונו, ותמונות נפתחות בגודל מלא"
+    "קול ברירת המחדל בסרטונים הוא Warren, כי ElevenLabs מפסיקה את Will ב-31 בדצמבר",
+    "אם ElevenLabs מסרבת לקול הזה, קול המערכת מקריא את הסרטון",
+    "תרשים steps רחב מדי לשורה מוצג מעל ההסבר"
   ],
   "tr": [
-    "Yeni explorer şablonu: katmanlarına inilebilen bir mimari görüntüleyici",
-    "resize açıkken okur sayfa genişliğini ayarlar, sonraki sayfada da korunur",
-    "diff blokları değişen sözcükleri işaretler, resimler tam boyutta açılır"
+    "Videolar Warren sesini kullanır: ElevenLabs, Will'i 31 Aralık'ta kaldırıyor",
+    "ElevenLabs bu sesi reddederse videoyu sistem sesi okur",
+    "Satırına sığmayan steps diyagramı açıklamanın üstüne geçer"
   ]
 }
