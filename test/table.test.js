@@ -45,17 +45,17 @@ test('table: look-alike lines elsewhere stay text, and extra options ride along 
   const ordinary = md('{table sort}\n\n```\n{table filter}\n```\n');
   assert.match(ordinary, /<p>\{table sort\}<\/p>/);
   assert.match(ordinary, /\{table filter\}/);
-  const future = renderDoc(draft('sort widths="20%,60%,20%"')).html;
+  const future = renderDoc(draft('sort align="top"')).html;
   assert.match(future, /<table data-am-table="sort">/);
   assert.doesNotMatch(future, /<td[^>]*>\{table/);
 });
 
 test('table: unrecognized options stay visible and warn instead of vanishing', () => {
-  for (const attrs of ['sortt', 'sort=true', 'widths="50%,50%"']) {
+  for (const attrs of ['sortt', 'sort=true', 'width="1,2,1"']) {
     const { html, stats } = renderDoc(`${draft(attrs)}\n`);
     assert.doesNotMatch(html, /<table data-am-table=/);
     assert.match(html, /<td[^>]*>\{table /);
-    assert.deepEqual(stats.htmlWarnings, [{ line: 9, message: 'unrecognized table option; use {table sort}, {table filter}, or {table sort filter}' }]);
+    assert.deepEqual(stats.htmlWarnings, [{ line: 9, message: 'unrecognized table option; use {table sort}, {table filter}, {table widths="1,3,1"} or a combination such as {table sort filter}' }]);
 
     const paragraph = renderDoc(draft(attrs).replace('\n{table', '\n\n{table'));
     assert.match(paragraph.html, /<p>\{table /);
@@ -116,4 +116,77 @@ test('table: the opted-in runtime is covered by the exact CSP script hash', () =
   assert.ok(scripts[0].includes(TABLE_JS));
   const hash = createHash('sha256').update(scripts[0], 'utf8').digest('base64');
   assert.ok(policy.includes(`'sha256-${hash}'`));
+});
+
+test('table: widths give each column its share of the table as a <col> percentage', () => {
+  const weights = renderDoc(draft('widths="1,2,1"')).html;
+  assert.match(weights, /<div class="am-table-wrap"><table data-am-widths style="--am-table-min: 384">\n<colgroup><col style="width: 25%"><col style="width: 50%"><col style="width: 25%"><\/colgroup>\n<thead>/);
+  assert.doesNotMatch(weights, /data-am-table=/);
+  assert.doesNotMatch(weights, /<td[^>]*>\{table/);
+  assert.ok(!weights.includes(TABLE_JS), 'widths alone are plain layout and need no table script');
+
+  const percent = renderDoc(draft('widths="20%, 60%, 20%"')).html;
+  assert.match(percent, /<colgroup><col style="width: 20%"><col style="width: 60%"><col style="width: 20%"><\/colgroup>/);
+  const thirds = md('| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n{table widths="1,1,1"}\n');
+  assert.match(thirds, /<col style="width: 33.33%"><col style="width: 33.33%"><col style="width: 33.33%">/);
+});
+
+test('table: widths set a minimum table width that keeps the narrowest column at 96px', () => {
+  assert.match(renderDoc(draft('widths="1,3,1"')).html, /<table data-am-widths style="--am-table-min: 480">/);
+  assert.match(renderDoc(draft('widths="10%, 45%, 45%"')).html, /<table data-am-widths style="--am-table-min: 960">/);
+  assert.match(md('| A | B | C |\n| --- | --- | --- |\n| a | b | c |\n{table widths="1,1,1"}\n'), /--am-table-min: 289"/);
+});
+
+test('table: an author attribute named columnWidths renders like a plain {table sort}', () => {
+  for (const source of [draft('sort columnWidths="1,2,1"'), draft('sort columnWidths="1,2,1"').replace('\n{table', '\n\n{table')]) {
+    const { html, stats } = renderDoc(source);
+    assert.match(html, /<table data-am-table="sort">\n<thead>/);
+    assert.doesNotMatch(html, /<table[^>]*data-am-widths|<colgroup>/);
+    assert.deepEqual(stats.htmlWarnings, []);
+  }
+});
+
+test('table: widths combine with sort and filter, also on a separate line', () => {
+  for (const source of [draft('sort filter widths="1,3,1"'), draft('widths="1,3,1" sort filter').replace('\n{table', '\n\n{table')]) {
+    const { html, stats } = renderDoc(source);
+    assert.match(html, /<div class="am-table-controls" hidden>.*<div class="am-table-wrap"><table data-am-table="sort filter" data-am-widths style="--am-table-min: 480">\n<colgroup><col style="width: 20%"><col style="width: 60%"><col style="width: 20%"><\/colgroup>/);
+    assert.ok(html.includes(TABLE_JS));
+    assert.deepEqual(stats.htmlWarnings, []);
+  }
+});
+
+test('table: bad widths warn with the draft line and leave the table at the browser widths', () => {
+  const cases = [
+    ['widths="1,2"', 'table widths has 2 values but the table has 3 columns; the widths are ignored'],
+    ['widths="1,2,1,1"', 'table widths has 4 values but the table has 3 columns; the widths are ignored'],
+    ['widths="1,wide,1"', 'table widths must be positive numbers or percentages separated by commas, such as {table widths="1,3,1"}; the widths are ignored'],
+    ['widths="1,0,1"', 'table widths must be positive numbers or percentages separated by commas, such as {table widths="1,3,1"}; the widths are ignored'],
+    ['widths', 'table widths must be positive numbers or percentages separated by commas, such as {table widths="1,3,1"}; the widths are ignored'],
+  ];
+  for (const [attrs, message] of cases) {
+    const { html, stats } = renderDoc(draft(attrs));
+    assert.match(html, /<div class="am-table-wrap"><table>\n<thead>/, attrs);
+    assert.doesNotMatch(html, /<colgroup>|<table[^>]*data-am-widths/, attrs);
+    assert.doesNotMatch(html, /<td[^>]*>\{table/, attrs);
+    assert.deepEqual(stats.htmlWarnings, [{ line: 9, message }], attrs);
+  }
+  const sorted = renderDoc(draft('sort widths="1,2"'));
+  assert.match(sorted.html, /<table data-am-table="sort">\n<thead>/);
+  assert.equal(sorted.stats.htmlWarnings.length, 1);
+});
+
+test('table: a video scene keeps the widths and leaves out the interactive controls', () => {
+  const scene = md('| A | B |\n| --- | --- |\n| a | b |\n{table sort filter widths="3,1"}\n', { interactive: false });
+  assert.match(scene, /<div class="am-table-wrap"><table data-am-widths style="--am-table-min: 384">\n<colgroup><col style="width: 75%"><col style="width: 25%"><\/colgroup>/);
+  assert.doesNotMatch(scene, /data-am-table=|am-table-controls/);
+});
+
+test('table: widths use a fixed layout that scrolls below a readable column width and fits the page in print', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/themes/base.css', import.meta.url), 'utf8');
+  assert.match(css, /\.am-table-wrap > table\[data-am-widths\] \{ table-layout: fixed; min-width: calc\(var\(--am-table-min, 96\) \* 1px \* var\(--am-scale, 1\)\); \}/);
+  assert.match(css, /@media print \{[^}]*(?:\{[^}]*\}[^}]*)*\.am-table-wrap > table\[data-am-widths\] \{ min-width: 0; \}/);
+  const layout = readFileSync(new URL('../src/runtime/layout-dom.js', import.meta.url), 'utf8');
+  assert.match(layout, /querySelectorAll\('\.am-table-wrap > table:not\(\[data-am-widths\]\)'\)\];/);
+  assert.match(layout, /tableFloors = \[\.\.\.el\.querySelectorAll\('\.am-table-wrap > table:not\(\[data-am-widths\]\)'\)\]/);
 });

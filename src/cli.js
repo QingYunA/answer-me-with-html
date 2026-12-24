@@ -85,7 +85,7 @@ Intro (optional, shown below the title)
 ## A Panel title {span=2 meta="top-right note"}
 Plain Markdown: paragraphs, lists, tables, quotes, inline code...
 Write ok / no / warn in a table cell (text may follow, e.g. "ok approved") to get a ✓ / ✗ / ! badge.
-After a table, {table sort} enables header sorting, {table filter} adds a text filter; combine them as {table sort filter}.
+After a table, {table sort} enables header sorting, {table filter} adds a text filter; combine them as {table sort filter}. {table widths="1,3,1"} sets relative column widths (one number per column) and combines with the others.
 
 \`\`\`flow LR          ← fence language = component name, followed by component arguments
 A -> B

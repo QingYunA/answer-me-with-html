@@ -132,7 +132,7 @@ The core conclusion in one or two sentences (optional): this first paragraph, be
 ## A Panel title {span=2 meta="small text, top right"}
 Plain Markdown: paragraphs, lists, tables, quotes.
 Table status words: ok / no / warn (may carry text: "ok approved") → ✓ / ✗ / ! badges.
-After a table, `{table sort}` enables header sorting, `{table filter}` adds a text filter; combine them as `{table sort filter}`.
+After a table, `{table sort}` enables header sorting, `{table filter}` adds a text filter; combine them as `{table sort filter}`. `{table widths="1,3,1"}` sets relative column widths (one number per column; percentages work too) and combines with the others.
 
 ## B {bare}            ← bare: no title bar (suits a kv title block)
 ```
