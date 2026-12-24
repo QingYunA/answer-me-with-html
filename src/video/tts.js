@@ -13,7 +13,7 @@ import { baseLanguage, voiceHints } from '../language.js';
 import { estimateSeconds, normalizeNarration, normalizeNarrationText } from './script.js';
 
 export const SAMPLE_RATE = 22050;
-const ELEVEN_DEFAULT_VOICE = 'bIHbv24MWmeRgasZH58o'; // Will: a premade voice, so it works on the free plan; ElevenLabs lists zh as verified
+const ELEVEN_DEFAULT_VOICE = '7QN34D2r3hCNwbOYIeK0'; // Warren: ElevenLabs' replacement for Will, which expires on 2026-12-31; a library voice, so the API may refuse it on the free plan
 const ELEVEN_DEFAULT_MODEL = 'eleven_v4_turbo';
 const ELEVEN_TIMEOUT_MS = 60000;
 const LOCAL_TIMEOUT_MS = 300000;
