@@ -875,30 +875,28 @@ test('serve: serves pages in project sub-folders, saves reply state, reloads on 
   assert.equal((await fetch(vidUrl)).status, 404);
 });
 
-test('serve events: watcher re-arms when a grouped folder is pruned and recreated while an earlier stream is still open', async (t) => {
+test('serve events: watcher re-arms for an already-open stream when its grouped folder is pruned and recreated', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'am-serve-rearm-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const groupDir = join(dir, 'pages', 'alpha');
   mkdirSync(groupDir, { recursive: true });
-  const firstFile = join(groupDir, 'old-20260101-000000.html');
-  writeFileSync(firstFile, '<html><body><h1>Old</h1></body></html>');
+  const pageFile = join(groupDir, 'page-20260101-000000.html');
+  writeFileSync(pageFile, '<html><body><h1>V1</h1></body></html>');
 
   const server = await startServer({ home: dir, port: 0 });
   t.after(() => server.close());
 
-  // Open a stream on the first grouped page and keep it open while the folder is pruned and recreated.
-  const stale = await openStream(eventLink(server, 'alpha/old-20260101-000000.html'), { server });
-  t.after(() => stale.close());
-  assert.equal(stale.status, 200);
+  // Keep the original stream open while the grouped folder is pruned and recreated without opening any new stream.
+  const stream = await openStream(eventLink(server, 'alpha/page-20260101-000000.html'), { server });
+  t.after(() => stream.close());
+  assert.equal(stream.status, 200);
 
   rmSync(groupDir, { recursive: true, force: true });
+  await quiet(); // let compare() run while the folder is absent and drop the deleted folder's watcher
   mkdirSync(groupDir, { recursive: true });
-  const nextFile = join(groupDir, 'new-20261226-120000.html');
-  writeFileSync(nextFile, '<html><body><h1>V1</h1></body></html>');
+  writeFileSync(pageFile, '<html><body><h1>V2 recreated</h1></body></html>');
+  await until(() => changes(stream) === 1, 'existing stream gets change event after folder recreation');
 
-  const live = await openStream(eventLink(server, 'alpha/new-20261226-120000.html'), { server });
-  t.after(() => live.close());
-  assert.equal(live.status, 200);
-  writeFileSync(nextFile, '<html><body><h1>V2 changed</h1></body></html>');
-  await until(() => changes(live) === 1, 'live-reload event after grouped folder recreation');
+  writeFileSync(pageFile, '<html><body><h1>V3 updated again</h1></body></html>');
+  await until(() => changes(stream) === 2, 're-armed sub-folder watcher delivers subsequent change events');
 });

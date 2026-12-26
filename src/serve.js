@@ -484,7 +484,8 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
   let timer = null;
   let running = false;
   let again = false;
-  const dirOf = (file) => dirname(resolve(pages, ...file.split('/')));
+  const pagesRoot = resolve(pages);
+  const dirOf = (file) => dirname(resolve(pagesRoot, ...file.split('/')));
   const dirId = (dir) => {
     try {
       const s = statSync(dir);
@@ -493,9 +494,12 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
       return null;
     }
   };
-  const hasStreamIn = (dir) => {
-    for (const file of streams.keys()) if (dirOf(file) === dir) return true;
-    return false;
+  const activeDirs = () => {
+    const dirs = new Set();
+    for (const file of streams.keys()) dirs.add(dirOf(file));
+    for (const [dir, n] of openingIn) if (n > 0) dirs.add(dir);
+    if (dirs.size > 0) dirs.add(pagesRoot); // watching pages/ root notifies when a pruned group sub-folder is recreated
+    return dirs;
   };
   const stopDir = (dir) => {
     const entry = watchers.get(dir);
@@ -503,8 +507,9 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     watchers.delete(dir);
     entry.watcher.close();
   };
-  const stopIfIdle = (dir) => {
-    if (!hasStreamIn(dir) && (openingIn.get(dir) ?? 0) === 0) stopDir(dir);
+  const stopIfIdle = () => {
+    const needed = activeDirs();
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     if (watchers.size === 0) {
       clearTimeout(timer);
       timer = null;
@@ -520,17 +525,21 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     }
   };
   const compare = async () => {
+    // Re-arm watchers for every active directory (including sub-folders recreated after am clean pruned them),
+    // and drop stale watchers whose directory disappeared or is no longer needed.
+    const needed = activeDirs();
+    for (const dir of needed) {
+      const current = dirId(dir);
+      const entry = watchers.get(dir);
+      if (current === null) stopDir(dir);
+      else if (!entry || current !== entry.id) startWatching(dir);
+    }
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     for (const [file, open] of streams) {
       const now = await version(file);
       if (now === null || now === seen.get(file)) continue;
       seen.set(file, now);
       for (const res of open) if (!res.writableEnded) res.write('event: changed\ndata: changed\n\n');
-    }
-    // Release stale watchers if a directory was pruned (e.g. by am clean) or recreated with a new inode.
-    for (const [dir, entry] of [...watchers]) {
-      const current = dirId(dir);
-      if (current === null) stopDir(dir);
-      else if (current !== entry.id) startWatching(dir);
     }
   };
   const run = async () => {
@@ -564,10 +573,15 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     }
     if (id === null) return;
     // The folder, not the file: a page replaced by a rename is a new file, and a watch on the old one would go quiet.
-    // Without a watcher (the folder went away) the stream stays open and quiet, and the next stream tries again.
+    // Without a watcher (the folder went away) the pagesRoot watcher re-arms it once the folder is created again.
     let w;
     try {
-      w = watch(dir, settle);
+      w = watch(dir, () => {
+        // On Windows, watching a deleted directory can emit continuous rename events that starve the debounce timer.
+        // Drop the watcher immediately when its directory disappears or changes identity, then let settle() re-arm/compare.
+        if (dirId(dir) !== id) stopDir(dir);
+        settle();
+      });
     } catch {
       return;
     }
@@ -584,8 +598,9 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     // The headers go out only after the page's version is recorded, so a change right after the stream opens is not missed.
     async open(file, res, headers) {
       const dir = dirOf(file);
-      startWatching(dir);
       openingIn.set(dir, (openingIn.get(dir) ?? 0) + 1);
+      startWatching(pagesRoot);
+      startWatching(dir);
       let now;
       try {
         now = await version(file);
@@ -594,7 +609,7 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
         if (left > 0) openingIn.set(dir, left);
         else openingIn.delete(dir);
       }
-      if (res.destroyed) return stopIfIdle(dir);
+      if (res.destroyed) return stopIfIdle();
       if (!streams.has(file)) {
         streams.set(file, new Set());
         seen.set(file, now);
@@ -607,7 +622,7 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
           streams.delete(file);
           seen.delete(file);
         }
-        stopIfIdle(dir);
+        stopIfIdle();
       });
       res.writeHead(200, headers);
       res.write(': open\n\n'); // sends the headers now, so the browser sees the stream open

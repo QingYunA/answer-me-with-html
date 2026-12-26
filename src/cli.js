@@ -501,26 +501,28 @@ const entersDataDir = (home, pages, target) => DATA_DIRS.some((d) => {
   return inside(pages, dataDir) && (samePath(target, dataDir) || inside(dataDir, target));
 });
 
-// Check whether target stays strictly inside root without traversing a symbolic link.
+// Check whether target stays strictly inside root without traversing a symbolic link or non-directory parent.
 // Returns 'ok' when verified safe, 'denied' when a parent cannot be inspected due to permissions (so fallback can still run),
-// and 'unsafe' when target leaves root or hits a symbolic link.
+// and 'unsafe' when target leaves root, hits a symbolic link, or traverses through a non-directory file.
 function checkInsideRoot(root, target) {
   const base = resolve(root);
   const full = resolve(target);
   if (!inside(base, full)) return 'unsafe';
-  const rel = relative(base, full);
+  const parts = relative(base, full).split(sep);
   let cur = base;
-  for (const part of rel.split(sep)) {
-    cur = join(cur, part);
+  for (let i = 0; i < parts.length; i++) {
+    cur = join(cur, parts[i]);
     let st;
     try {
       st = lstatSync(cur, { throwIfNoEntry: false });
     } catch (e) {
       if (isDenied(e)) return 'denied';
+      if (e?.code === 'ENOTDIR') return 'unsafe';
       throw e;
     }
     if (st === undefined) break;
     if (st.isSymbolicLink()) return 'unsafe';
+    if (i < parts.length - 1 && !st.isDirectory()) return 'unsafe';
   }
   return 'ok';
 }
@@ -922,8 +924,15 @@ function writePage(file, html, env, pages = join(amHome(env), 'pages'), modeFrom
   const home = resolve(amHome(env));
   const path = resolve(file);
   if (inside(home, path)) ensureHome(home);
+  if (!inside(pages, path)) {
+    mkdirSync(dirname(file), { recursive: true });
+    return writeFileSync(file, html);
+  }
+  // Re-verify right before creating directories and writing, closing the async window after preflight checks.
+  const state = checkInsideRoot(pages, path);
+  if (state === 'unsafe') throw new UnsafePagePath(path, pages);
   mkdirSync(dirname(file), { recursive: true });
-  if (!inside(pages, path)) return writeFileSync(file, html);
+  if (checkInsideRoot(pages, path) === 'unsafe') throw new UnsafePagePath(path, pages);
   // pages_dir may be a shared folder another user can write to. The temp file has a random name and is created exclusively ('wx'
   // refuses an existing path, a planted symlink too), and only a temp file this call created is removed.
   const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
@@ -959,6 +968,13 @@ function modeOf(path) {
   }
 }
 
+class UnsafePagePath extends Error {
+  constructor(target, root) {
+    super(`${dirname(target)} is outside ${root} or uses a symbolic link`);
+    this.name = 'UnsafePagePath';
+  }
+}
+
 // Write the page where it was planned. A session that may not write there (a host sandbox that allows writes only in the workspace
 // and the temporary folder) gets the page in a private folder of the temporary folder instead, but only when fallback ('pages' or
 // 'videos') names the default location's folder: a page the user named with -o, or one patched in place, never moves. Returns
@@ -979,6 +995,10 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
     writePage(file, html, env, pageRoot, modeFrom);
     return { file };
   } catch (e) {
+    if (e instanceof UnsafePagePath) {
+      fail(`✗ Cannot write the page: ${e.message}`);
+      return null;
+    }
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
     const tempPages = join(tempHome(), 'pages');
@@ -993,7 +1013,8 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
       writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
-      if (t instanceof UnsafeTempHome) fail(`✗ Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
+      if (t instanceof UnsafePagePath) fail(`✗ Cannot write the page: ${t.message}`);
+      else if (t instanceof UnsafeTempHome) fail(`✗ Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
       else if (isDenied(t)) refuse(spare, t);
       else throw t;
       return null;

@@ -1158,13 +1158,17 @@ test('cli render --replace and am patch: work with pages in project sub-folders 
   assert.equal(patched.code, 0, patched.err);
   assert.match(readFileSync(secondFile, 'utf8'), /Patched body/);
 
-  // --replace refuses traversal paths and symlinked sub-folders pointing outside pages/.
+  // --replace refuses traversal paths, non-directory parents (ENOTDIR), and symlinked sub-folders pointing outside pages/.
   const outside = mkdtempSync(join(tmpdir(), 'am-group-out-'));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   const outsideFile = join(outside, 'keep.html');
   writeFileSync(outsideFile, '<h1>Keep</h1>');
   const trav = await run(['render', '-', '--replace', join(home, 'pages', 'alpha', '..', '..', 'outside.html')], { stdin: draft1, env });
   assert.equal(trav.code, 2);
+
+  const notDir = await run(['render', '-', '--replace', join(secondFile, 'child.html')], { stdin: draft1, env });
+  assert.equal(notDir.code, 2);
+  assert.match(notDir.err, /--replace/);
 
   const linkDir = join(home, 'pages', 'escape');
   symlinkSync(outside, linkDir, process.platform === 'win32' ? 'junction' : 'dir');

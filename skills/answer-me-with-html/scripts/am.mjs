@@ -15494,7 +15494,8 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
   let timer = null;
   let running = false;
   let again = false;
-  const dirOf = (file) => dirname6(resolve8(pages, ...file.split("/")));
+  const pagesRoot = resolve8(pages);
+  const dirOf = (file) => dirname6(resolve8(pagesRoot, ...file.split("/")));
   const dirId = (dir) => {
     try {
       const s = statSync7(dir);
@@ -15503,9 +15504,12 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
       return null;
     }
   };
-  const hasStreamIn = (dir) => {
-    for (const file of streams.keys()) if (dirOf(file) === dir) return true;
-    return false;
+  const activeDirs = () => {
+    const dirs = /* @__PURE__ */ new Set();
+    for (const file of streams.keys()) dirs.add(dirOf(file));
+    for (const [dir, n] of openingIn) if (n > 0) dirs.add(dir);
+    if (dirs.size > 0) dirs.add(pagesRoot);
+    return dirs;
   };
   const stopDir = (dir) => {
     const entry = watchers.get(dir);
@@ -15513,8 +15517,9 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
     watchers.delete(dir);
     entry.watcher.close();
   };
-  const stopIfIdle = (dir) => {
-    if (!hasStreamIn(dir) && (openingIn.get(dir) ?? 0) === 0) stopDir(dir);
+  const stopIfIdle = () => {
+    const needed = activeDirs();
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     if (watchers.size === 0) {
       clearTimeout(timer);
       timer = null;
@@ -15529,16 +15534,19 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
     }
   };
   const compare = async () => {
+    const needed = activeDirs();
+    for (const dir of needed) {
+      const current = dirId(dir);
+      const entry = watchers.get(dir);
+      if (current === null) stopDir(dir);
+      else if (!entry || current !== entry.id) startWatching(dir);
+    }
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     for (const [file, open] of streams) {
       const now = await version(file);
       if (now === null || now === seen.get(file)) continue;
       seen.set(file, now);
       for (const res of open) if (!res.writableEnded) res.write("event: changed\ndata: changed\n\n");
-    }
-    for (const [dir, entry] of [...watchers]) {
-      const current = dirId(dir);
-      if (current === null) stopDir(dir);
-      else if (current !== entry.id) startWatching(dir);
     }
   };
   const run2 = async () => {
@@ -15572,7 +15580,10 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
     if (id === null) return;
     let w;
     try {
-      w = watch(dir, settle3);
+      w = watch(dir, () => {
+        if (dirId(dir) !== id) stopDir(dir);
+        settle3();
+      });
     } catch {
       return;
     }
@@ -15589,8 +15600,9 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
     // The headers go out only after the page's version is recorded, so a change right after the stream opens is not missed.
     async open(file, res, headers) {
       const dir = dirOf(file);
-      startWatching(dir);
       openingIn.set(dir, (openingIn.get(dir) ?? 0) + 1);
+      startWatching(pagesRoot);
+      startWatching(dir);
       let now;
       try {
         now = await version(file);
@@ -15599,7 +15611,7 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
         if (left > 0) openingIn.set(dir, left);
         else openingIn.delete(dir);
       }
-      if (res.destroyed) return stopIfIdle(dir);
+      if (res.destroyed) return stopIfIdle();
       if (!streams.has(file)) {
         streams.set(file, /* @__PURE__ */ new Set());
         seen.set(file, now);
@@ -15612,7 +15624,7 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
           streams.delete(file);
           seen.delete(file);
         }
-        stopIfIdle(dir);
+        stopIfIdle();
       });
       res.writeHead(200, headers);
       res.write(": open\n\n");
@@ -16207,19 +16219,21 @@ function checkInsideRoot(root, target) {
   const base = resolve9(root);
   const full = resolve9(target);
   if (!inside(base, full)) return "unsafe";
-  const rel = relative6(base, full);
+  const parts = relative6(base, full).split(sep6);
   let cur = base;
-  for (const part of rel.split(sep6)) {
-    cur = join15(cur, part);
+  for (let i = 0; i < parts.length; i++) {
+    cur = join15(cur, parts[i]);
     let st3;
     try {
       st3 = lstatSync7(cur, { throwIfNoEntry: false });
     } catch (e) {
       if (isDenied(e)) return "denied";
+      if (e?.code === "ENOTDIR") return "unsafe";
       throw e;
     }
     if (st3 === void 0) break;
     if (st3.isSymbolicLink()) return "unsafe";
+    if (i < parts.length - 1 && !st3.isDirectory()) return "unsafe";
   }
   return "ok";
 }
@@ -16575,8 +16589,14 @@ function writePage(file, html, env, pages = join15(amHome(env), "pages"), modeFr
   const home = resolve9(amHome(env));
   const path = resolve9(file);
   if (inside(home, path)) ensureHome(home);
+  if (!inside(pages, path)) {
+    mkdirSync6(dirname7(file), { recursive: true });
+    return writeFileSync8(file, html);
+  }
+  const state = checkInsideRoot(pages, path);
+  if (state === "unsafe") throw new UnsafePagePath(path, pages);
   mkdirSync6(dirname7(file), { recursive: true });
-  if (!inside(pages, path)) return writeFileSync8(file, html);
+  if (checkInsideRoot(pages, path) === "unsafe") throw new UnsafePagePath(path, pages);
   const tmp = join15(dirname7(file), `.${basename7(file)}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
   const mode = (modeFrom && modeOf(modeFrom)) ?? statSync8(file, { throwIfNoEntry: false })?.mode;
   let fd = null;
@@ -16602,6 +16622,12 @@ function modeOf(path) {
     return 384;
   }
 }
+var UnsafePagePath = class extends Error {
+  constructor(target, root) {
+    super(`${dirname7(target)} is outside ${root} or uses a symbolic link`);
+    this.name = "UnsafePagePath";
+  }
+};
 function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, env }) {
   const home = amHome(env);
   const pageRoot = pages ?? join15(home, "pages");
@@ -16615,6 +16641,10 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
     writePage(file, html, env, pageRoot, modeFrom);
     return { file };
   } catch (e) {
+    if (e instanceof UnsafePagePath) {
+      fail(`\u2717 Cannot write the page: ${e.message}`);
+      return null;
+    }
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
     const tempPages = join15(tempHome(), "pages");
@@ -16629,7 +16659,8 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
       writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
-      if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
+      if (t instanceof UnsafePagePath) fail(`\u2717 Cannot write the page: ${t.message}`);
+      else if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
       else if (isDenied(t)) refuse(spare, t);
       else throw t;
       return null;
