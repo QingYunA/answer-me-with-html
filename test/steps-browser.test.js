@@ -179,6 +179,8 @@ test('a click on a diagram item boxes its lines, shows the note and highlights t
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.am-steps-note')).userSelect"), 'none');
 });
 
+const barButtons = () => evaluate(`[...document.querySelectorAll('.am-steps-bar button')].map((b) => [b.innerText.trim(), b.getAttribute('aria-label')])`);
+
 test('the bar: arrows on the buttons, a name for the group, a hint after the buttons', { skip: SKIP, timeout: 120000 }, async () => {
   await load('page');
   const bar = await evaluate(`(() => {
@@ -186,14 +188,13 @@ test('the bar: arrows on the buttons, a name for the group, a hint after the but
     return {
       label: b.getAttribute('aria-label'),
       role: b.getAttribute('role'),
-      buttons: [...b.querySelectorAll('button')].map((x) => [x.textContent, x.getAttribute('aria-label')]),
       last: b.lastElementChild.className,
       hint: b.querySelector('.am-steps-hint').textContent,
     };
   })()`);
   assert.equal(bar.role, 'group');
   assert.equal(bar.label, 'Step controls');
-  assert.deepEqual(bar.buttons, [['← Previous', 'Previous'], ['Next →', 'Next']]);
+  assert.deepEqual(await barButtons(), [['← Previous', 'Previous'], ['Next →', 'Next']]);
   assert.equal(bar.last, 'am-steps-hint');
   assert.equal(bar.hint, 'Click an item or a line number; ← → to move, Esc to clear');
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.am-steps-hint')).display"), 'block');
@@ -201,6 +202,16 @@ test('the bar: arrows on the buttons, a name for the group, a hint after the but
   await load('page', { width: 390 });
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.am-steps-hint')).display"), 'none', 'the hint leaves a narrow bar');
   assert.ok(await evaluate("document.documentElement.scrollWidth - innerWidth") <= 1);
+});
+
+test('arrow-only buttons keep their accessible names and navigate in both directions', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('page', { width: 300 });
+  assert.deepEqual(await barButtons(), [['←', 'Previous'], ['→', 'Next']]);
+  await mouseAt('[data-steps="next"]', 12);
+  await mouseAt('[data-steps="next"]', 12);
+  assert.equal((await evaluate(STATE)).count, 'Step 2 of 3: Middle');
+  await mouseAt('[data-steps="prev"]', 12);
+  assert.equal((await evaluate(STATE)).count, 'Step 1 of 3: Start');
 });
 
 test('a click on a line number selects the step; text and unlinked lines change nothing', { skip: SKIP, timeout: 120000 }, async () => {
