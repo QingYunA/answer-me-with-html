@@ -16240,6 +16240,7 @@ function checkInsideRoot(root, target) {
 function pagePath(arg, { env, io }, pages = join15(amHome(env), "pages")) {
   const path = resolve9(io.cwd ?? process.cwd(), arg);
   if (!basename7(path).endsWith(".html")) return false;
+  if (entersDataDir(amHome(env), pages, path)) return false;
   const folders = [resolve9(pages), resolve9(tempHome(), "pages")];
   return folders.some((root) => {
     const state = checkInsideRoot(root, path);
@@ -16667,7 +16668,11 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
     }
   }
 }
-function removeEarlier(file, pages, { fail }) {
+function removeEarlier(file, pages, { fail, env }) {
+  if (entersDataDir(amHome(env), pages, file)) {
+    fail(`! Kept the earlier page ${file} (inside a protected data directory)`);
+    return;
+  }
   const roots = [resolve9(pages), resolve9(tempHome(), "pages")];
   const matched = roots.find((root) => inside(root, file));
   const state = matched ? checkInsideRoot(matched, file) : "unsafe";

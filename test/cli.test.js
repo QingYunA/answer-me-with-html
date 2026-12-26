@@ -1133,6 +1133,15 @@ test('cli render: refuses grouping into a protected data directory when pages_di
   const ok = await run(['render', '-', '--group', 'alpha'], { stdin: draft, env });
   assert.equal(ok.code, 0, ok.err);
   assert.equal(dirname(ok.out.match(/✓ (.+\.html)/)[1]), join(home, 'alpha'));
+
+  // --replace also refuses targets inside protected data directories when pages_dir overlaps AM_HOME.
+  const videoFile = join(home, 'videos', 'old.html');
+  mkdirSync(dirname(videoFile), { recursive: true });
+  writeFileSync(videoFile, '<h1>Video</h1>');
+  const repVideo = await run(['render', '-', '--replace', videoFile], { stdin: draft, env });
+  assert.equal(repVideo.code, 2);
+  assert.match(repVideo.err, /--replace/);
+  assert.equal(existsSync(videoFile), true, 'video file inside AM_HOME/videos is never deleted by --replace');
 });
 
 test('cli render --replace and am patch: work with pages in project sub-folders and refuse escapes', async (t) => {

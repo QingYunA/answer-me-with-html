@@ -533,6 +533,7 @@ function checkInsideRoot(root, target) {
 function pagePath(arg, { env, io }, pages = join(amHome(env), 'pages')) {
   const path = resolve(io.cwd ?? process.cwd(), arg);
   if (!basename(path).endsWith('.html')) return false;
+  if (entersDataDir(amHome(env), pages, path)) return false;
   const folders = [resolve(pages), resolve(tempHome(), 'pages')];
   return folders.some((root) => {
     const state = checkInsideRoot(root, path);
@@ -1024,7 +1025,11 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
 
 // The earlier page of --replace goes away once the new one is written. A folder that cannot be changed keeps it, with one line.
 // Re-verifies that file is still symlink-safe inside pages/ or temp pages/ so an unverified permission-denied path is never deleted.
-function removeEarlier(file, pages, { fail }) {
+function removeEarlier(file, pages, { fail, env }) {
+  if (entersDataDir(amHome(env), pages, file)) {
+    fail(`! Kept the earlier page ${file} (inside a protected data directory)`);
+    return;
+  }
   const roots = [resolve(pages), resolve(tempHome(), 'pages')];
   const matched = roots.find((root) => inside(root, file));
   const state = matched ? checkInsideRoot(matched, file) : 'unsafe';
