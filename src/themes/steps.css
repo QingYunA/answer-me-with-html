@@ -65,11 +65,13 @@ span.am-step-badge {
 /* Live: on screen only. */
 @media screen {
   .am-steps--live .am-step-badge, .am-steps--live .am-ln[data-sn]::after, .am-steps--live:not([data-mode="explain"]) .am-steps-list { display: none; }
-  .am-steps--live .am-steps-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; font: var(--am-fs-small)/1.3 var(--font-sans); color: var(--ink-2); }
-  .am-steps-bar .am-btn { padding: 5px 9px; }
+  .am-steps--live .am-steps-bar { display: flex; align-items: center; gap: 8px; container-type: inline-size; margin: 0 0 10px; font: var(--am-fs-small)/1.3 var(--font-sans); color: var(--ink-2); }
+  .am-steps-bar .am-btn { flex: none; white-space: nowrap; padding: 5px 9px; }
   .am-steps-bar .am-btn:disabled { opacity: .5; cursor: default; }
-  .am-steps-count { min-width: 7em; text-align: center; font-variant-numeric: tabular-nums; }
-  .am-steps-hint { font-size: var(--am-fs-label); color: var(--ink-3); }
+  .am-steps-count { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font-variant-numeric: tabular-nums; }
+  .am-steps-hint { max-width: 50%; font-size: var(--am-fs-label); color: var(--ink-3); }
+  /* Keep the arrows and the step number when the bar is too narrow for both button labels. */
+  @container (width < 22em) { .am-steps-bar .am-btn span { display: none; } }
 
   /* The lines of the selected step: a box, with its note above the first line. */
   .am-steps--live .am-ln[data-link]::before { cursor: pointer; }

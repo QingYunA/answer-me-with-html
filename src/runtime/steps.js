@@ -26,8 +26,11 @@
       b.type = 'button';
       b.className = 'am-btn';
       b.dataset.steps = kind;
-      b.textContent = label;
-      b.setAttribute('aria-label', label.replace(/[←→]/g, '').trim());
+      const name = document.createElement('span');
+      name.textContent = label.replace(/[←→]/g, '').trim();
+      const [before, after] = label.split(name.textContent);
+      b.append(before, name, after);
+      b.setAttribute('aria-label', name.textContent);
       return b;
     };
     const bar = document.createElement('div');
@@ -72,11 +75,9 @@
       current = i;
       enable(prev, i > 0);
       enable(next, i < total - 1);
-      if (i < 0) {
-        count.textContent = root.dataset.idle;
-        return;
-      }
-      count.textContent = fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });
+      count.textContent = i < 0 ? root.dataset.idle : fill(root.dataset.count, { n: i + 1, m: total, item: listed(i, 'item')?.textContent ?? '' });
+      count.title = count.textContent;
+      if (i < 0) return;
       const boxed = of(lines, i);
       for (const l of boxed) l.classList.add('am-step-on');
       boxed[0]?.classList.add('am-step-first');
