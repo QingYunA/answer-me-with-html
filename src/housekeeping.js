@@ -1,7 +1,7 @@
 // Data-directory maintenance: usage stats, am clean, cleanup notice; after a render, collects the cleanup and update notices.
 // Notices are printed only for the Agent (one line starting with "! "), which asks the user whether to act; the CLI never deletes automatically.
-import { readdirSync, lstatSync, rmSync, readFileSync } from 'node:fs';
-import { join, basename, resolve, relative, isAbsolute, sep } from 'node:path';
+import { readdirSync, lstatSync, rmSync, rmdirSync, readFileSync } from 'node:fs';
+import { join, dirname, basename, resolve, relative, isAbsolute, sep } from 'node:path';
 import { DAY, readState, writeState } from './state.js';
 import { updateEnabled, updateHint, shouldCheckUpdate, spawnUpdateCheck } from './update.js';
 
@@ -71,21 +71,49 @@ export function usage(home, pages = join(home, 'pages')) {
 const pageVictims = (home, pages, cutoff, all, custom) =>
   pageFiles(home, pages).filter((f) => (all || f.mtime < cutoff) && (!custom || PAGE_FILE.test(basename(f.path))));
 
+// Remove empty sub-folders left behind after deleting pages, walking upward from each deleted file's parent toward root.
+// Never removes root itself, symlinks, non-empty folders, or protected data directories when pages_dir overlaps home.
+function pruneEmptyDirs(deletedFiles, root, protectedDirs = []) {
+  const base = resolve(root);
+  const dirs = new Set();
+  for (const f of deletedFiles) {
+    let dir = dirname(resolve(f.path));
+    while (insideDir(base, dir)) {
+      dirs.add(dir);
+      dir = dirname(dir);
+    }
+  }
+  // Remove deepest folders first so an emptied parent can also be removed.
+  const ordered = [...dirs].sort((a, b) => b.length - a.length);
+  for (const dir of ordered) {
+    if (protectedDirs.some((p) => samePath(p, dir))) continue;
+    try {
+      if (!lstatSync(dir).isDirectory()) continue;
+      if (readdirSync(dir).length === 0) rmdirSync(dir);
+    } catch {
+      // Directory is already gone, non-empty, or unreadable.
+    }
+  }
+}
+
 // Delete pages, videos and kept drafts (src/cli.js keepDraft) older than days, plus the whole voice cache (it can be regenerated). all: delete everything (config is kept).
 // temp: the private folder in the system temporary folder (src/home.js); its pages, videos and drafts follow the same rules.
 // The reply state of a served page (src/serve.js, serve-state/) goes with its page: a state whose page is gone cannot be restored.
 export function clean(home, { days = CLEAN.days, all = false, dryRun = false, now = Date.now(), temp, pages = join(home, 'pages') } = {}) {
   const cutoff = now - days * DAY;
   const custom = resolve(pages) !== resolve(join(home, 'pages'));
+  const removedPages = pageVictims(home, pages, cutoff, all, custom);
+  const removedTempPages = temp ? walk(join(temp, 'pages')).filter((f) => all || f.mtime < cutoff) : [];
   // A pages_dir nested in a data folder is cleaned only as pages (with the page-name filter), and each file is counted once.
   const victims = [
-    ...pageVictims(home, pages, cutoff, all, custom),
+    ...removedPages,
     ...['videos', 'drafts'].flatMap((d) => walk(join(home, d)).filter((f) => outsidePages(join(home, d), pages)(f) && (all || f.mtime < cutoff))),
-    ...[temp].filter(Boolean).flatMap((dir) => ['pages', 'videos', 'drafts'].flatMap((d) => walk(join(dir, d)).filter((f) => all || f.mtime < cutoff))),
+    ...removedTempPages,
+    ...[temp].filter(Boolean).flatMap((dir) => ['videos', 'drafts'].flatMap((d) => walk(join(dir, d)).filter((f) => all || f.mtime < cutoff))),
     ...walk(join(home, 'cache')).filter(outsidePages(join(home, 'cache'), pages)),
   ];
   // A state goes with its page even when the state itself was saved recently: it names a page file, so the page victims decide too.
-  const gone = new Set(pageVictims(home, pages, cutoff, all, custom).map((f) => f.path));
+  const gone = new Set(removedPages.map((f) => resolve(f.path)));
   const states = walk(join(home, 'serve-state')).filter(outsidePages(join(home, 'serve-state'), pages)).filter((f) => {
     // A record being written is a .tmp file (src/serve.js writeState); deleting it before its rename fails the save. One that is an
     // hour old was left by a process that stopped mid-write, and nothing will rename it.
@@ -93,13 +121,17 @@ export function clean(home, { days = CLEAN.days, all = false, dryRun = false, no
     if (all || f.mtime < cutoff) return true;
     try {
       const file = JSON.parse(readFileSync(f.path, 'utf8'))?.file;
-      return typeof file !== 'string' || gone.has(join(pages, file)) || !lstatSync(join(pages, file)).isFile();
+      if (typeof file !== 'string' || !file) return true;
+      const target = resolve(pages, ...file.split('/'));
+      return !insideDir(pages, target) || gone.has(target) || !lstatSync(target).isFile();
     } catch {
       return true;
     }
   });
   if (!dryRun) {
     for (const f of [...victims, ...states]) rmSync(f.path, { force: true });
+    pruneEmptyDirs(removedPages, pages, DATA_DIRS.map((d) => join(home, d)));
+    if (temp) pruneEmptyDirs(removedTempPages, join(temp, 'pages'));
     writeState(home, { lastClean: now, lastCleanHint: null });
   }
   return { files: victims.length + states.length, bytes: sum(victims) + sum(states) };

@@ -1,7 +1,7 @@
 // am CLI: render / patch / video / export / lint / theme / list / help. main() takes injected streams and environment variables, for testing.
 
 import { parseArgs } from 'node:util';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, chmodSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, lstatSync, chmodSync, openSync, closeSync } from 'node:fs';
 import { VERSION } from './assets.js';
 import { join, resolve, relative, isAbsolute, dirname, basename, extname, sep } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -24,6 +24,7 @@ import { exportPage, isHtmlPage } from './export.js';
 import { afterRender, clean, usage, mb, CLEAN } from './housekeeping.js';
 import { runUpdateCheck, pageUpdate } from './update.js';
 import { amHome, pagesDir, readConfig, setConfig, resetConfig, configChoices, CONFIG_KEYS, ConfigError } from './config.js';
+import { resolveGroup, GroupError, slugText } from './group.js';
 import { ensureHome, tempHome, checkedTempHome, UnsafeTempHome } from './home.js';
 import { hasCommand, renameOver, isDenied } from './sys.js';
 import { loadMath } from './math-load.js';
@@ -41,7 +42,7 @@ const MAX_LISTED_WARNINGS = 20;
 const USAGE = `Answer me with HTML ${VERSION} — renders a Markdown draft into a single-file HTML explainer page
 
 Usage:
-  am render <file|->  [-o <file>] [--replace <page>] [--no-open] [--theme ${['auto', ...themeNames('page')].join('|')}]
+  am render <file|->  [-o <file>] [--replace <page>] [--group <name>] [--no-open] [--theme ${['auto', ...themeNames('page')].join('|')}]
                       [--template sheet|doc] [--style off|80|strict] [--mode auto|light|dark]
   am patch  <html> --panel <title> [file|-] [--from file] [--theme …] [--no-open]
                                                   replace one ## panel of an existing page and overwrite that HTML in place
@@ -246,6 +247,7 @@ export async function main(argv, io = {}) {
       options: {
         out: { type: 'string', short: 'o' },
         replace: { type: 'string' },
+        group: { type: 'string' },
         'no-open': { type: 'boolean' },
         open: { type: 'boolean' },
         theme: { type: 'string' },
@@ -358,6 +360,21 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
     fail(`✗ --replace takes a page that am render wrote (a .html file in ${pages} or ${join(tempHome(), 'pages')})`);
     return 2;
   }
+  let group = '';
+  if (!opts.out) {
+    try {
+      group = resolveGroup({ flag: opts.group, env: ctx.env, config: config.values, cwd: ctx.io.cwd ?? process.cwd() });
+    } catch (e) {
+      if (!(e instanceof GroupError)) throw e;
+      fail(`✗ ${e.message}`);
+      return 2;
+    }
+  }
+  const targetFolder = group ? join(pages, group) : pages;
+  if (group && !safeInsideRoot(pages, targetFolder)) {
+    fail(`✗ Cannot write the page: ${targetFolder} is outside ${pages} or uses a symbolic link`);
+    return 1;
+  }
   const { theme, mode, style } = config.values;
   await loadMath(src);
   let result;
@@ -366,7 +383,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   } catch (e) {
     return reportDraftError(e, src, from, ctx);
   }
-  const file = outputPath('pages', nameSource(result.meta), opts, ctx, pages);
+  const file = outputPath('pages', nameSource(result.meta), opts, ctx, targetFolder);
   if (!file) return 2;
   const written = emit(result, file, ctx, { fallback: opts.out ? undefined : 'pages', pages, modeFrom: replaced });
   if (!written) return 1;
@@ -471,12 +488,29 @@ function reportDraftError(e, src, from, ctx) {
 
 const hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
 
-// The absolute path of a page, or false when arg does not name a .html file directly inside pages/ of the data directory or of the
-// temporary folder (where a page goes when the data directory is not writable). The file may be gone.
+// True when target is strictly inside root and no existing segment under root is a symbolic link, so target can never leave root.
+function safeInsideRoot(root, target) {
+  const base = resolve(root);
+  const full = resolve(target);
+  if (!inside(base, full)) return false;
+  const rel = relative(base, full);
+  let cur = base;
+  for (const part of rel.split(sep)) {
+    cur = join(cur, part);
+    const st = lstatSync(cur, { throwIfNoEntry: false });
+    if (st === undefined) break;
+    if (st.isSymbolicLink()) return false;
+  }
+  return true;
+}
+
+// The absolute path of a page, or false when arg does not name a .html file inside pages/ (or a sub-folder of it) of the data
+// directory or of the temporary folder (where a page goes when the data directory is not writable). The file may be gone.
 function pagePath(arg, { env, io }, pages = join(amHome(env), 'pages')) {
   const path = resolve(io.cwd ?? process.cwd(), arg);
+  if (!basename(path).endsWith('.html')) return false;
   const folders = [resolve(pages), resolve(tempHome(), 'pages')];
-  return folders.includes(dirname(path)) && basename(path).endsWith('.html') ? path : false;
+  return folders.some((root) => safeInsideRoot(root, path)) ? path : false;
 }
 
 const EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
@@ -922,7 +956,8 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
   } catch (e) {
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
-    const spare = join(tempHome(), fallback, basename(file));
+    const rel = fallback === 'pages' && inside(pageRoot, file) ? relative(resolve(pageRoot), resolve(file)) : basename(file);
+    const spare = join(tempHome(), fallback, rel);
     try {
       checkedTempHome({ create: true });
       writePage(spare, html, env, join(tempHome(), 'pages'), modeFrom);
@@ -1188,6 +1223,7 @@ function cmdConfig(args, { print, fail, env, themes }) {
     print(`${mark} ${k.padEnd(19)}${shown.length >= 10 ? `${shown} ` : shown.padEnd(10)}${spec.label} (${options})`);
   }
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== '0') print('Note: the AM_NO_OPEN environment variable is set and overrides the open setting.');
+  if (env.AM_GROUP && String(env.AM_GROUP).trim()) print('Note: the AM_GROUP environment variable is set and overrides the group setting.');
   print('* marks a value you changed. Change: am config set <key> <value>; reset to default: am config reset [key]');
   return 0;
 }
@@ -1280,12 +1316,7 @@ function cmdHelp(name, { print, fail }) {
 }
 
 function slug(title) {
-  const s = String(title || '').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase().replace(/^-+|-+$/g, '');
-  if (!s) return 'page';
-  if (s.length <= 24) return s;
-  const cut = s.slice(0, 24);
-  const at = cut.lastIndexOf('-');
-  return at > 0 ? cut.slice(0, at) : cut;
+  return slugText(title) || 'page';
 }
 
 function stamp(d) {

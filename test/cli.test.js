@@ -19,12 +19,12 @@ function sink() {
   return { stream, get text() { return text; } };
 }
 
-async function run(args, { stdin = '', env = {}, now } = {}) {
+async function run(args, { stdin = '', env = {}, cwd = dir, now } = {}) {
   const out = sink();
   const err = sink();
   const code = await main(args, {
     stdout: out.stream, stderr: err.stream, stdin: Readable.from([stdin]),
-    env: { AM_NO_OPEN: '1', AM_HOME: dir, ...env }, cwd: dir, now,
+    env: { AM_NO_OPEN: '1', AM_HOME: dir, ...env }, cwd, now,
   });
   return { code, out: out.text, err: err.text };
 }
@@ -1066,4 +1066,95 @@ test('cli render: warns with the draft line about a hex-color field and about a 
   assert.match(r.out, /^ {2}L3 \[html\] `accent: '#1d4ed8'` sets no color and is left out of the page\. A draft picks its colors with `theme:`\.$/m);
   assert.match(r.out, /^ {2}L10 \[html\] `:::note` is not a component, so the page shows it as text\./m);
   assert.doesNotMatch(r.out, /:::lead/);
+});
+
+test('cli render: group=project writes pages into pages/<project>/; --group and AM_GROUP override it', async () => {
+  const { home, env } = freshHome();
+  const repo = join(home, 'work', 'My_Repo');
+  const sub = join(repo, 'packages', 'api');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  mkdirSync(sub, { recursive: true });
+  const draft = '---\ntitle: Cache\nlang: en\nstyle: off\n---\n## A\nNotes.\n';
+
+  // Off by default: flat under pages/.
+  const flat = await run(['render', '-'], { stdin: draft, env, cwd: sub });
+  assert.equal(flat.code, 0, flat.err);
+  const flatFile = flat.out.match(/✓ (.+\.html)/)[1];
+  assert.equal(dirname(flatFile), join(home, 'pages'));
+
+  // Turn on project grouping: uses the git top-level directory name.
+  assert.equal((await run(['config', 'set', 'group', 'project'], { env })).code, 0);
+  const grouped = await run(['render', '-'], { stdin: draft, env, cwd: sub });
+  assert.equal(grouped.code, 0, grouped.err);
+  const groupedFile = grouped.out.match(/✓ (.+\.html)/)[1];
+  assert.equal(dirname(groupedFile), join(home, 'pages', 'my-repo'));
+
+  // AM_GROUP overrides config; --group overrides AM_GROUP.
+  const viaEnv = await run(['render', '-'], { stdin: draft, env: { ...env, AM_GROUP: 'Env Proj' }, cwd: sub });
+  assert.equal(viaEnv.code, 0, viaEnv.err);
+  assert.equal(dirname(viaEnv.out.match(/✓ (.+\.html)/)[1]), join(home, 'pages', 'env-proj'));
+
+  const viaFlag = await run(['render', '-', '--group', 'Flag Proj'], { stdin: draft, env: { ...env, AM_GROUP: 'Env Proj' }, cwd: sub });
+  assert.equal(viaFlag.code, 0, viaFlag.err);
+  assert.equal(dirname(viaFlag.out.match(/✓ (.+\.html)/)[1]), join(home, 'pages', 'flag-proj'));
+
+  // am config notes AM_GROUP when set.
+  const cfg = await run(['config'], { env: { ...env, AM_GROUP: 'env-proj' } });
+  assert.equal(cfg.code, 0, cfg.err);
+  assert.match(cfg.out, /AM_GROUP environment variable is set/);
+
+  // Invalid --group or AM_GROUP fails with exit code 2 and writes nothing.
+  for (const bad of ['../outside', 'a/b', 'a\\b', '', '---']) {
+    const r = await run(['render', '-', '--group', bad], { stdin: draft, env, cwd: sub });
+    assert.equal(r.code, 2, `bad --group ${JSON.stringify(bad)}`);
+    assert.match(r.err, /--group/);
+  }
+  const badEnv = await run(['render', '-'], { stdin: draft, env: { ...env, AM_GROUP: '../escape' }, cwd: sub });
+  assert.equal(badEnv.code, 2);
+  assert.match(badEnv.err, /AM_GROUP/);
+});
+
+test('cli render --replace and am patch: work with pages in project sub-folders and refuse escapes', async (t) => {
+  const { home, env } = freshHome();
+  const draft1 = '---\ntitle: First\nlang: en\nstyle: off\n---\n## A\nOne.\n';
+  const draft2 = '---\ntitle: Second\nlang: en\nstyle: off\n---\n## A\nTwo.\n';
+
+  const first = await run(['render', '-', '--group', 'alpha'], { stdin: draft1, env });
+  assert.equal(first.code, 0, first.err);
+  const firstFile = first.out.match(/✓ (.+\.html)/)[1];
+  assert.equal(dirname(firstFile), join(home, 'pages', 'alpha'));
+
+  // --replace accepts a page inside pages/<project>/ and removes the earlier file.
+  const second = await run(['render', '-', '--group', 'alpha', '--replace', firstFile], { stdin: draft2, env });
+  assert.equal(second.code, 0, second.err);
+  const secondFile = second.out.match(/✓ (.+\.html)/)[1];
+  assert.equal(dirname(secondFile), join(home, 'pages', 'alpha'));
+  assert.equal(existsSync(firstFile), false);
+  assert.equal(existsSync(secondFile), true);
+
+  // am patch updates the grouped page in place.
+  const patched = await run(['patch', secondFile, '--panel', 'A'], { stdin: '## A\nPatched body.\n', env });
+  assert.equal(patched.code, 0, patched.err);
+  assert.match(readFileSync(secondFile, 'utf8'), /Patched body/);
+
+  // --replace refuses traversal paths and symlinked sub-folders pointing outside pages/.
+  const outside = mkdtempSync(join(tmpdir(), 'am-group-out-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  const outsideFile = join(outside, 'keep.html');
+  writeFileSync(outsideFile, '<h1>Keep</h1>');
+  const trav = await run(['render', '-', '--replace', join(home, 'pages', 'alpha', '..', '..', 'outside.html')], { stdin: draft1, env });
+  assert.equal(trav.code, 2);
+
+  const linkDir = join(home, 'pages', 'escape');
+  symlinkSync(outside, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+  t.after(() => rmSync(linkDir, { force: true }));
+  const viaLinkReplace = await run(['render', '-', '--replace', join(linkDir, 'keep.html')], { stdin: draft1, env });
+  assert.equal(viaLinkReplace.code, 2);
+  assert.equal(existsSync(outsideFile), true, 'symlinked folder outside pages/ is never deleted');
+
+  // Rendering into a symlinked project sub-folder is also refused so a page never leaves pages/.
+  const viaLinkRender = await run(['render', '-', '--group', 'escape'], { stdin: draft1, env });
+  assert.equal(viaLinkRender.code, 1);
+  assert.match(viaLinkRender.err, /symbolic link/);
 });

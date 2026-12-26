@@ -519,3 +519,58 @@ test('clean: drafts older than the limit go the same way as pages; --all removes
   assert.deepEqual(clean(home, { all: true, now: NOW }), { files: 1, bytes: 10 });
   assert.ok(!existsSync(fresh));
 });
+
+test('clean: deletes grouped pages, removes empty project sub-folders, keeps non-empty ones and pages/ root', () => {
+  const oldA = file('pages/alpha/old-20260101-000000.html', 10, 40);
+  const oldB = file('pages/beta/old-20260101-000000.html', 10, 40);
+  const freshB = file('pages/beta/new-20260102-000000.html', 10, 1);
+  // A serve-state record for the grouped page must be cleaned in the same run.
+  mkdirSync(join(home, 'serve-state'), { recursive: true });
+  const stateA = join(home, 'serve-state', 'alpha.json');
+  const stateB = join(home, 'serve-state', 'beta.json');
+  writeFileSync(stateA, JSON.stringify({ file: 'alpha/old-20260101-000000.html', version: '1:2:3' }));
+  writeFileSync(stateB, JSON.stringify({ file: 'beta/new-20260102-000000.html', version: '1:2:3' }));
+  utimesSync(stateA, NOW / 1000, NOW / 1000);
+  utimesSync(stateB, NOW / 1000, NOW / 1000);
+
+  assert.equal(usage(home).pages.count, 3);
+  // Dry-run removes neither files nor directories.
+  clean(home, { dryRun: true, now: NOW });
+  assert.ok(existsSync(oldA) && existsSync(join(home, 'pages', 'alpha')));
+
+  clean(home, { now: NOW });
+  assert.ok(!existsSync(oldA) && !existsSync(oldB));
+  assert.ok(!existsSync(join(home, 'pages', 'alpha')), 'emptied project sub-folder is removed');
+  assert.ok(existsSync(join(home, 'pages', 'beta')) && existsSync(freshB), 'sub-folder with live pages stays');
+  assert.ok(existsSync(join(home, 'pages')), 'pages/ root itself is kept');
+  assert.ok(!existsSync(stateA), 'state for deleted grouped page is removed');
+  assert.ok(existsSync(stateB), 'state for live grouped page stays');
+
+  // --all deletes the remaining grouped page and removes beta/, while keeping pages/ root.
+  clean(home, { all: true, now: NOW });
+  assert.ok(!existsSync(join(home, 'pages', 'beta')));
+  assert.ok(existsSync(join(home, 'pages')));
+});
+
+test('clean: custom pages_dir keeps user files and unrelated empty folders when pruning emptied project folders', () => {
+  const custom = join(home, 'custom-pages');
+  const userEmpty = join(custom, 'my-empty-folder');
+  const keepProj = join(custom, 'proj-keep');
+  const emptyProj = join(custom, 'proj-empty');
+  mkdirSync(userEmpty, { recursive: true });
+  mkdirSync(keepProj, { recursive: true });
+  mkdirSync(emptyProj, { recursive: true });
+  const put = (p) => {
+    writeFileSync(p, 'x');
+    const t = (NOW - 40 * DAY) / 1000;
+    utimesSync(p, t, t);
+  };
+  put(join(keepProj, 'old-20260101-000000.html'));
+  put(join(keepProj, 'notes.txt'));
+  put(join(emptyProj, 'old-20260101-000000.html'));
+
+  clean(home, { now: NOW, pages: custom });
+  assert.ok(!existsSync(emptyProj), 'project sub-folder emptied by cleanup is removed');
+  assert.ok(existsSync(keepProj) && existsSync(join(keepProj, 'notes.txt')), 'sub-folder holding a user file stays');
+  assert.ok(existsSync(userEmpty), 'unrelated empty folder inside custom pages_dir is not touched');
+});

@@ -11,7 +11,7 @@ import { uptime } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
 import { clean } from '../src/housekeeping.js';
-import { pageToken, pageLink, validFileName, startServer, serveLink, ServeError, SANDBOX, withLiveReload, eventLink, MAX_STATE_BYTES } from '../src/serve.js';
+import { pageToken, pageLink, validFileName, validPagePath, startServer, serveLink, ServeError, SANDBOX, withLiveReload, eventLink, MAX_STATE_BYTES } from '../src/serve.js';
 import { renderDoc } from '../src/render.js';
 import { unescapeHtml } from '../src/page.js';
 
@@ -389,7 +389,8 @@ test('am render: prints a link: line for a page in pages/ when a live server is 
 
     const elsewhere = await render({ AM_HOME: dir }, ['-o', join(outside, 'o.html')]);
     assert.doesNotMatch(elsewhere, /link:/);
-    assert.equal(serveLink(dir, join(dir, 'pages', 'sub', 'x.html')), null, 'not directly inside pages/');
+    assert.equal(serveLink(dir, join(dir, 'pages', 'sub', 'x.html')), `http://127.0.0.1:4321/p/${pageToken(secret, 'pages', 'sub/x.html')}/sub/x.html`, 'sub-folder inside pages/');
+    assert.equal(serveLink(dir, join(dir, 'videos', 'sub', 'x.html')), null, 'videos stay flat');
     assert.equal(serveLink(dir, join(dir, 'pages', 'x.txt')), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -803,4 +804,73 @@ test('serve events: shutting the server down ends every open stream', async () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('serve: validPagePath accepts grouped .html paths and rejects traversal or invalid segments', () => {
+  for (const ok of ['a.html', 'my-app/a.html', 'my-app/nested/中文-1.html']) assert.equal(validPagePath(ok), true, ok);
+  for (const bad of ['', 'a.txt', '/a.html', 'my-app/', 'my-app//a.html', './a.html', '../a.html', 'my-app/../a.html', 'a\\b.html', 'my..app/a.html', 'my-app/a..b.html', 'my-app/a\0.html']) {
+    assert.equal(validPagePath(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('serve: serves pages in project sub-folders, saves reply state, reloads on change, and rejects symlinked sub-folders', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'am-serve-group-'));
+  const ext = mkdtempSync(join(tmpdir(), 'am-serve-group-ext-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(ext, { recursive: true, force: true }));
+
+  mkdirSync(join(dir, 'pages', 'my-app'), { recursive: true });
+  const pageFile = join(dir, 'pages', 'my-app', 'tcp-20261226-120000.html');
+  writeFileSync(pageFile, '<html><body><h1>V1</h1></body></html>');
+  writeFileSync(join(ext, 'secret.html'), '<h1>SECRET</h1>');
+  const linkDir = join(dir, 'pages', 'escape');
+  symlinkSync(ext, linkDir, isWin ? 'junction' : 'dir');
+
+  const server = await startServer({ home: dir, port: 0 });
+  t.after(() => server.close());
+
+  const rel = 'my-app/tcp-20261226-120000.html';
+  const link = serveLink(dir, pageFile);
+  assert.equal(link, `http://127.0.0.1:${server.port}/p/${pageToken(server.secret, 'pages', rel)}/${rel}`);
+
+  // GET grouped page returns 200 with live reload and save endpoint.
+  const got = await fetch(link);
+  assert.equal(got.status, 200);
+  const body = await got.text();
+  assert.match(body, /<h1>V1<\/h1>/);
+  assert.match(body, new RegExp(`/e/${pageToken(server.secret, 'pages', rel)}/${rel}`));
+
+  // Save and restore reply state for the grouped page.
+  const savePath = `/r/${pageToken(server.secret, 'pages', rel)}/${rel}`;
+  const putRes = await fetch(`http://127.0.0.1:${server.port}${savePath}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ reply: { a: 'Redis' } }),
+  });
+  assert.equal(putRes.status, 204);
+  const restored = await (await fetch(link)).text();
+  assert.match(restored, /data-am-state=/);
+  assert.match(restored, /Redis/);
+
+  // Live reload SSE stream notifies when the grouped page file changes.
+  const ev = await openStream(eventLink(server, rel), { server });
+  try {
+    assert.equal(ev.status, 200);
+    writeFileSync(pageFile, '<html><body><h1>V2 updated</h1></body></html>');
+    await until(() => changes(ev) === 1, 'grouped page change event');
+  } finally {
+    ev.close();
+  }
+
+  // Symlinked sub-folder and traversal attempts always return 404, even with a valid token.
+  const escRel = 'escape/secret.html';
+  const escUrl = `http://127.0.0.1:${server.port}/p/${pageToken(server.secret, 'pages', escRel)}/${escRel}`;
+  assert.equal((await fetch(escUrl)).status, 404);
+  const travUrl = `http://127.0.0.1:${server.port}/p/${pageToken(server.secret, 'pages', '../x.html')}/..%2fx.html`;
+  assert.equal((await fetch(travUrl)).status, 404);
+
+  // Videos still reject sub-folders.
+  const vidRel = 'sub/v.html';
+  const vidUrl = `http://127.0.0.1:${server.port}/v/${pageToken(server.secret, 'videos', vidRel)}/${vidRel}`;
+  assert.equal((await fetch(vidUrl)).status, 404);
 });
