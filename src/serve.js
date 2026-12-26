@@ -11,7 +11,7 @@ import { connect, isIP } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { networkInterfaces, uptime } from 'node:os';
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, rmSync, mkdirSync, watch, lstatSync, existsSync, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, rmSync, mkdirSync, watch, lstatSync, statSync, existsSync, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from 'node:fs';
 import { lstat, realpath, readFile, stat } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, dirname, basename, sep } from 'node:path';
 import { ensureHome } from './home.js';
@@ -479,21 +479,29 @@ export function withLiveReload(html, eventPath, serve) {
 function liveStreams(home, pages = resolve(home, 'pages')) {
   const streams = new Map(); // file -> Set of responses
   const seen = new Map(); // file -> the page's version when it was last compared
-  const watchers = new Map(); // dir -> FSWatcher
+  const watchers = new Map(); // dir -> { watcher, id }
   const openingIn = new Map(); // dir -> count of streams currently opening in dir
   let timer = null;
   let running = false;
   let again = false;
   const dirOf = (file) => dirname(resolve(pages, ...file.split('/')));
+  const dirId = (dir) => {
+    try {
+      const s = statSync(dir);
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
+    } catch {
+      return null;
+    }
+  };
   const hasStreamIn = (dir) => {
     for (const file of streams.keys()) if (dirOf(file) === dir) return true;
     return false;
   };
   const stopDir = (dir) => {
-    const w = watchers.get(dir);
-    if (!w) return;
+    const entry = watchers.get(dir);
+    if (!entry) return;
     watchers.delete(dir);
-    w.close();
+    entry.watcher.close();
   };
   const stopIfIdle = (dir) => {
     if (!hasStreamIn(dir) && (openingIn.get(dir) ?? 0) === 0) stopDir(dir);
@@ -517,6 +525,12 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
       if (now === null || now === seen.get(file)) continue;
       seen.set(file, now);
       for (const res of open) if (!res.writableEnded) res.write('event: changed\ndata: changed\n\n');
+    }
+    // Release stale watchers if a directory was pruned (e.g. by am clean) or recreated with a new inode.
+    for (const [dir, entry] of [...watchers]) {
+      const current = dirId(dir);
+      if (current === null) stopDir(dir);
+      else if (current !== entry.id) startWatching(dir);
     }
   };
   const run = async () => {
@@ -542,7 +556,13 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     timer = setTimeout(run, SETTLE_MS);
   };
   const startWatching = (dir) => {
-    if (watchers.has(dir)) return;
+    const id = dirId(dir);
+    const existing = watchers.get(dir);
+    if (existing) {
+      if (id !== null && existing.id === id) return;
+      stopDir(dir);
+    }
+    if (id === null) return;
     // The folder, not the file: a page replaced by a rename is a new file, and a watch on the old one would go quiet.
     // Without a watcher (the folder went away) the stream stays open and quiet, and the next stream tries again.
     let w;
@@ -551,13 +571,13 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     } catch {
       return;
     }
-    watchers.set(dir, w);
+    watchers.set(dir, { watcher: w, id });
     w.on('error', () => stopDir(dir));
   };
   function stopAll() {
     clearTimeout(timer);
     timer = null;
-    for (const w of watchers.values()) w.close();
+    for (const entry of watchers.values()) entry.watcher.close();
     watchers.clear();
   }
   return {

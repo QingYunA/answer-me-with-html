@@ -30,7 +30,7 @@ var init_temml = __esm({
 
 // src/cli.js
 import { parseArgs } from "node:util";
-import { readFileSync as readFileSync12, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync9, rmSync as rmSync7, statSync as statSync7, lstatSync as lstatSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
+import { readFileSync as readFileSync12, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync9, rmSync as rmSync7, statSync as statSync8, lstatSync as lstatSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
 
 // src/assets.js
 var VERSION = "0.6.6";
@@ -15135,7 +15135,7 @@ import { connect as connect2, isIP } from "node:net";
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { networkInterfaces, uptime } from "node:os";
 import { createHmac, createHash as createHash3, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync as readFileSync11, writeFileSync as writeFileSync7, renameSync as renameSync5, rmSync as rmSync6, mkdirSync as mkdirSync5, watch, lstatSync as lstatSync6, existsSync as existsSync8, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from "node:fs";
+import { readFileSync as readFileSync11, writeFileSync as writeFileSync7, renameSync as renameSync5, rmSync as rmSync6, mkdirSync as mkdirSync5, watch, lstatSync as lstatSync6, statSync as statSync7, existsSync as existsSync8, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from "node:fs";
 import { lstat, realpath, readFile, stat } from "node:fs/promises";
 import { join as join14, resolve as resolve8, relative as relative5, isAbsolute as isAbsolute6, dirname as dirname6, basename as basename6, sep as sep5 } from "node:path";
 var DEFAULT_PORT = 8765;
@@ -15495,15 +15495,23 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
   let running = false;
   let again = false;
   const dirOf = (file) => dirname6(resolve8(pages, ...file.split("/")));
+  const dirId = (dir) => {
+    try {
+      const s = statSync7(dir);
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
+    } catch {
+      return null;
+    }
+  };
   const hasStreamIn = (dir) => {
     for (const file of streams.keys()) if (dirOf(file) === dir) return true;
     return false;
   };
   const stopDir = (dir) => {
-    const w = watchers.get(dir);
-    if (!w) return;
+    const entry = watchers.get(dir);
+    if (!entry) return;
     watchers.delete(dir);
-    w.close();
+    entry.watcher.close();
   };
   const stopIfIdle = (dir) => {
     if (!hasStreamIn(dir) && (openingIn.get(dir) ?? 0) === 0) stopDir(dir);
@@ -15526,6 +15534,11 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
       if (now === null || now === seen.get(file)) continue;
       seen.set(file, now);
       for (const res of open) if (!res.writableEnded) res.write("event: changed\ndata: changed\n\n");
+    }
+    for (const [dir, entry] of [...watchers]) {
+      const current = dirId(dir);
+      if (current === null) stopDir(dir);
+      else if (current !== entry.id) startWatching(dir);
     }
   };
   const run2 = async () => {
@@ -15550,20 +15563,26 @@ function liveStreams(home, pages = resolve8(home, "pages")) {
     timer = setTimeout(run2, SETTLE_MS2);
   };
   const startWatching = (dir) => {
-    if (watchers.has(dir)) return;
+    const id = dirId(dir);
+    const existing = watchers.get(dir);
+    if (existing) {
+      if (id !== null && existing.id === id) return;
+      stopDir(dir);
+    }
+    if (id === null) return;
     let w;
     try {
       w = watch(dir, settle3);
     } catch {
       return;
     }
-    watchers.set(dir, w);
+    watchers.set(dir, { watcher: w, id });
     w.on("error", () => stopDir(dir));
   };
   function stopAll() {
     clearTimeout(timer);
     timer = null;
-    for (const w of watchers.values()) w.close();
+    for (const entry of watchers.values()) entry.watcher.close();
     watchers.clear();
   }
   return {
@@ -16085,7 +16104,11 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
     }
   }
   const targetFolder = group ? join15(pages, group) : pages;
-  if (group && !safeInsideRoot(pages, targetFolder)) {
+  if (group && entersDataDir(amHome(ctx.env), pages, targetFolder)) {
+    fail(`\u2717 Cannot group pages into "${group}" because ${targetFolder} is a data directory inside ${amHome(ctx.env)}`);
+    return 2;
+  }
+  if (group && checkInsideRoot(pages, targetFolder) === "unsafe") {
     fail(`\u2717 Cannot write the page: ${targetFolder} is outside ${pages} or uses a symbolic link`);
     return 1;
   }
@@ -16102,7 +16125,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   const written = emit(result, file, ctx, { fallback: opts.out ? void 0 : "pages", pages, modeFrom: replaced });
   if (!written) return 1;
   if (opts.out && !extname3(file)) print("! -o names a file without an extension; use .html for an HTML page");
-  if (replaced && replaced !== resolve9(written)) removeEarlier(replaced, ctx);
+  if (replaced && replaced !== resolve9(written)) removeEarlier(replaced, pages, ctx);
   keepDraft(result, src, from, ctx);
   const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
   if (held) print(`  Not opened because of the warnings; to render again, add --replace ${written}`);
@@ -16175,25 +16198,39 @@ function reportDraftError(e, src, from, ctx) {
   return code;
 }
 var hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
-function safeInsideRoot(root, target) {
+var samePath3 = (a3, b) => relative6(resolve9(a3), resolve9(b)) === "";
+var entersDataDir = (home, pages, target) => DATA_DIRS.some((d) => {
+  const dataDir = join15(home, d);
+  return inside(pages, dataDir) && (samePath3(target, dataDir) || inside(dataDir, target));
+});
+function checkInsideRoot(root, target) {
   const base = resolve9(root);
   const full = resolve9(target);
-  if (!inside(base, full)) return false;
+  if (!inside(base, full)) return "unsafe";
   const rel = relative6(base, full);
   let cur = base;
   for (const part of rel.split(sep6)) {
     cur = join15(cur, part);
-    const st3 = lstatSync7(cur, { throwIfNoEntry: false });
+    let st3;
+    try {
+      st3 = lstatSync7(cur, { throwIfNoEntry: false });
+    } catch (e) {
+      if (isDenied(e)) return "denied";
+      throw e;
+    }
     if (st3 === void 0) break;
-    if (st3.isSymbolicLink()) return false;
+    if (st3.isSymbolicLink()) return "unsafe";
   }
-  return true;
+  return "ok";
 }
 function pagePath(arg, { env, io }, pages = join15(amHome(env), "pages")) {
   const path = resolve9(io.cwd ?? process.cwd(), arg);
   if (!basename7(path).endsWith(".html")) return false;
   const folders = [resolve9(pages), resolve9(tempHome(), "pages")];
-  return folders.some((root) => safeInsideRoot(root, path)) ? path : false;
+  return folders.some((root) => {
+    const state = checkInsideRoot(root, path);
+    return state === "ok" || state === "denied";
+  }) ? path : false;
 }
 var EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
 
@@ -16515,7 +16552,7 @@ function themeWarnings({ fail, themes: themes2 }) {
 function outputPath(dir, title, opts, { env, io, fail }, folder = join15(amHome(env), dir)) {
   if (opts.out) {
     const file2 = resolve9(io.cwd ?? process.cwd(), opts.out);
-    if (statSync7(file2, { throwIfNoEntry: false })?.isDirectory()) {
+    if (statSync8(file2, { throwIfNoEntry: false })?.isDirectory()) {
       fail("\u2717 -o names a folder; give a file path, for example -o page.html");
       return null;
     }
@@ -16541,7 +16578,7 @@ function writePage(file, html, env, pages = join15(amHome(env), "pages"), modeFr
   mkdirSync6(dirname7(file), { recursive: true });
   if (!inside(pages, path)) return writeFileSync8(file, html);
   const tmp = join15(dirname7(file), `.${basename7(file)}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
-  const mode = (modeFrom && modeOf(modeFrom)) ?? statSync7(file, { throwIfNoEntry: false })?.mode;
+  const mode = (modeFrom && modeOf(modeFrom)) ?? statSync8(file, { throwIfNoEntry: false })?.mode;
   let fd = null;
   let created = false;
   try {
@@ -16559,7 +16596,7 @@ function writePage(file, html, env, pages = join15(amHome(env), "pages"), modeFr
 }
 function modeOf(path) {
   try {
-    return statSync7(path, { throwIfNoEntry: false })?.mode;
+    return statSync8(path, { throwIfNoEntry: false })?.mode;
   } catch (e) {
     if (!isDenied(e)) throw e;
     return 384;
@@ -16580,11 +16617,16 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
   } catch (e) {
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
+    const tempPages = join15(tempHome(), "pages");
     const rel = fallback === "pages" && inside(pageRoot, file) ? relative6(resolve9(pageRoot), resolve9(file)) : basename7(file);
     const spare = join15(tempHome(), fallback, rel);
     try {
       checkedTempHome({ create: true });
-      writePage(spare, html, env, join15(tempHome(), "pages"), modeFrom);
+      if (fallback === "pages" && checkInsideRoot(tempPages, spare) === "unsafe") {
+        fail(`\u2717 Cannot write the page: ${dirname7(spare)} is outside ${tempPages} or uses a symbolic link`);
+        return null;
+      }
+      writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
       if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
@@ -16594,7 +16636,18 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
     }
   }
 }
-function removeEarlier(file, { fail }) {
+function removeEarlier(file, pages, { fail }) {
+  const roots = [resolve9(pages), resolve9(tempHome(), "pages")];
+  const matched = roots.find((root) => inside(root, file));
+  const state = matched ? checkInsideRoot(matched, file) : "unsafe";
+  if (state === "denied") {
+    fail(`! Kept the earlier page ${file} (permission denied, EACCES)`);
+    return;
+  }
+  if (state !== "ok") {
+    fail(`! Kept the earlier page ${file} (outside pages/ or uses a symbolic link)`);
+    return;
+  }
   try {
     rmSync7(file, { force: true });
   } catch (e) {

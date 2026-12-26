@@ -874,3 +874,31 @@ test('serve: serves pages in project sub-folders, saves reply state, reloads on 
   const vidUrl = `http://127.0.0.1:${server.port}/v/${pageToken(server.secret, 'videos', vidRel)}/${vidRel}`;
   assert.equal((await fetch(vidUrl)).status, 404);
 });
+
+test('serve events: watcher re-arms when a grouped folder is pruned and recreated while an earlier stream is still open', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'am-serve-rearm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const groupDir = join(dir, 'pages', 'alpha');
+  mkdirSync(groupDir, { recursive: true });
+  const firstFile = join(groupDir, 'old-20260101-000000.html');
+  writeFileSync(firstFile, '<html><body><h1>Old</h1></body></html>');
+
+  const server = await startServer({ home: dir, port: 0 });
+  t.after(() => server.close());
+
+  // Open a stream on the first grouped page and keep it open while the folder is pruned and recreated.
+  const stale = await openStream(eventLink(server, 'alpha/old-20260101-000000.html'), { server });
+  t.after(() => stale.close());
+  assert.equal(stale.status, 200);
+
+  rmSync(groupDir, { recursive: true, force: true });
+  mkdirSync(groupDir, { recursive: true });
+  const nextFile = join(groupDir, 'new-20261226-120000.html');
+  writeFileSync(nextFile, '<html><body><h1>V1</h1></body></html>');
+
+  const live = await openStream(eventLink(server, 'alpha/new-20261226-120000.html'), { server });
+  t.after(() => live.close());
+  assert.equal(live.status, 200);
+  writeFileSync(nextFile, '<html><body><h1>V2 changed</h1></body></html>');
+  await until(() => changes(live) === 1, 'live-reload event after grouped folder recreation');
+});

@@ -21,7 +21,7 @@ import { renderVideo } from './video/render.js';
 import { pickProvider, audioMapProvider, TtsError } from './video/tts.js';
 import { exportMp4, exportWebm, ExportError } from './video/export.js';
 import { exportPage, isHtmlPage } from './export.js';
-import { afterRender, clean, usage, mb, CLEAN } from './housekeeping.js';
+import { afterRender, clean, usage, mb, CLEAN, DATA_DIRS } from './housekeeping.js';
 import { runUpdateCheck, pageUpdate } from './update.js';
 import { amHome, pagesDir, readConfig, setConfig, resetConfig, configChoices, CONFIG_KEYS, ConfigError } from './config.js';
 import { resolveGroup, GroupError, slugText } from './group.js';
@@ -371,7 +371,11 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
     }
   }
   const targetFolder = group ? join(pages, group) : pages;
-  if (group && !safeInsideRoot(pages, targetFolder)) {
+  if (group && entersDataDir(amHome(ctx.env), pages, targetFolder)) {
+    fail(`✗ Cannot group pages into "${group}" because ${targetFolder} is a data directory inside ${amHome(ctx.env)}`);
+    return 2;
+  }
+  if (group && checkInsideRoot(pages, targetFolder) === 'unsafe') {
     fail(`✗ Cannot write the page: ${targetFolder} is outside ${pages} or uses a symbolic link`);
     return 1;
   }
@@ -389,7 +393,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   if (!written) return 1;
   if (opts.out && !extname(file)) print('! -o names a file without an extension; use .html for an HTML page');
   // Delete the earlier attempt only now: a render that fails above keeps it.
-  if (replaced && replaced !== resolve(written)) removeEarlier(replaced, ctx);
+  if (replaced && replaced !== resolve(written)) removeEarlier(replaced, pages, ctx);
   keepDraft(result, src, from, ctx);
   // A page with STE, code, ref or math warnings is likely to be rendered again, so it opens only when --open asks for it.
   const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
@@ -488,29 +492,50 @@ function reportDraftError(e, src, from, ctx) {
 
 const hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
 
-// True when target is strictly inside root and no existing segment under root is a symbolic link, so target can never leave root.
-function safeInsideRoot(root, target) {
+// relative() is '' for the same folder, also for spellings that differ only in case on Windows.
+const samePath = (a, b) => relative(resolve(a), resolve(b)) === '';
+
+// True when pages_dir contains a data directory (e.g. pages_dir: ".") and a grouped target would land inside that data directory.
+const entersDataDir = (home, pages, target) => DATA_DIRS.some((d) => {
+  const dataDir = join(home, d);
+  return inside(pages, dataDir) && (samePath(target, dataDir) || inside(dataDir, target));
+});
+
+// Check whether target stays strictly inside root without traversing a symbolic link.
+// Returns 'ok' when verified safe, 'denied' when a parent cannot be inspected due to permissions (so fallback can still run),
+// and 'unsafe' when target leaves root or hits a symbolic link.
+function checkInsideRoot(root, target) {
   const base = resolve(root);
   const full = resolve(target);
-  if (!inside(base, full)) return false;
+  if (!inside(base, full)) return 'unsafe';
   const rel = relative(base, full);
   let cur = base;
   for (const part of rel.split(sep)) {
     cur = join(cur, part);
-    const st = lstatSync(cur, { throwIfNoEntry: false });
+    let st;
+    try {
+      st = lstatSync(cur, { throwIfNoEntry: false });
+    } catch (e) {
+      if (isDenied(e)) return 'denied';
+      throw e;
+    }
     if (st === undefined) break;
-    if (st.isSymbolicLink()) return false;
+    if (st.isSymbolicLink()) return 'unsafe';
   }
-  return true;
+  return 'ok';
 }
 
 // The absolute path of a page, or false when arg does not name a .html file inside pages/ (or a sub-folder of it) of the data
 // directory or of the temporary folder (where a page goes when the data directory is not writable). The file may be gone.
+// A permission-denied parent returns the path so private fallback permissions (modeOf) still apply; removeEarlier re-verifies before deleting.
 function pagePath(arg, { env, io }, pages = join(amHome(env), 'pages')) {
   const path = resolve(io.cwd ?? process.cwd(), arg);
   if (!basename(path).endsWith('.html')) return false;
   const folders = [resolve(pages), resolve(tempHome(), 'pages')];
-  return folders.some((root) => safeInsideRoot(root, path)) ? path : false;
+  return folders.some((root) => {
+    const state = checkInsideRoot(root, path);
+    return state === 'ok' || state === 'denied';
+  }) ? path : false;
 }
 
 const EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
@@ -956,11 +981,16 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
   } catch (e) {
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
+    const tempPages = join(tempHome(), 'pages');
     const rel = fallback === 'pages' && inside(pageRoot, file) ? relative(resolve(pageRoot), resolve(file)) : basename(file);
     const spare = join(tempHome(), fallback, rel);
     try {
       checkedTempHome({ create: true });
-      writePage(spare, html, env, join(tempHome(), 'pages'), modeFrom);
+      if (fallback === 'pages' && checkInsideRoot(tempPages, spare) === 'unsafe') {
+        fail(`✗ Cannot write the page: ${dirname(spare)} is outside ${tempPages} or uses a symbolic link`);
+        return null;
+      }
+      writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
       if (t instanceof UnsafeTempHome) fail(`✗ Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
@@ -972,7 +1002,19 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
 }
 
 // The earlier page of --replace goes away once the new one is written. A folder that cannot be changed keeps it, with one line.
-function removeEarlier(file, { fail }) {
+// Re-verifies that file is still symlink-safe inside pages/ or temp pages/ so an unverified permission-denied path is never deleted.
+function removeEarlier(file, pages, { fail }) {
+  const roots = [resolve(pages), resolve(tempHome(), 'pages')];
+  const matched = roots.find((root) => inside(root, file));
+  const state = matched ? checkInsideRoot(matched, file) : 'unsafe';
+  if (state === 'denied') {
+    fail(`! Kept the earlier page ${file} (permission denied, EACCES)`);
+    return;
+  }
+  if (state !== 'ok') {
+    fail(`! Kept the earlier page ${file} (outside pages/ or uses a symbolic link)`);
+    return;
+  }
   try {
     rmSync(file, { force: true });
   } catch (e) {

@@ -1105,14 +1105,34 @@ test('cli render: group=project writes pages into pages/<project>/; --group and 
   assert.match(cfg.out, /AM_GROUP environment variable is set/);
 
   // Invalid --group or AM_GROUP fails with exit code 2 and writes nothing.
+  const listPages = () => readdirSync(join(home, 'pages'), { recursive: true }).sort();
+  const beforeInvalid = listPages();
   for (const bad of ['../outside', 'a/b', 'a\\b', '', '---']) {
     const r = await run(['render', '-', '--group', bad], { stdin: draft, env, cwd: sub });
     assert.equal(r.code, 2, `bad --group ${JSON.stringify(bad)}`);
     assert.match(r.err, /--group/);
+    assert.deepEqual(listPages(), beforeInvalid, `bad --group ${JSON.stringify(bad)} wrote nothing`);
   }
   const badEnv = await run(['render', '-'], { stdin: draft, env: { ...env, AM_GROUP: '../escape' }, cwd: sub });
   assert.equal(badEnv.code, 2);
   assert.match(badEnv.err, /AM_GROUP/);
+  assert.deepEqual(listPages(), beforeInvalid, 'bad AM_GROUP wrote nothing');
+});
+
+test('cli render: refuses grouping into a protected data directory when pages_dir overlaps AM_HOME', async () => {
+  const { home, env } = freshHome();
+  assert.equal((await run(['config', 'set', 'pages_dir', '.'], { env })).code, 0);
+  const draft = '---\ntitle: Cache\nlang: en\nstyle: off\n---\n## A\nNotes.\n';
+  for (const dirName of ['cache', 'videos', 'drafts', 'serve-state', 'themes']) {
+    const r = await run(['render', '-', '--group', dirName], { stdin: draft, env });
+    assert.equal(r.code, 2, dirName);
+    assert.match(r.err, /data directory/);
+    assert.equal(existsSync(join(home, dirName)), false, `${dirName} was not created`);
+  }
+  // An ordinary group name still works with pages_dir: "."
+  const ok = await run(['render', '-', '--group', 'alpha'], { stdin: draft, env });
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(dirname(ok.out.match(/✓ (.+\.html)/)[1]), join(home, 'alpha'));
 });
 
 test('cli render --replace and am patch: work with pages in project sub-folders and refuse escapes', async (t) => {
