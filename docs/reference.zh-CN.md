@@ -607,7 +607,7 @@ am serve --tailscale  # 只监听 Tailscale 地址；tailnet 内的任何设备�
 **清理**：页面、视频和配音缓存都存在 `~/.answer-me-with-html/`。目录超过 200 MB，或超过 20 MB 且 30 天没清理过，Agent 会问你要不要清理，每周最多问一次。没有你的同意，什么都不会删。
 
 - `/answer-me-with-html:clean`（插件），或者直接说"清理一下页面"：先预演，再问你。
-- `am clean`：删除 30 天前的页面、视频和存下的草稿，清空配音缓存。`--days N` 改天数，`--all` 删除全部页面、视频和草稿，`--dry-run` 只看不删。配置和主题始终保留。如果 `pages`、`videos` 或 `cache` 本身是软链接，会被跳过：`am clean` 不会碰链接指向的文件，用量统计和清理提示也不再计入。如果这些目录无法遍历（比如没有读权限），同样会被跳过：其中的文件不计入用量统计和清理提示，显示的大小可能低于实际占用，清理也不会删除它们。使用自定义 `pages_dir` 时，只会删除其中名为 `<slug>-<stamp>.html` 的页面文件，你的其他文件不会被删除。
+- `am clean`：删除 30 天前的页面、视频和存下的草稿，清空配音缓存，并移除删除后变空的 `pages/` 项目子目录。`--days N` 改天数，`--all` 删除全部页面、视频和草稿，`--dry-run` 只看不删。配置和主题始终保留。如果 `pages`、`videos` 或 `cache` 本身是软链接，会被跳过：`am clean` 不会碰链接指向的文件，用量统计和清理提示也不再计入。如果这些目录无法遍历（比如没有读权限），同样会被跳过：其中的文件不计入用量统计和清理提示，显示的大小可能低于实际占用，清理也不会删除它们。使用自定义 `pages_dir` 时，只会删除其中名为 `<slug>-<stamp>.html` 的页面文件，你的其他文件不会被删除。
 
 **旧的高频模式插件。** 仓库里已经删掉它，但你本机的副本会一直注入提醒，直到你卸载。先执行 `/plugin uninstall answer-me-with-html-always@answer-me-with-html`，再按 [README](../README.zh-CN.md#高频模式推荐) 加上高频模式的规则。
 
@@ -621,6 +621,7 @@ am serve --tailscale  # 只监听 Tailscale 地址；tailnet 内的任何设备�
 | `style` | `80` | 写作检查：`off`、`80`（只提醒）或 `strict`（不达标不生成） |
 | `scale` | `1` | 页面文字大小：0.8–1.5，步长 0.05。1.2 表示放大 20%；图表跟着变大。工具栏的 A− / A+ 也能调整；选择会记在这个浏览器里，并优先于这个设置，但在 `am serve` 下只在当前标签页内有效 |
 | `pages_dir` | 空 | 生成页面的输出目录。留空表示数据目录下的 `pages/`；开头的 `~` 表示你的主目录，相对路径按数据目录解析。`am render`、`am theme check`、`--replace` 和 `am serve` 都会跟随它。`am clean` 只删除它生成的 `<slug>-<stamp>.html` 文件，你放在该目录里的其他文件不会被删 |
+| `group` | `off` | 将生成的页面按项目放进 `pages/` 的子目录：`off` 保持平铺，`project` 按当前 git 仓库顶层目录名（非仓库则用当前目录名）存到 `pages/<project>/`。见下方说明 |
 | `update_check` | `on` | 每天向 GitHub 查一次新版本并提醒你，不会自己更新 |
 | `close_after_reply` | `off` | 复制回复后 3 秒关闭页面标签页，带倒计时和「保持打开」按钮。见下方说明 |
 | `comments_open` | `off` | 新生成的页面默认展开每个面板的评论框，包括空评论框。读者仍可收起；空评论框不计为已填写评论。`am render` 和 `am patch` 采用执行时的设置 |
@@ -634,6 +635,8 @@ am serve --tailscale  # 只监听 Tailscale 地址；tailnet 内的任何设备�
 `close_after_reply` 只对开启期间生成的页面生效。`am serve` 提供的页面会把作答存在服务端，所以开启后作答不会随标签页一起消失，剪贴板里仍有回复。页面里的链接（比如目录链接）跳转过之后，浏览器会拒绝关闭标签页，这时页面会提示你自己关闭。
 
 `mirror_asks` 默认开启。设为 `off` 后，页面包含 `ask` 时，`am render` 和 `am patch` 会打印 `! Ask mirroring is off: …`，Agent 按这一行执行，不再把页面上的问题放进宿主的提问工具。此时页面的 Reply 按钮是唯一的回答渠道。关闭命令：`am config set mirror_asks false`。
+
+`group` 默认为 `off`。执行 `am config set group project` 开启后，页面会存到 `pages/<project>/<slug>-<stamp>.html`（使用自定义 `pages_dir` 时同样生效）。项目名会转为 ASCII 安全 slug；在主目录或文件系统根目录运行时不建子目录。如果宿主从其他目录启动 CLI，可用 `--group <name>` 或环境变量 `AM_GROUP=<name>` 显式覆盖子目录名。`--replace`、`am patch`、`am serve` 和 `am clean` 均支持子目录中的页面。
 
 ## 少一点主动
 

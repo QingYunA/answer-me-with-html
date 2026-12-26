@@ -30,7 +30,7 @@ var init_temml = __esm({
 
 // src/cli.js
 import { parseArgs } from "node:util";
-import { readFileSync as readFileSync11, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync8, rmSync as rmSync7, statSync as statSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
+import { readFileSync as readFileSync12, writeFileSync as writeFileSync8, mkdirSync as mkdirSync6, existsSync as existsSync9, rmSync as rmSync7, statSync as statSync8, lstatSync as lstatSync7, chmodSync as chmodSync2, openSync as openSync2, closeSync as closeSync2 } from "node:fs";
 
 // src/assets.js
 var VERSION = "0.6.6";
@@ -1802,7 +1802,7 @@ var VIDEO_EXPORT_JS = "// The export engine for the path that has no ffmpeg: the
 var VIDEO_MUX_JS = "// Minimal WebM (Matroska) writer for the export path that has no ffmpeg: the browser encodes the frames (WebCodecs,\n// see src/runtime/video.js) and this module writes the container. One VP8/VP9 video track and an optional Opus audio\n// track. The blocks are buffered, sorted by time and cut into clusters of about a second, so the sound and the\n// picture of a moment sit next to each other in the file. The Segment and the Clusters carry the unknown size, which\n// is how a stream is written: nothing needs to be measured first and nothing is patched afterwards.\n// Plain bytes only (no Buffer, no imports), so the same source runs in Node and inside a page (scripts/inline-assets.mjs\n// turns it into a script for the player page).\nconst APP = 'answer-me-with-html';   // MuxingApp / WritingApp\nconst CLUSTER_MS = 1000;              // how much time one cluster holds\nconst SEEK_PRE_ROLL_NS = 80_000_000;  // what the Opus specification asks for\n\nconst ID = {\n  EBML: [0x1a, 0x45, 0xdf, 0xa3],\n  EBMLVersion: [0x42, 0x86], EBMLReadVersion: [0x42, 0xf7], EBMLMaxIDLength: [0x42, 0xf2], EBMLMaxSizeLength: [0x42, 0xf3],\n  DocType: [0x42, 0x82], DocTypeVersion: [0x42, 0x87], DocTypeReadVersion: [0x42, 0x85],\n  Segment: [0x18, 0x53, 0x80, 0x67], Info: [0x15, 0x49, 0xa9, 0x66], TimecodeScale: [0x2a, 0xd7, 0xb1],\n  MuxingApp: [0x4d, 0x80], WritingApp: [0x57, 0x41], Duration: [0x44, 0x89],\n  Tracks: [0x16, 0x54, 0xae, 0x6b], TrackEntry: [0xae], TrackNumber: [0xd7], TrackUID: [0x73, 0xc5], FlagLacing: [0x9c],\n  CodecID: [0x86], TrackType: [0x83], Video: [0xe0], PixelWidth: [0xb0], PixelHeight: [0xba],\n  Audio: [0xe1], SamplingFrequency: [0xb5], Channels: [0x9f], CodecPrivate: [0x63, 0xa2],\n  CodecDelay: [0x56, 0xaa], SeekPreRoll: [0x56, 0xbb],\n  Cluster: [0x1f, 0x43, 0xb6, 0x75], Timecode: [0xe7], SimpleBlock: [0xa3],\n};\nconst UNKNOWN_SIZE = new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);\n\nconst concat = (parts) => {\n  let total = 0;\n  for (const p of parts) total += p.length;\n  const out = new Uint8Array(total);\n  let at = 0;\n  for (const p of parts) { out.set(p, at); at += p.length; }\n  return out;\n};\nconst bytes = (id) => new Uint8Array(id);\nconst text = (s) => new TextEncoder().encode(s);\n\n// Element size as a variable-size integer, in the shortest length that fits; the all-ones value is reserved.\nfunction size(n) {\n  for (let len = 1; len <= 8; len++) {\n    if (len === 8 || n < 2 ** (7 * len) - 1) {\n      const out = new Uint8Array(len);\n      let v = n;\n      for (let i = len - 1; i >= 0; i--) {\n        out[i] = v & 0xff;\n        v = Math.floor(v / 256);\n      }\n      out[0] |= 0x80 >> (len - 1);\n      return out;\n    }\n  }\n}\n\n// Unsigned integer, big endian, as short as it can be (a Matroska integer drops leading zero bytes).\nfunction uint(n) {\n  const out = [];\n  let v = Math.round(n);\n  do {\n    out.unshift(v & 0xff);\n    v = Math.floor(v / 256);\n  } while (v > 0);\n  return new Uint8Array(out);\n}\n\nfunction f64(x) {\n  const out = new Uint8Array(8);\n  new DataView(out.buffer).setFloat64(0, x);\n  return out;\n}\n\nconst elem = (id, payload) => concat([bytes(id), size(payload.length), payload]);\n\n// WebM writer. video: { width, height, codec } with codec 'V_VP9' or 'V_VP8'; audio: null or\n// { channels, codecPrivate, preSkipSamples }. Duration is written up front, so a player knows the length at once.\nclass WebmWriter {\n  constructor({ width, height, durationMs, videoCodec = 'V_VP9', audio = null }) {\n    this.width = width;\n    this.height = height;\n    this.durationMs = durationMs;\n    this.videoCodec = videoCodec;\n    this.audio = audio;\n    this.blocks = [];\n  }\n\n  // track 1 is the picture, track 2 the sound. key marks a key frame; tsUs is the time in microseconds.\n  block({ track, key, tsUs, data }) {\n    this.blocks.push({ track, key: Boolean(key), ms: Math.round(tsUs / 1000), data });\n  }\n\n  count(track) {\n    return this.blocks.reduce((n, b) => n + (b.track === track ? 1 : 0), 0);\n  }\n\n  build() {\n    const parts = [\n      elem(ID.EBML, concat([\n        elem(ID.EBMLVersion, uint(1)),\n        elem(ID.EBMLReadVersion, uint(1)),\n        elem(ID.EBMLMaxIDLength, uint(4)),\n        elem(ID.EBMLMaxSizeLength, uint(8)),\n        elem(ID.DocType, text('webm')),\n        elem(ID.DocTypeVersion, uint(4)),\n        elem(ID.DocTypeReadVersion, uint(2)),\n      ])),\n      concat([bytes(ID.Segment), UNKNOWN_SIZE]),\n      elem(ID.Info, concat([\n        elem(ID.TimecodeScale, uint(1_000_000)),\n        elem(ID.MuxingApp, text(APP)),\n        elem(ID.WritingApp, text(APP)),\n        elem(ID.Duration, f64(this.durationMs)),\n      ])),\n      elem(ID.Tracks, concat([this.#videoTrack(), ...(this.audio ? [this.#audioTrack()] : [])])),\n    ];\n    for (const cluster of this.#clusters()) parts.push(cluster);\n    return concat(parts);\n  }\n\n  #track(num, type, codecId, extra) {\n    return elem(ID.TrackEntry, concat([\n      elem(ID.TrackNumber, uint(num)),\n      elem(ID.TrackUID, uint(num)),\n      elem(ID.FlagLacing, uint(0)),\n      elem(ID.CodecID, text(codecId)),\n      elem(ID.TrackType, uint(type)),\n      ...extra,\n    ]));\n  }\n\n  #videoTrack() {\n    return this.#track(1, 1, this.videoCodec, [\n      elem(ID.Video, concat([elem(ID.PixelWidth, uint(this.width)), elem(ID.PixelHeight, uint(this.height))])),\n    ]);\n  }\n\n  #audioTrack() {\n    const { channels, codecPrivate, preSkipSamples } = this.audio;\n    const extra = [elem(ID.Audio, concat([elem(ID.SamplingFrequency, f64(48000)), elem(ID.Channels, uint(channels))]))];\n    if (codecPrivate) extra.unshift(elem(ID.CodecPrivate, codecPrivate));\n    // The encoder adds pre-skip samples of silence; CodecDelay tells the player to drop them again.\n    extra.push(elem(ID.CodecDelay, uint((preSkipSamples / 48000) * 1e9)), elem(ID.SeekPreRoll, uint(SEEK_PRE_ROLL_NS)));\n    return this.#track(2, 2, 'A_OPUS', extra);\n  }\n\n  #clusters() {\n    const blocks = [...this.blocks].sort((a, b) => a.ms - b.ms || a.track - b.track);\n    const out = [];\n    for (let i = 0; i < blocks.length; ) {\n      const start = blocks[i].ms;\n      const body = [elem(ID.Timecode, uint(start))];\n      while (i < blocks.length && blocks[i].ms - start <= CLUSTER_MS) {\n        body.push(this.#block(blocks[i], start));\n        i++;\n      }\n      out.push(concat([bytes(ID.Cluster), UNKNOWN_SIZE, ...body]));\n    }\n    return out;\n  }\n\n  #block(b, clusterStart) {\n    const head = new Uint8Array(4);\n    head[0] = 0x80 | b.track;                 // the track number as a variable-size integer\n    new DataView(head.buffer).setInt16(1, b.ms - clusterStart);\n    head[3] = b.key ? 0x80 : 0x00;\n    return elem(ID.SimpleBlock, concat([head, b.data]));\n  }\n}\n\nwindow.__amvWebm = { WebmWriter };\n";
 
 // src/cli.js
-import { join as join14, resolve as resolve8, relative as relative4, isAbsolute as isAbsolute6, dirname as dirname5, basename as basename6, extname as extname3, sep as sep6 } from "node:path";
+import { join as join15, resolve as resolve9, relative as relative6, isAbsolute as isAbsolute7, dirname as dirname7, basename as basename7, extname as extname3, sep as sep6 } from "node:path";
 import { spawn as spawn5 } from "node:child_process";
 import { randomBytes as randomBytes2 } from "node:crypto";
 
@@ -9041,7 +9041,7 @@ function parseState(text2) {
     else nodes.set(id, { ...prev, before: prev.before || seen.before, after: prev.after || seen.after, tilde: prev.tilde || seen.tilde, ...tildeLine && { tildeLine: prev.tildeLine ?? tildeLine } });
     return id;
   };
-  const resolve9 = (name2, line, mark, side) => {
+  const resolve10 = (name2, line, mark, side) => {
     if (name2 !== "[*]") return add2(name2, name2, "state", line, mark);
     return add2(side === "from" ? INITIAL : FINAL, "[*]", side === "from" ? "initial" : "final", line, mark);
   };
@@ -9056,7 +9056,7 @@ function parseState(text2) {
       if (/[:：]/.test(t)) throw new ComponentError(`state cannot parse "${raw}". Write a transition as A -> B: event`, n);
       const lone = innerMarkMessage("state", [t.trim()], mark, t, "", false);
       if (lone) throw new ComponentError(lone, n);
-      resolve9(t.trim(), n, mark, "from");
+      resolve10(t.trim(), n, mark, "from");
       continue;
     }
     if (mark === "~") throw new ComponentError('state: ~ marks a state, not a transition. To change a transition, remove the old one and add the new one: "- A -> B" then "+ A -> C"', n);
@@ -9069,8 +9069,8 @@ function parseState(text2) {
     if (!from || !to) throw new ComponentError(`state: a transition needs a state on each side of ->; write "${raw}" as A -> B: event`, n);
     const inner = innerMarkMessage("state", [from, to], mark, t, "", true);
     if (inner) throw new ComponentError(inner, n);
-    const fromId = resolve9(from, n, mark, "from");
-    const toId = resolve9(to, n, mark, "to");
+    const fromId = resolve10(from, n, mark, "from");
+    const toId = resolve10(to, n, mark, "to");
     edges.push({ from: fromId, to: toId, label, line: n, ...state && { state } });
   }
   if (!nodes.size) throw new ComponentError("state needs at least one state", 1);
@@ -12792,6 +12792,7 @@ var CONFIG_KEYS = Object.freeze({
   mirror_asks: { type: "bool", default: true, label: "Put the page's asks into the host's question tool after the reply (off leaves the page's Reply button as the only answer channel)" },
   colophon: { type: "bool", default: true, label: 'Show the "Generated by Answer me with HTML" line above the page title' },
   pages_dir: { type: "path", default: "", label: "Folder for generated pages (empty: pages/ in the data directory; a relative path is inside the data directory)" },
+  group: { type: "enum", choices: ["off", "project"], default: "off", label: "Put generated pages into a sub-folder of pages/ (project: one sub-folder per project)" },
   voice: { type: "enum", choices: VOICES, default: "auto", label: "Video narration voice-over (auto: ElevenLabs if ELEVENLABS_API_KEY is set, otherwise system TTS; local: the local service at AM_TTS_URL; cmd: the command-line TTS in AM_TTS_CMD)" }
 });
 var TRUE = /* @__PURE__ */ new Set(["on", "true", "yes", "1", "\u5F00", "\u5F00\u542F", "\u6253\u5F00"]);
@@ -13630,7 +13631,7 @@ function commandArgs(template, values) {
   return words3.map((w) => w.replace(/\{(text|text_file|out|lang)\}/g, (_2, key) => values[key] ?? `{${key}}`));
 }
 function runCommandTts(program, args, text2, timeoutMs) {
-  return new Promise((resolve9, reject) => {
+  return new Promise((resolve10, reject) => {
     const p = spawn(program, args, { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
     let err = "";
     let settled = false;
@@ -13639,7 +13640,7 @@ function runCommandTts(program, args, text2, timeoutMs) {
       settled = true;
       clearTimeout(timer);
       if (error) reject(error);
-      else resolve9();
+      else resolve10();
     };
     const timer = setTimeout(() => {
       p.kill("SIGKILL");
@@ -13864,14 +13865,14 @@ function bestVoice(candidates, base) {
 }
 var stripName = (name2) => name2.replace(/\s*[(（].*$/, "");
 function run(cmd, args) {
-  return new Promise((resolve9, reject) => {
+  return new Promise((resolve10, reject) => {
     const p = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     p.stderr.on("data", (d) => {
       err += d;
     });
     p.on("error", reject);
-    p.on("close", (code) => code === 0 ? resolve9() : reject(new TtsError(`${cmd} failed (${code}): ${err.slice(0, 200)}`)));
+    p.on("close", (code) => code === 0 ? resolve10() : reject(new TtsError(`${cmd} failed (${code}): ${err.slice(0, 200)}`)));
   });
 }
 function textFile(wavFile, text2) {
@@ -14299,7 +14300,7 @@ function waitForLoad(loaded, timeoutMs = LOAD_TIMEOUT_MS) {
   ]).finally(() => clearTimeout(timer));
 }
 function devtoolsUrl(chrome, timeoutMs = CHROME_START_TIMEOUT_MS) {
-  return new Promise((resolve9, reject) => {
+  return new Promise((resolve10, reject) => {
     let buf = "";
     const fail = (msg) => {
       clearTimeout(timer);
@@ -14315,13 +14316,13 @@ ${tail}` : msg));
       const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
       if (m) {
         clearTimeout(timer);
-        resolve9(m[1]);
+        resolve10(m[1]);
       }
     });
   });
 }
 function connect(url) {
-  return new Promise((resolve9, reject) => {
+  return new Promise((resolve10, reject) => {
     const ws = new WebSocket(url);
     const pending = /* @__PURE__ */ new Map();
     const waiters = /* @__PURE__ */ new Map();
@@ -14339,7 +14340,7 @@ function connect(url) {
         waiters.delete(msg.method);
       }
     });
-    ws.addEventListener("open", () => resolve9({
+    ws.addEventListener("open", () => resolve10({
       send(method, params = {}, sessionId) {
         return new Promise((ok, fail) => {
           const msgId = ++id;
@@ -14432,14 +14433,14 @@ async function exportMp4(htmlFile, mp4File, { wav: wav2, env = process.env, onPr
     });
     ffmpeg.stdin.on("error", () => {
     });
-    const done = new Promise((resolve9, reject) => {
+    const done = new Promise((resolve10, reject) => {
       ffmpeg.on("error", (e) => {
         exited = true;
         reject(new ExportError(`Cannot run ffmpeg: ${e.message}`));
       });
       ffmpeg.on("close", (code) => {
         exited = true;
-        if (code === 0) resolve9();
+        if (code === 0) resolve10();
         else reject(new ExportError(`ffmpeg failed (${code}): ${ffErr.slice(0, 300)}`));
       });
     });
@@ -14761,8 +14762,8 @@ var sameDirectory = (a3, b) => {
 var isPath = (value) => value.includes("/") || value.includes("\\");
 
 // src/housekeeping.js
-import { readdirSync as readdirSync3, lstatSync as lstatSync4, rmSync as rmSync5, readFileSync as readFileSync9 } from "node:fs";
-import { join as join12, basename as basename4, resolve as resolve6, relative as relative3, isAbsolute as isAbsolute5, sep as sep4 } from "node:path";
+import { readdirSync as readdirSync3, lstatSync as lstatSync4, rmSync as rmSync5, rmdirSync, readFileSync as readFileSync9 } from "node:fs";
+import { join as join12, dirname as dirname4, basename as basename4, resolve as resolve6, relative as relative3, isAbsolute as isAbsolute5, sep as sep4 } from "node:path";
 
 // src/update.js
 import { spawn as spawn4 } from "node:child_process";
@@ -14912,28 +14913,55 @@ function usage2(home, pages = join12(home, "pages")) {
   return { ...parts, total: DIRS4.reduce((n, d) => n + parts[d].bytes, 0) };
 }
 var pageVictims = (home, pages, cutoff, all, custom) => pageFiles(home, pages).filter((f2) => (all || f2.mtime < cutoff) && (!custom || PAGE_FILE.test(basename4(f2.path))));
+function pruneEmptyDirs(deletedFiles, root, protectedDirs = []) {
+  const base = resolve6(root);
+  const dirs = /* @__PURE__ */ new Set();
+  for (const f2 of deletedFiles) {
+    let dir = dirname4(resolve6(f2.path));
+    while (insideDir(base, dir)) {
+      dirs.add(dir);
+      dir = dirname4(dir);
+    }
+  }
+  const ordered = [...dirs].sort((a3, b) => b.length - a3.length);
+  for (const dir of ordered) {
+    if (protectedDirs.some((p) => samePath(p, dir))) continue;
+    try {
+      if (!lstatSync4(dir).isDirectory()) continue;
+      if (readdirSync3(dir).length === 0) rmdirSync(dir);
+    } catch {
+    }
+  }
+}
 function clean2(home, { days = CLEAN.days, all = false, dryRun = false, now = Date.now(), temp, pages = join12(home, "pages") } = {}) {
   const cutoff = now - days * DAY;
   const custom = resolve6(pages) !== resolve6(join12(home, "pages"));
+  const removedPages = pageVictims(home, pages, cutoff, all, custom);
+  const removedTempPages = temp ? walk(join12(temp, "pages")).filter((f2) => all || f2.mtime < cutoff) : [];
   const victims = [
-    ...pageVictims(home, pages, cutoff, all, custom),
+    ...removedPages,
     ...["videos", "drafts"].flatMap((d) => walk(join12(home, d)).filter((f2) => outsidePages(join12(home, d), pages)(f2) && (all || f2.mtime < cutoff))),
-    ...[temp].filter(Boolean).flatMap((dir) => ["pages", "videos", "drafts"].flatMap((d) => walk(join12(dir, d)).filter((f2) => all || f2.mtime < cutoff))),
+    ...removedTempPages,
+    ...[temp].filter(Boolean).flatMap((dir) => ["videos", "drafts"].flatMap((d) => walk(join12(dir, d)).filter((f2) => all || f2.mtime < cutoff))),
     ...walk(join12(home, "cache")).filter(outsidePages(join12(home, "cache"), pages))
   ];
-  const gone = new Set(pageVictims(home, pages, cutoff, all, custom).map((f2) => f2.path));
+  const gone = new Set(removedPages.map((f2) => resolve6(f2.path)));
   const states = walk(join12(home, "serve-state")).filter(outsidePages(join12(home, "serve-state"), pages)).filter((f2) => {
     if (!f2.path.endsWith(".json")) return f2.mtime < now - HOUR;
     if (all || f2.mtime < cutoff) return true;
     try {
       const file = JSON.parse(readFileSync9(f2.path, "utf8"))?.file;
-      return typeof file !== "string" || gone.has(join12(pages, file)) || !lstatSync4(join12(pages, file)).isFile();
+      if (typeof file !== "string" || !file) return true;
+      const target = resolve6(pages, ...file.split("/"));
+      return !insideDir(pages, target) || gone.has(target) || !lstatSync4(target).isFile();
     } catch {
       return true;
     }
   });
   if (!dryRun) {
     for (const f2 of [...victims, ...states]) rmSync5(f2.path, { force: true });
+    pruneEmptyDirs(removedPages, pages, DATA_DIRS.map((d) => join12(home, d)));
+    if (temp) pruneEmptyDirs(removedTempPages, join12(temp, "pages"));
     writeState(home, { lastClean: now, lastCleanHint: null });
   }
   return { files: victims.length + states.length, bytes: sum(victims) + sum(states) };
@@ -14967,6 +14995,77 @@ function afterRender({ home, env, config, current, scriptPath, background, now =
   }
   if (background && scriptPath && shouldCheckUpdate(state, env, config, now)) spawnUpdateCheck(home, scriptPath);
   return hints;
+}
+
+// src/group.js
+import { existsSync as existsSync7, lstatSync as lstatSync5, readFileSync as readFileSync10 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { basename as basename5, dirname as dirname5, join as join13, relative as relative4, resolve as resolve7 } from "node:path";
+var GroupError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "GroupError";
+  }
+};
+function slugText(text2) {
+  const s = String(text2 || "").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "");
+  if (!s) return "";
+  if (s.length <= 24) return s;
+  const cut = s.slice(0, 24);
+  const at3 = cut.lastIndexOf("-");
+  return at3 > 0 ? cut.slice(0, at3) : cut;
+}
+var samePath2 = (a3, b) => relative4(resolve7(a3), resolve7(b)) === "";
+function isHomeOrRoot(dir, home = homedir4()) {
+  const p = resolve7(dir);
+  return dirname5(p) === p || samePath2(p, home);
+}
+function isGitRoot(dir) {
+  const dotGit = join13(dir, ".git");
+  let st3;
+  try {
+    st3 = lstatSync5(dotGit);
+  } catch {
+    return false;
+  }
+  if (st3.isDirectory()) return existsSync7(join13(dotGit, "HEAD"));
+  if (st3.isFile()) {
+    try {
+      return /^gitdir:\s*\S/i.test(readFileSync10(dotGit, "utf8"));
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function gitTopLevel(cwd, home = homedir4()) {
+  let dir = resolve7(cwd);
+  for (; ; ) {
+    if (isGitRoot(dir)) return dir;
+    const parent = dirname5(dir);
+    if (parent === dir || samePath2(dir, home)) return null;
+    dir = parent;
+  }
+}
+function parseExplicitGroup(raw, source) {
+  const text2 = String(raw ?? "").trim();
+  if (/[/\\\0]/.test(text2) || text2.includes("..")) {
+    throw new GroupError(`${source} must be a single folder name (no path separators or "..")`);
+  }
+  const name2 = slugText(text2);
+  if (!name2) throw new GroupError(`${source} needs a folder name with an ASCII letter or digit`);
+  return name2;
+}
+function resolveGroup({ flag, env = {}, config = {}, cwd = process.cwd(), home = homedir4() } = {}) {
+  if (flag !== void 0) return parseExplicitGroup(flag, "--group");
+  if (env.AM_GROUP !== void 0 && String(env.AM_GROUP).trim() !== "") {
+    return parseExplicitGroup(env.AM_GROUP, "AM_GROUP");
+  }
+  if (config.group !== "project") return "";
+  if (isHomeOrRoot(cwd, home)) return "";
+  const root = gitTopLevel(cwd, home) ?? resolve7(cwd);
+  if (isHomeOrRoot(root, home)) return "";
+  return slugText(basename5(root));
 }
 
 // src/math-load.js
@@ -15036,9 +15135,9 @@ import { connect as connect2, isIP } from "node:net";
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { networkInterfaces, uptime } from "node:os";
 import { createHmac, createHash as createHash3, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync as readFileSync10, writeFileSync as writeFileSync7, renameSync as renameSync5, rmSync as rmSync6, mkdirSync as mkdirSync5, watch, lstatSync as lstatSync5, existsSync as existsSync7, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from "node:fs";
+import { readFileSync as readFileSync11, writeFileSync as writeFileSync7, renameSync as renameSync5, rmSync as rmSync6, mkdirSync as mkdirSync5, watch, lstatSync as lstatSync6, statSync as statSync7, existsSync as existsSync8, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from "node:fs";
 import { lstat, realpath, readFile, stat } from "node:fs/promises";
-import { join as join13, resolve as resolve7, dirname as dirname4, basename as basename5, sep as sep5 } from "node:path";
+import { join as join14, resolve as resolve8, relative as relative5, isAbsolute as isAbsolute6, dirname as dirname6, basename as basename6, sep as sep5 } from "node:path";
 var DEFAULT_PORT = 8765;
 var HOST = "127.0.0.1";
 var LAN_BIND = "0.0.0.0";
@@ -15079,7 +15178,7 @@ function publicUrlOrigin(input) {
 var TAILSCALE_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 function readTailscaleStatus(run2 = (cmd) => spawnSync3(cmd, ["status", "--json"], { encoding: "utf8", timeout: 5e3, env: { ...process.env, TAILSCALE_BE_CLI: "1" } })) {
   let result = run2("tailscale");
-  if (result.error?.code === "ENOENT" && process.platform === "darwin" && existsSync7(TAILSCALE_APP)) result = run2(TAILSCALE_APP);
+  if (result.error?.code === "ENOENT" && process.platform === "darwin" && existsSync8(TAILSCALE_APP)) result = run2(TAILSCALE_APP);
   if (result.error?.code === "ENOENT") {
     throw new ServeError("--tailscale needs the tailscale CLI: install Tailscale (https://tailscale.com/download) and make sure `tailscale` is on PATH");
   }
@@ -15133,7 +15232,7 @@ var SECRET_PATTERN = /^[0-9a-f]{64}$/;
 function loadSecret(secretFile) {
   if (secretFile === void 0) return randomBytes(32).toString("hex");
   try {
-    if (fsConstants.O_NOFOLLOW === void 0 && lstatSync5(secretFile).isSymbolicLink()) {
+    if (fsConstants.O_NOFOLLOW === void 0 && lstatSync6(secretFile).isSymbolicLink()) {
       throw new ServeError("--secret-file must not be a symbolic link");
     }
     const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
@@ -15142,7 +15241,7 @@ function loadSecret(secretFile) {
       const mode = fstatSync(fd);
       if (!mode.isFile()) throw new ServeError("--secret-file must be a regular file");
       if (process.platform !== "win32" && mode.mode & 36) throw new ServeError("--secret-file must not be readable by group or others");
-      const secret = readFileSync10(fd, "utf8");
+      const secret = readFileSync11(fd, "utf8");
       if (!SECRET_PATTERN.test(secret)) throw new ServeError("--secret-file must contain exactly 64 lowercase hex characters");
       return secret;
     } finally {
@@ -15170,19 +15269,26 @@ function loadSecret(secretFile) {
     }
   }
 }
-var infoPath = (home) => join13(home, "serve.json");
+var infoPath = (home) => join14(home, "serve.json");
 function pageToken(secret, dir, file) {
   return createHmac("sha256", secret).update(`${dir}/${file}`).digest("base64url").slice(0, TOKEN_LENGTH);
 }
+var encodePath = (file) => file.split("/").map(encodeURIComponent).join("/");
 function pageLink({ port, secret, baseUrl }, dir, file) {
   const origin = baseUrl ?? `http://${HOST}:${port}`;
-  return `${origin}/${PREFIX_OF[dir]}/${pageToken(secret, dir, file)}/${encodeURIComponent(file)}`;
+  return `${origin}/${PREFIX_OF[dir]}/${pageToken(secret, dir, file)}/${encodePath(file)}`;
 }
 function eventLink({ secret }, file) {
-  return `/${EVENTS}/${pageToken(secret, "pages", file)}/${encodeURIComponent(file)}`;
+  return `/${EVENTS}/${pageToken(secret, "pages", file)}/${encodePath(file)}`;
 }
+var validSegment = (seg) => typeof seg === "string" && seg.length > 0 && !/[/\\\0]/.test(seg) && seg !== "." && !seg.includes("..");
 function validFileName(name2) {
-  return typeof name2 === "string" && name2.length > 0 && name2.endsWith(".html") && !/[/\\\0]/.test(name2) && !name2.includes("..");
+  return validSegment(name2) && name2.endsWith(".html");
+}
+function validPagePath(rel) {
+  if (typeof rel !== "string" || !rel || rel.includes("\\") || rel.includes("\0")) return false;
+  const segs = rel.split("/");
+  return segs.length > 0 && segs.slice(0, -1).every(validSegment) && validFileName(segs[segs.length - 1]);
 }
 function tokenMatches(secret, dir, file, token) {
   const expected = Buffer.from(pageToken(secret, dir, file));
@@ -15202,7 +15308,7 @@ var BOOT_SLACK_MS = 5e3;
 var bootedBefore = (startedAt) => startedAt < Date.now() - uptime() * 1e3 - BOOT_SLACK_MS;
 function readServeInfo(home) {
   try {
-    const info = JSON.parse(readFileSync10(infoPath(home), "utf8"));
+    const info = JSON.parse(readFileSync11(infoPath(home), "utf8"));
     const validBase = info?.baseUrl === void 0 || typeof info.baseUrl === "string" && publicUrlOrigin(info.baseUrl) === info.baseUrl;
     const ok = info && Number.isInteger(info.port) && typeof info.secret === "string" && info.secret.length > 0 && Number.isFinite(info.startedAt) && !bootedBefore(info.startedAt) && alive(info.pid) && validBase;
     const host = isIP(info.host) ? info.host : void 0;
@@ -15211,14 +15317,25 @@ function readServeInfo(home) {
     return null;
   }
 }
-function serveLink(home, file, pages = resolve7(home, "pages")) {
+var insideDir2 = (root, target) => {
+  const rel = relative5(resolve8(root), resolve8(target));
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep5}`) && !isAbsolute6(rel);
+};
+function serveLink(home, file, pages = resolve8(home, "pages")) {
   try {
     const info = readServeInfo(home);
     if (!info) return null;
-    const path = resolve7(file);
-    const dir = [["pages", resolve7(pages)], ["videos", resolve7(home, "videos")]].find(([, root]) => dirname4(path) === root)?.[0];
-    const name2 = basename5(path);
-    return dir && validFileName(name2) ? pageLink(info, dir, name2) : null;
+    const path = resolve8(file);
+    const pagesRoot = resolve8(pages);
+    if (insideDir2(pagesRoot, path)) {
+      const rel = relative5(pagesRoot, path).split(sep5).join("/");
+      return validPagePath(rel) ? pageLink(info, "pages", rel) : null;
+    }
+    if (dirname6(path) === resolve8(home, "videos")) {
+      const name2 = basename6(path);
+      return validFileName(name2) ? pageLink(info, "videos", name2) : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -15237,7 +15354,7 @@ function writeInfo(home, info) {
 }
 function removeInfo(home, secret, port) {
   try {
-    const info = JSON.parse(readFileSync10(infoPath(home), "utf8"));
+    const info = JSON.parse(readFileSync11(infoPath(home), "utf8"));
     if (info.secret === secret && info.port === port) rmSync6(infoPath(home), { force: true });
   } catch {
   }
@@ -15250,7 +15367,7 @@ var notFound = (req, res) => reply(req, res, 404, "text/plain; charset=utf-8", "
 var STATE_DIR = "serve-state";
 var MAX_STATE_BYTES = 64 * 1024;
 var STATE_KEYS = Object.freeze(["reply", "remark"]);
-async function pageVersion(home, file, pages = resolve7(home, "pages")) {
+async function pageVersion(home, file, pages = resolve8(home, "pages")) {
   try {
     const s = await stat(await resolvePage(home, "pages", file, pages));
     return `${s.mtimeMs}:${s.size}:${s.ino}`;
@@ -15258,17 +15375,17 @@ async function pageVersion(home, file, pages = resolve7(home, "pages")) {
     return null;
   }
 }
-var stateFile = (home, token) => join13(home, STATE_DIR, `${createHash3("sha256").update(token).digest("hex")}.json`);
+var stateFile = (home, token) => join14(home, STATE_DIR, `${createHash3("sha256").update(token).digest("hex")}.json`);
 function readState2(home, token) {
   try {
-    const record2 = JSON.parse(readFileSync10(stateFile(home, token), "utf8"));
+    const record2 = JSON.parse(readFileSync11(stateFile(home, token), "utf8"));
     return record2 && typeof record2 === "object" ? record2 : null;
   } catch {
     return null;
   }
 }
 function writeState2(home, token, record2) {
-  const dir = join13(home, STATE_DIR);
+  const dir = join14(home, STATE_DIR);
   mkdirSync5(dir, { recursive: true, mode: 448 });
   const path = stateFile(home, token);
   const tmp = `${path}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
@@ -15343,13 +15460,19 @@ async function saveState(req, res, home, secret, file, token, version) {
   res.writeHead(204, { ...HEADERS, ...cors });
   return res.end();
 }
-async function resolvePage(home, dir, file, pages = resolve7(home, "pages")) {
+async function resolvePage(home, dir, file, pages = resolve8(home, "pages")) {
   try {
-    const root = await realpath(dir === "pages" ? pages : join13(home, dir));
-    const path = join13(root, file);
-    if (!(await lstat(path)).isFile()) return null;
-    const real = await realpath(path);
-    return real.startsWith(root + sep5) ? real : null;
+    if (dir === "pages" ? !validPagePath(file) : !validFileName(file)) return null;
+    const root = await realpath(dir === "pages" ? pages : join14(home, dir));
+    const segs = file.split("/");
+    let cur = root;
+    for (let i = 0; i < segs.length; i++) {
+      cur = join14(cur, segs[i]);
+      const s = await lstat(cur);
+      if (i < segs.length - 1 ? !s.isDirectory() : !s.isFile()) return null;
+    }
+    const real = await realpath(cur);
+    return insideDir2(root, real) ? real : null;
   } catch {
     return null;
   }
@@ -15363,16 +15486,44 @@ function withLiveReload(html, eventPath, serve) {
   const at3 = withState.search(/<\/body>(?![\s\S]*<\/body>)/i);
   return at3 === -1 ? withState + script : withState.slice(0, at3) + script + withState.slice(at3);
 }
-function liveStreams(home, pages = resolve7(home, "pages")) {
+function liveStreams(home, pages = resolve8(home, "pages")) {
   const streams = /* @__PURE__ */ new Map();
   const seen = /* @__PURE__ */ new Map();
-  let watcher = null;
+  const watchers = /* @__PURE__ */ new Map();
+  const openingIn = /* @__PURE__ */ new Map();
   let timer = null;
   let running = false;
   let again = false;
-  let opening = 0;
+  const pagesRoot = resolve8(pages);
+  const dirOf = (file) => dirname6(resolve8(pagesRoot, ...file.split("/")));
+  const dirId = (dir) => {
+    try {
+      const s = statSync7(dir);
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const activeDirs = () => {
+    const dirs = /* @__PURE__ */ new Set();
+    for (const file of streams.keys()) dirs.add(dirOf(file));
+    for (const [dir, n] of openingIn) if (n > 0) dirs.add(dir);
+    if (dirs.size > 0) dirs.add(pagesRoot);
+    return dirs;
+  };
+  const stopDir = (dir) => {
+    const entry = watchers.get(dir);
+    if (!entry) return;
+    watchers.delete(dir);
+    entry.watcher.close();
+  };
   const stopIfIdle = () => {
-    if (streams.size === 0 && opening === 0) stopWatching();
+    const needed = activeDirs();
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
+    if (watchers.size === 0) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
   const version = async (file) => {
     try {
@@ -15383,6 +15534,14 @@ function liveStreams(home, pages = resolve7(home, "pages")) {
     }
   };
   const compare = async () => {
+    const needed = activeDirs();
+    for (const dir of needed) {
+      const current = dirId(dir);
+      const entry = watchers.get(dir);
+      if (current === null) stopDir(dir);
+      else if (!entry || current !== entry.id) startWatching(dir);
+    }
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     for (const [file, open] of streams) {
       const now = await version(file);
       if (now === null || now === seen.get(file)) continue;
@@ -15411,31 +15570,46 @@ function liveStreams(home, pages = resolve7(home, "pages")) {
     clearTimeout(timer);
     timer = setTimeout(run2, SETTLE_MS2);
   };
-  const startWatching = () => {
-    if (watcher) return;
+  const startWatching = (dir) => {
+    const id = dirId(dir);
+    const existing = watchers.get(dir);
+    if (existing) {
+      if (id !== null && existing.id === id) return;
+      stopDir(dir);
+    }
+    if (id === null) return;
+    let w;
     try {
-      watcher = watch(pages, settle3);
+      w = watch(dir, () => {
+        if (dirId(dir) !== id) stopDir(dir);
+        settle3();
+      });
     } catch {
       return;
     }
-    watcher.on("error", stopWatching);
+    watchers.set(dir, { watcher: w, id });
+    w.on("error", () => stopDir(dir));
   };
-  function stopWatching() {
+  function stopAll() {
     clearTimeout(timer);
     timer = null;
-    watcher?.close();
-    watcher = null;
+    for (const entry of watchers.values()) entry.watcher.close();
+    watchers.clear();
   }
   return {
     // The headers go out only after the page's version is recorded, so a change right after the stream opens is not missed.
     async open(file, res, headers) {
-      startWatching();
-      opening += 1;
+      const dir = dirOf(file);
+      openingIn.set(dir, (openingIn.get(dir) ?? 0) + 1);
+      startWatching(pagesRoot);
+      startWatching(dir);
       let now;
       try {
         now = await version(file);
       } finally {
-        opening -= 1;
+        const left = (openingIn.get(dir) ?? 1) - 1;
+        if (left > 0) openingIn.set(dir, left);
+        else openingIn.delete(dir);
       }
       if (res.destroyed) return stopIfIdle();
       if (!streams.has(file)) {
@@ -15456,13 +15630,13 @@ function liveStreams(home, pages = resolve7(home, "pages")) {
       res.write(": open\n\n");
     },
     close() {
-      stopWatching();
+      stopAll();
       for (const open of streams.values()) for (const res of open) res.end();
       streams.clear();
     }
   };
 }
-async function openEvents(req, res, home, file, live, pages = resolve7(home, "pages")) {
+async function openEvents(req, res, home, file, live, pages = resolve8(home, "pages")) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     return reply(req, res, 405, "text/plain; charset=utf-8", "Method not allowed\n");
@@ -15472,20 +15646,27 @@ async function openEvents(req, res, home, file, live, pages = resolve7(home, "pa
   if (!await resolvePage(home, "pages", file, pages)) return notFound(req, res);
   return live.open(file, res, { ...HEADERS, "Content-Type": "text/event-stream; charset=utf-8", "Access-Control-Allow-Origin": "null" });
 }
-function handler(home, secret, allowedHosts, live, pages = resolve7(home, "pages")) {
+function handler(home, secret, allowedHosts, live, pages = resolve8(home, "pages")) {
   return async (req, res) => {
     try {
       if (!hostAllowed(req.headers.host, allowedHosts)) return notFound(req, res);
       const parts = req.url.split(/[?#]/)[0].split("/");
-      if (parts.length !== 4 || parts[0] !== "") return notFound(req, res);
-      const [, prefix, token, raw] = parts;
-      let file;
-      try {
-        file = decodeURIComponent(raw);
-      } catch {
-        return notFound(req, res);
+      if (parts.length < 4 || parts[0] !== "") return notFound(req, res);
+      const [, prefix, token, ...rawSegments] = parts;
+      if (prefix === "v" && rawSegments.length !== 1) return notFound(req, res);
+      const decoded = [];
+      for (const raw of rawSegments) {
+        let seg;
+        try {
+          seg = decodeURIComponent(raw);
+        } catch {
+          return notFound(req, res);
+        }
+        if (!validSegment(seg)) return notFound(req, res);
+        decoded.push(seg);
       }
-      if (!validFileName(file)) return notFound(req, res);
+      const file = decoded.join("/");
+      if (prefix === "v" ? !validFileName(file) : !validPagePath(file)) return notFound(req, res);
       if (prefix === SAVE) {
         const version = await pageVersion(home, file, pages);
         if (!token) return notFound(req, res);
@@ -15507,7 +15688,7 @@ function handler(home, secret, allowedHosts, live, pages = resolve7(home, "pages
       const html = await readFile(real);
       const page = LOOPBACK_HOST.test(req.headers.host) ? html.toString("utf8") : withoutUpdateNotice(html.toString("utf8"));
       const body = dir === "pages" ? withLiveReload(page, eventLink({ secret }, file), {
-        save: `/${SAVE}/${token}/${encodeURIComponent(file)}`,
+        save: `/${SAVE}/${token}/${encodePath(file)}`,
         state: restorable(readState2(home, token), await pageVersion(home, file, pages)) ?? void 0
       }) : page;
       return reply(req, res, 200, "text/html; charset=utf-8", body);
@@ -15528,7 +15709,7 @@ function listening(port, host = HOST, timeout = 500) {
     socket.once("error", () => end(false));
   });
 }
-async function startServer({ home, port = DEFAULT_PORT, lan = false, publicUrl, lanAddresses, secretFile, tailscale = false, tailscaleStatus, bindHost, pagesDir: pagesDir2 = resolve7(home, "pages") }) {
+async function startServer({ home, port = DEFAULT_PORT, lan = false, publicUrl, lanAddresses, secretFile, tailscale = false, tailscaleStatus, bindHost, pagesDir: pagesDir2 = resolve8(home, "pages") }) {
   const addresses = lan ? lanAddresses ?? lanIPv4Addresses() : [];
   if (lan && (!addresses.length || addresses.some((address) => isIP(address) !== 4 || address === LAN_BIND || address.startsWith("127.")))) {
     throw new ServeError("--lan needs at least one active non-loopback IPv4 interface");
@@ -15541,7 +15722,7 @@ async function startServer({ home, port = DEFAULT_PORT, lan = false, publicUrl, 
   const running = readServeInfo(home);
   if (running && await listening(running.port, running.host)) throw new ServeError(`am serve is already running on ${running.baseUrl ?? `http://${HOST}:${running.port}`} (pid ${running.pid}); stop it first`);
   if (tail && !secretFile) ensureHome(home);
-  const secret = loadSecret(secretFile ?? (tail ? join13(home, "serve-secret") : void 0));
+  const secret = loadSecret(secretFile ?? (tail ? join14(home, "serve-secret") : void 0));
   const live = liveStreams(home, pagesDir2);
   const server = createServer(handler(home, secret, allowedHosts, live, pagesDir2));
   await new Promise((done, fail) => {
@@ -15568,7 +15749,7 @@ async function startServer({ home, port = DEFAULT_PORT, lan = false, publicUrl, 
     });
     return closed;
   };
-  return { port: actual, secret, close, baseUrl, addresses, lan, tailscale: !!tail, secretPath: tail && !secretFile ? join13(home, "serve-secret") : secretFile };
+  return { port: actual, secret, close, baseUrl, addresses, lan, tailscale: !!tail, secretPath: tail && !secretFile ? join14(home, "serve-secret") : secretFile };
 }
 async function runServe({ home, port, lan = false, publicUrl, secretFile, tailscale = false, pagesDir: pagesDir2, print, fail }) {
   let srv;
@@ -15608,7 +15789,7 @@ var MAX_LISTED_WARNINGS = 20;
 var USAGE = `Answer me with HTML ${VERSION} \u2014 renders a Markdown draft into a single-file HTML explainer page
 
 Usage:
-  am render <file|->  [-o <file>] [--replace <page>] [--no-open] [--theme ${["auto", ...themeNames("page")].join("|")}]
+  am render <file|->  [-o <file>] [--replace <page>] [--group <name>] [--no-open] [--theme ${["auto", ...themeNames("page")].join("|")}]
                       [--template sheet|doc] [--style off|80|strict] [--mode auto|light|dark]
   am patch  <html> --panel <title> [file|-] [--from file] [--theme \u2026] [--no-open]
                                                   replace one ## panel of an existing page and overwrite that HTML in place
@@ -15807,6 +15988,7 @@ async function main(argv, io = {}) {
       options: {
         out: { type: "string", short: "o" },
         replace: { type: "string" },
+        group: { type: "string" },
         "no-open": { type: "boolean" },
         open: { type: "boolean" },
         theme: { type: "string" },
@@ -15887,7 +16069,7 @@ async function withSource(arg, io, fail, fn3) {
   const cwd = io.cwd ?? process.cwd();
   let src;
   try {
-    src = arg === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync11(resolve8(cwd, arg), "utf8");
+    src = arg === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync12(resolve9(cwd, arg), "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the draft: ${e.message}`);
     return 2;
@@ -15896,7 +16078,7 @@ async function withSource(arg, io, fail, fn3) {
     fail("\u2717 The draft is empty");
     return 2;
   }
-  return fn3(src, arg === "-" ? cwd : dirname5(resolve8(cwd, arg)), arg === "-" ? { stdin: true } : { file: resolve8(cwd, arg) });
+  return fn3(src, arg === "-" ? cwd : dirname7(resolve9(cwd, arg)), arg === "-" ? { stdin: true } : { file: resolve9(cwd, arg) });
 }
 async function readStream(stream) {
   const chunks = [];
@@ -15920,8 +16102,27 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   const pages = pagesDir(ctx.env, config);
   const replaced = opts.replace === void 0 ? null : pagePath(opts.replace, ctx, pages);
   if (replaced === false) {
-    fail(`\u2717 --replace takes a page that am render wrote (a .html file in ${pages} or ${join14(tempHome(), "pages")})`);
+    fail(`\u2717 --replace takes a page that am render wrote (a .html file in ${pages} or ${join15(tempHome(), "pages")})`);
     return 2;
+  }
+  let group = "";
+  if (!opts.out) {
+    try {
+      group = resolveGroup({ flag: opts.group, env: ctx.env, config: config.values, cwd: ctx.io.cwd ?? process.cwd() });
+    } catch (e) {
+      if (!(e instanceof GroupError)) throw e;
+      fail(`\u2717 ${e.message}`);
+      return 2;
+    }
+  }
+  const targetFolder = group ? join15(pages, group) : pages;
+  if (group && entersDataDir(amHome(ctx.env), pages, targetFolder)) {
+    fail(`\u2717 Cannot group pages into "${group}" because ${targetFolder} is a data directory inside ${amHome(ctx.env)}`);
+    return 2;
+  }
+  if (group && checkInsideRoot(pages, targetFolder) === "unsafe") {
+    fail(`\u2717 Cannot write the page: ${targetFolder} is outside ${pages} or uses a symbolic link`);
+    return 1;
   }
   const { theme, mode, style } = config.values;
   await loadMath(src);
@@ -15931,12 +16132,12 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   } catch (e) {
     return reportDraftError(e, src, from, ctx);
   }
-  const file = outputPath("pages", nameSource(result.meta), opts, ctx, pages);
+  const file = outputPath("pages", nameSource(result.meta), opts, ctx, targetFolder);
   if (!file) return 2;
   const written = emit(result, file, ctx, { fallback: opts.out ? void 0 : "pages", pages, modeFrom: replaced });
   if (!written) return 1;
   if (opts.out && !extname3(file)) print("! -o names a file without an extension; use .html for an HTML page");
-  if (replaced && replaced !== resolve8(written)) removeEarlier(replaced, ctx);
+  if (replaced && replaced !== resolve9(written)) removeEarlier(replaced, pages, ctx);
   keepDraft(result, src, from, ctx);
   const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
   if (held) print(`  Not opened because of the warnings; to render again, add --replace ${written}`);
@@ -15944,7 +16145,7 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
 }
 var updateFor = (config, { env, io }) => pageUpdate(readState(amHome(env)), VERSION, io.scriptPath, env, config.values);
 var hasWarnings = (result) => hasRetryWarnings(result) || (result.stats.componentWarnings ?? []).length > 0 || (result.stats.htmlWarnings ?? []).length > 0;
-var draftsDir = (home) => join14(resolve8(home), "drafts");
+var draftsDir = (home) => join15(resolve9(home), "drafts");
 function draftTitle(src) {
   const m = src.match(/^title:\s*["']?(.+?)["']?\s*$/m) ?? src.match(/^#\s+(.+)$/m);
   return m?.[1] ?? "";
@@ -15974,7 +16175,7 @@ function saveDraft(src, { env, io }) {
 }
 function writeNew(dir, name2, text2) {
   for (let n = 1; ; n++) {
-    const file = join14(dir, n === 1 ? name2 : name2.replace(/\.md$/, `-${n}.md`));
+    const file = join15(dir, n === 1 ? name2 : name2.replace(/\.md$/, `-${n}.md`));
     try {
       writeFileSync8(file, text2, { flag: "wx" });
       return file;
@@ -15997,7 +16198,7 @@ function keepDraft(result, src, from, ctx) {
   }
 }
 function isKeptDraft(path, { env }) {
-  return [draftsDir(amHome(env)), draftsDir(tempHome())].includes(dirname5(path)) && basename6(path).endsWith(".md");
+  return [draftsDir(amHome(env)), draftsDir(tempHome())].includes(dirname7(path)) && basename7(path).endsWith(".md");
 }
 var isDraftError = (e) => e instanceof DraftErrors || e instanceof RenderError || e instanceof LintError || e instanceof ParseError && e.line > 0;
 function reportDraftError(e, src, from, ctx) {
@@ -16009,10 +16210,42 @@ function reportDraftError(e, src, from, ctx) {
   return code;
 }
 var hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
-function pagePath(arg, { env, io }, pages = join14(amHome(env), "pages")) {
-  const path = resolve8(io.cwd ?? process.cwd(), arg);
-  const folders = [resolve8(pages), resolve8(tempHome(), "pages")];
-  return folders.includes(dirname5(path)) && basename6(path).endsWith(".html") ? path : false;
+var samePath3 = (a3, b) => relative6(resolve9(a3), resolve9(b)) === "";
+var entersDataDir = (home, pages, target) => DATA_DIRS.some((d) => {
+  const dataDir = join15(home, d);
+  return inside(pages, dataDir) && (samePath3(target, dataDir) || inside(dataDir, target));
+});
+function checkInsideRoot(root, target) {
+  const base = resolve9(root);
+  const full = resolve9(target);
+  if (!inside(base, full)) return "unsafe";
+  const parts = relative6(base, full).split(sep6);
+  let cur = base;
+  for (let i = 0; i < parts.length; i++) {
+    cur = join15(cur, parts[i]);
+    let st3;
+    try {
+      st3 = lstatSync7(cur, { throwIfNoEntry: false });
+    } catch (e) {
+      if (isDenied(e)) return "denied";
+      if (e?.code === "ENOTDIR") return "unsafe";
+      throw e;
+    }
+    if (st3 === void 0) break;
+    if (st3.isSymbolicLink()) return "unsafe";
+    if (i < parts.length - 1 && !st3.isDirectory()) return "unsafe";
+  }
+  return "ok";
+}
+function pagePath(arg, { env, io }, pages = join15(amHome(env), "pages")) {
+  const path = resolve9(io.cwd ?? process.cwd(), arg);
+  if (!basename7(path).endsWith(".html")) return false;
+  if (entersDataDir(amHome(env), pages, path)) return false;
+  const folders = [resolve9(pages), resolve9(tempHome(), "pages")];
+  return folders.some((root) => {
+    const state = checkInsideRoot(root, path);
+    return state === "ok" || state === "denied";
+  }) ? path : false;
 }
 var EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
 
@@ -16107,10 +16340,10 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
     return 2;
   }
   const cwd = io.cwd ?? process.cwd();
-  const file = resolve8(cwd, htmlArg);
+  const file = resolve9(cwd, htmlArg);
   let html;
   try {
-    html = readFileSync11(file, "utf8");
+    html = readFileSync12(file, "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the HTML: ${e.message}`);
     return 2;
@@ -16124,7 +16357,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
   const from = opts.from ?? fromArg;
   let replacement;
   try {
-    replacement = !from || from === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync11(resolve8(cwd, from), "utf8");
+    replacement = !from || from === "-" ? await readStream(io.stdin ?? process.stdin) : readFileSync12(resolve9(cwd, from), "utf8");
   } catch (e) {
     fail(`\u2717 Cannot read the new panel draft: ${e.message}`);
     return 2;
@@ -16192,7 +16425,7 @@ async function cmdExport(arg, opts, ctx) {
     return 2;
   }
   const cwd = io.cwd ?? process.cwd();
-  const file = resolve8(cwd, arg);
+  const file = resolve9(cwd, arg);
   let isPage;
   try {
     isPage = isHtmlPage(file);
@@ -16204,8 +16437,8 @@ async function cmdExport(arg, opts, ctx) {
     fail(`\u2717 ${arg} is not an existing .html file: am export takes a page am render wrote`);
     return 2;
   }
-  const pdf = opts.pdf === void 0 ? void 0 : resolve8(cwd, opts.pdf);
-  const png = opts.png === void 0 ? void 0 : resolve8(cwd, opts.png);
+  const pdf = opts.pdf === void 0 ? void 0 : resolve9(cwd, opts.pdf);
+  const png = opts.png === void 0 ? void 0 : resolve9(cwd, opts.png);
   try {
     await exportPage(file, { pdf, png, env, onFile: (f2) => print(`\u2713 ${f2}`), onWarn: (message) => fail(`! ${message}`) });
     return 0;
@@ -16260,7 +16493,7 @@ function validAudioMap(opts, fail) {
   return true;
 }
 async function buildVideo(src, voice, opts, config, { fail, env, io, themes: themes2 }) {
-  const provider = opts["audio-map"] !== void 0 ? audioMapProvider(resolve8(io.cwd ?? process.cwd(), opts["audio-map"])) : io.ttsProvider !== void 0 ? io.ttsProvider : pickProvider(voice, env);
+  const provider = opts["audio-map"] !== void 0 ? audioMapProvider(resolve9(io.cwd ?? process.cwd(), opts["audio-map"])) : io.ttsProvider !== void 0 ? io.ttsProvider : pickProvider(voice, env);
   const render = async (chosen) => {
     const result = await renderVideo(src, {
       provider: chosen,
@@ -16300,7 +16533,7 @@ function narrationCache(home) {
     if (!isDenied(e)) throw e;
     return void 0;
   }
-  return join14(home, "cache", "tts");
+  return join15(home, "cache", "tts");
 }
 function voiceSummary(provider, captionsOnly = []) {
   if (!provider) return "none (captions only)";
@@ -16331,36 +16564,42 @@ function loadConfig({ fail, env, themes: themes2 }) {
 function themeWarnings({ fail, themes: themes2 }) {
   themes2.warnings.forEach((w) => fail(`! ${w}`));
 }
-function outputPath(dir, title, opts, { env, io, fail }, folder = join14(amHome(env), dir)) {
+function outputPath(dir, title, opts, { env, io, fail }, folder = join15(amHome(env), dir)) {
   if (opts.out) {
-    const file2 = resolve8(io.cwd ?? process.cwd(), opts.out);
-    if (statSync7(file2, { throwIfNoEntry: false })?.isDirectory()) {
+    const file2 = resolve9(io.cwd ?? process.cwd(), opts.out);
+    if (statSync8(file2, { throwIfNoEntry: false })?.isDirectory()) {
       fail("\u2717 -o names a folder; give a file path, for example -o page.html");
       return null;
     }
     return file2;
   }
-  const file = join14(folder, `${slug(title)}-${stamp(new Date(io.now?.() ?? Date.now()))}.html`);
+  const file = join15(folder, `${slug(title)}-${stamp(new Date(io.now?.() ?? Date.now()))}.html`);
   return opts.replace === void 0 ? unusedPagePath(file) : file;
 }
 function unusedPagePath(file) {
   for (let n = 1; ; n++) {
     const candidate = n === 1 ? file : file.replace(/\.html$/, `-${n}.html`);
-    if (!existsSync8(candidate)) return candidate;
+    if (!existsSync9(candidate)) return candidate;
   }
 }
 var inside = (dir, target) => {
-  const rel = relative4(resolve8(dir), resolve8(target));
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep6}`) && !isAbsolute6(rel);
+  const rel = relative6(resolve9(dir), resolve9(target));
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep6}`) && !isAbsolute7(rel);
 };
-function writePage(file, html, env, pages = join14(amHome(env), "pages"), modeFrom = null) {
-  const home = resolve8(amHome(env));
-  const path = resolve8(file);
+function writePage(file, html, env, pages = join15(amHome(env), "pages"), modeFrom = null) {
+  const home = resolve9(amHome(env));
+  const path = resolve9(file);
   if (inside(home, path)) ensureHome(home);
-  mkdirSync6(dirname5(file), { recursive: true });
-  if (!inside(pages, path)) return writeFileSync8(file, html);
-  const tmp = join14(dirname5(file), `.${basename6(file)}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
-  const mode = (modeFrom && modeOf(modeFrom)) ?? statSync7(file, { throwIfNoEntry: false })?.mode;
+  if (!inside(pages, path)) {
+    mkdirSync6(dirname7(file), { recursive: true });
+    return writeFileSync8(file, html);
+  }
+  const state = checkInsideRoot(pages, path);
+  if (state === "unsafe") throw new UnsafePagePath(path, pages);
+  mkdirSync6(dirname7(file), { recursive: true });
+  if (checkInsideRoot(pages, path) === "unsafe") throw new UnsafePagePath(path, pages);
+  const tmp = join15(dirname7(file), `.${basename7(file)}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
+  const mode = (modeFrom && modeOf(modeFrom)) ?? statSync8(file, { throwIfNoEntry: false })?.mode;
   let fd = null;
   let created = false;
   try {
@@ -16378,41 +16617,73 @@ function writePage(file, html, env, pages = join14(amHome(env), "pages"), modeFr
 }
 function modeOf(path) {
   try {
-    return statSync7(path, { throwIfNoEntry: false })?.mode;
+    return statSync8(path, { throwIfNoEntry: false })?.mode;
   } catch (e) {
     if (!isDenied(e)) throw e;
     return 384;
   }
 }
+var UnsafePagePath = class extends Error {
+  constructor(target, root) {
+    super(`${dirname7(target)} is outside ${root} or uses a symbolic link`);
+    this.name = "UnsafePagePath";
+  }
+};
 function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, env }) {
   const home = amHome(env);
-  const pageRoot = pages ?? join14(home, "pages");
+  const pageRoot = pages ?? join15(home, "pages");
   const inHome = inside(home, file);
   const hint = (path) => {
     if (inPlace) return "Copy the page to a folder this session can write to and patch the copy";
-    return inHome ? `If this session can write only inside the workspace, run the command again with -o "<workspace>/.tmp/answers/${basename6(path)}"` : "Give -o a file in a folder this session can write to";
+    return inHome ? `If this session can write only inside the workspace, run the command again with -o "<workspace>/.tmp/answers/${basename7(path)}"` : "Give -o a file in a folder this session can write to";
   };
   const refuse = (path, e) => fail(`\u2717 Cannot write the page: permission denied (${e.code}) ${path}. ${hint(path)}`);
   try {
     writePage(file, html, env, pageRoot, modeFrom);
     return { file };
   } catch (e) {
+    if (e instanceof UnsafePagePath) {
+      fail(`\u2717 Cannot write the page: ${e.message}`);
+      return null;
+    }
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
-    const spare = join14(tempHome(), fallback, basename6(file));
+    const tempPages = join15(tempHome(), "pages");
+    const rel = fallback === "pages" && inside(pageRoot, file) ? relative6(resolve9(pageRoot), resolve9(file)) : basename7(file);
+    const spare = join15(tempHome(), fallback, rel);
     try {
       checkedTempHome({ create: true });
-      writePage(spare, html, env, join14(tempHome(), "pages"), modeFrom);
+      if (fallback === "pages" && checkInsideRoot(tempPages, spare) === "unsafe") {
+        fail(`\u2717 Cannot write the page: ${dirname7(spare)} is outside ${tempPages} or uses a symbolic link`);
+        return null;
+      }
+      writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
-      if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
+      if (t instanceof UnsafePagePath) fail(`\u2717 Cannot write the page: ${t.message}`);
+      else if (t instanceof UnsafeTempHome) fail(`\u2717 Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
       else if (isDenied(t)) refuse(spare, t);
       else throw t;
       return null;
     }
   }
 }
-function removeEarlier(file, { fail }) {
+function removeEarlier(file, pages, { fail, env }) {
+  if (entersDataDir(amHome(env), pages, file)) {
+    fail(`! Kept the earlier page ${file} (inside a protected data directory)`);
+    return;
+  }
+  const roots = [resolve9(pages), resolve9(tempHome(), "pages")];
+  const matched = roots.find((root) => inside(root, file));
+  const state = matched ? checkInsideRoot(matched, file) : "unsafe";
+  if (state === "denied") {
+    fail(`! Kept the earlier page ${file} (permission denied, EACCES)`);
+    return;
+  }
+  if (state !== "ok") {
+    fail(`! Kept the earlier page ${file} (outside pages/ or uses a symbolic link)`);
+    return;
+  }
   try {
     rmSync7(file, { force: true });
   } catch (e) {
@@ -16535,7 +16806,7 @@ function cmdServe(opts, { print, fail, env, io }) {
     return 2;
   }
   const port = opts.port === void 0 ? DEFAULT_PORT : Number(opts.port);
-  const secretFile = opts["secret-file"] === void 0 ? void 0 : resolve8(io?.cwd ?? process.cwd(), opts["secret-file"]);
+  const secretFile = opts["secret-file"] === void 0 ? void 0 : resolve9(io?.cwd ?? process.cwd(), opts["secret-file"]);
   const pages = pagesDir(env, readConfig(env));
   return runServe({ home: amHome(env), port, lan: !!opts.lan, tailscale: !!opts.tailscale, publicUrl: opts["public-url"], secretFile, pagesDir: pages, print, fail });
 }
@@ -16630,6 +16901,7 @@ function cmdConfig(args, { print, fail, env, themes: themes2 }) {
     print(`${mark} ${k.padEnd(19)}${shown2.length >= 10 ? `${shown2} ` : shown2.padEnd(10)}${spec.label} (${options})`);
   }
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== "0") print("Note: the AM_NO_OPEN environment variable is set and overrides the open setting.");
+  if (env.AM_GROUP && String(env.AM_GROUP).trim()) print("Note: the AM_GROUP environment variable is set and overrides the group setting.");
   print("* marks a value you changed. Change: am config set <key> <value>; reset to default: am config reset [key]");
   return 0;
 }
@@ -16667,13 +16939,13 @@ function cmdTheme(action, target, opts, ctx) {
     return 2;
   }
   const isFile = /\.json$/i.test(target) || /[\\/]/.test(target);
-  const path = isFile ? resolve8(io.cwd ?? process.cwd(), target) : join14(amHome(env), "themes", `${target}.json`);
-  const name2 = isFile ? basename6(path).replace(/\.json$/i, "") : target;
+  const path = isFile ? resolve9(io.cwd ?? process.cwd(), target) : join15(amHome(env), "themes", `${target}.json`);
+  const name2 = isFile ? basename7(path).replace(/\.json$/i, "") : target;
   let theme;
   let errors = [];
   if (!isFile && getTheme(name2)) {
     theme = getTheme(name2);
-  } else if (existsSync8(path)) {
+  } else if (existsSync9(path)) {
     ({ theme, errors } = readThemeFile(path, themeNames("video")));
   } else {
     fail(`\u2717 No theme named "${target}": ${path} does not exist`);
@@ -16726,12 +16998,7 @@ ${comp.specimen ?? comp.example}`);
   return 0;
 }
 function slug(title) {
-  const s = String(title || "").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "");
-  if (!s) return "page";
-  if (s.length <= 24) return s;
-  const cut = s.slice(0, 24);
-  const at3 = cut.lastIndexOf("-");
-  return at3 > 0 ? cut.slice(0, at3) : cut;
+  return slugText(title) || "page";
 }
 function stamp(d) {
   const p = (n) => String(n).padStart(2, "0");

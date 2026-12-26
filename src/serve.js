@@ -1,7 +1,8 @@
 // am serve: a foreground HTTP server on 127.0.0.1 that serves rendered pages through per-page capability links.
-// Every start makes a new secret and writes it to serve.json (mode 0600, removed on exit). A link is /p/<token>/<file> (pages) or
-// /v/<token>/<file> (videos), with token = HMAC-SHA256(secret, "<dir>/<file>"). The server keeps no list of links, a link reveals
-// nothing about other pages, and a restart (new secret) revokes every old link. Only .html files directly inside pages/ and videos/ are served.
+// Every start makes a new secret and writes it to serve.json (mode 0600, removed on exit). A link is /p/<token>/<file> (pages, including
+// sub-folders) or /v/<token>/<file> (videos), with token = HMAC-SHA256(secret, "<dir>/<file>"). The server keeps no list of links, a link
+// reveals nothing about other pages, and a restart (new secret) revokes every old link. Only .html files inside pages/ and directly inside
+// videos/ are served.
 // A served page also gets a script (src/runtime/live.js) that listens on /e/<token>/<file>, with the page's own token: the stream says
 // only that the page file changed, and the page reloads.
 
@@ -10,9 +11,9 @@ import { connect, isIP } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { networkInterfaces, uptime } from 'node:os';
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, rmSync, mkdirSync, watch, lstatSync, existsSync, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, rmSync, mkdirSync, watch, lstatSync, statSync, existsSync, openSync, fstatSync, closeSync, linkSync, constants as fsConstants } from 'node:fs';
 import { lstat, realpath, readFile, stat } from 'node:fs/promises';
-import { join, resolve, dirname, basename, sep } from 'node:path';
+import { join, resolve, relative, isAbsolute, dirname, basename, sep } from 'node:path';
 import { ensureHome } from './home.js';
 import { withoutUpdateNotice } from './render.js';
 import { resolveLanguage } from './language.js';
@@ -194,20 +195,33 @@ export function pageToken(secret, dir, file) {
   return createHmac('sha256', secret).update(`${dir}/${file}`).digest('base64url').slice(0, TOKEN_LENGTH);
 }
 
+// Encode each POSIX path segment separately so sub-folder slashes stay "/" in capability URLs.
+const encodePath = (file) => file.split('/').map(encodeURIComponent).join('/');
+
 export function pageLink({ port, secret, baseUrl }, dir, file) {
   const origin = baseUrl ?? `http://${HOST}:${port}`;
-  return `${origin}/${PREFIX_OF[dir]}/${pageToken(secret, dir, file)}/${encodeURIComponent(file)}`;
+  return `${origin}/${PREFIX_OF[dir]}/${pageToken(secret, dir, file)}/${encodePath(file)}`;
 }
 
 // The event stream of a page in pages/, as a path on the server that serves the page (the page may be opened through a LAN or public
 // address, so the stream goes to the same origin). It carries the token of the page link.
 export function eventLink({ secret }, file) {
-  return `/${EVENTS}/${pageToken(secret, 'pages', file)}/${encodeURIComponent(file)}`;
+  return `/${EVENTS}/${pageToken(secret, 'pages', file)}/${encodePath(file)}`;
 }
+
+// One safe path segment: non-empty, no slashes, NUL, "." or "..".
+const validSegment = (seg) => typeof seg === 'string' && seg.length > 0 && !/[/\\\0]/.test(seg) && seg !== '.' && !seg.includes('..');
 
 // A servable file name: one path segment, no traversal, .html only.
 export function validFileName(name) {
-  return typeof name === 'string' && name.length > 0 && name.endsWith('.html') && !/[/\\\0]/.test(name) && !name.includes('..');
+  return validSegment(name) && name.endsWith('.html');
+}
+
+// A servable page path inside pages/: one or more safe segments (POSIX "/"), ending with a valid .html file name.
+export function validPagePath(rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\\') || rel.includes('\0')) return false;
+  const segs = rel.split('/');
+  return segs.length > 0 && segs.slice(0, -1).every(validSegment) && validFileName(segs[segs.length - 1]);
 }
 
 function tokenMatches(secret, dir, file, token) {
@@ -248,15 +262,28 @@ export function readServeInfo(home) {
   }
 }
 
+// True when target is strictly inside root (not root itself, not above it, not a sibling sharing a prefix).
+const insideDir = (root, target) => {
+  const rel = relative(resolve(root), resolve(target));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
 // The link for a file just written by render / patch / video, or null. It never throws: a link problem must not break a render.
 export function serveLink(home, file, pages = resolve(home, 'pages')) {
   try {
     const info = readServeInfo(home);
     if (!info) return null;
     const path = resolve(file);
-    const dir = [['pages', resolve(pages)], ['videos', resolve(home, 'videos')]].find(([, root]) => dirname(path) === root)?.[0];
-    const name = basename(path);
-    return dir && validFileName(name) ? pageLink(info, dir, name) : null;
+    const pagesRoot = resolve(pages);
+    if (insideDir(pagesRoot, path)) {
+      const rel = relative(pagesRoot, path).split(sep).join('/');
+      return validPagePath(rel) ? pageLink(info, 'pages', rel) : null;
+    }
+    if (dirname(path) === resolve(home, 'videos')) {
+      const name = basename(path);
+      return validFileName(name) ? pageLink(info, 'videos', name) : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -407,14 +434,21 @@ async function saveState(req, res, home, secret, file, token, version) {
 }
 
 
-// The real path of a page that is a regular file directly inside its folder, or null. pages is the configured pages folder.
+// The real path of a page that is a regular file inside its folder (pages/ allows sub-folders), or null.
+// Checks every segment with lstat so neither a symlinked sub-folder nor a symlinked file can ever escape root.
 async function resolvePage(home, dir, file, pages = resolve(home, 'pages')) {
   try {
+    if (dir === 'pages' ? !validPagePath(file) : !validFileName(file)) return null;
     const root = await realpath(dir === 'pages' ? pages : join(home, dir));
-    const path = join(root, file);
-    if (!(await lstat(path)).isFile()) return null; // lstat does not follow links, so a symlink is not a regular file
-    const real = await realpath(path);
-    return real.startsWith(root + sep) ? real : null;
+    const segs = file.split('/');
+    let cur = root;
+    for (let i = 0; i < segs.length; i++) {
+      cur = join(cur, segs[i]);
+      const s = await lstat(cur); // lstat does not follow links, so neither a symlinked folder nor file passes
+      if (i < segs.length - 1 ? !s.isDirectory() : !s.isFile()) return null;
+    }
+    const real = await realpath(cur);
+    return insideDir(root, real) ? real : null;
   } catch {
     return null;
   }
@@ -438,20 +472,48 @@ export function withLiveReload(html, eventPath, serve) {
   return at === -1 ? withState + script : withState.slice(0, at) + script + withState.slice(at);
 }
 
-// The open event streams, by page file. One watcher on pages/ serves all of them. After a burst of file events settles, each page with
-// a stream is compared with what it was; a page that changed gets one "changed" event on its own streams, and other pages get nothing.
-// The watcher runs only while a stream is open or opening: the last stream to close closes it and the next stream opens a new one, so
-// a pages/ folder that was removed and made again is watched again (on Linux the old watcher can go quiet there without an error).
+// The open event streams, by page file. One non-recursive watcher per active directory (pages/ or a project sub-folder) serves all
+// streams in that folder, so live reload works across Linux, macOS and Windows without recursive watch quirks. After a burst of file
+// events settles, each page with a stream is compared with what it was; a page that changed gets one "changed" event on its own
+// streams, and other pages get nothing. Each watcher runs only while a stream in its folder is open or opening.
 function liveStreams(home, pages = resolve(home, 'pages')) {
   const streams = new Map(); // file -> Set of responses
   const seen = new Map(); // file -> the page's version when it was last compared
-  let watcher = null;
+  const watchers = new Map(); // dir -> { watcher, id }
+  const openingIn = new Map(); // dir -> count of streams currently opening in dir
   let timer = null;
   let running = false;
   let again = false;
-  let opening = 0; // streams between startWatching() and being added to streams
+  const pagesRoot = resolve(pages);
+  const dirOf = (file) => dirname(resolve(pagesRoot, ...file.split('/')));
+  const dirId = (dir) => {
+    try {
+      const s = statSync(dir);
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const activeDirs = () => {
+    const dirs = new Set();
+    for (const file of streams.keys()) dirs.add(dirOf(file));
+    for (const [dir, n] of openingIn) if (n > 0) dirs.add(dir);
+    if (dirs.size > 0) dirs.add(pagesRoot); // watching pages/ root notifies when a pruned group sub-folder is recreated
+    return dirs;
+  };
+  const stopDir = (dir) => {
+    const entry = watchers.get(dir);
+    if (!entry) return;
+    watchers.delete(dir);
+    entry.watcher.close();
+  };
   const stopIfIdle = () => {
-    if (streams.size === 0 && opening === 0) stopWatching();
+    const needed = activeDirs();
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
+    if (watchers.size === 0) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
   // null when the page is gone, or in the middle of a replace: the next file event compares it again.
   const version = async (file) => {
@@ -463,6 +525,16 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     }
   };
   const compare = async () => {
+    // Re-arm watchers for every active directory (including sub-folders recreated after am clean pruned them),
+    // and drop stale watchers whose directory disappeared or is no longer needed.
+    const needed = activeDirs();
+    for (const dir of needed) {
+      const current = dirId(dir);
+      const entry = watchers.get(dir);
+      if (current === null) stopDir(dir);
+      else if (!entry || current !== entry.id) startWatching(dir);
+    }
+    for (const dir of [...watchers.keys()]) if (!needed.has(dir)) stopDir(dir);
     for (const [file, open] of streams) {
       const now = await version(file);
       if (now === null || now === seen.get(file)) continue;
@@ -492,33 +564,50 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
     clearTimeout(timer);
     timer = setTimeout(run, SETTLE_MS);
   };
-  const startWatching = () => {
-    if (watcher) return;
+  const startWatching = (dir) => {
+    const id = dirId(dir);
+    const existing = watchers.get(dir);
+    if (existing) {
+      if (id !== null && existing.id === id) return;
+      stopDir(dir);
+    }
+    if (id === null) return;
     // The folder, not the file: a page replaced by a rename is a new file, and a watch on the old one would go quiet.
-    // Without a watcher (the folder went away) the stream stays open and quiet, and the next stream tries again.
+    // Without a watcher (the folder went away) the pagesRoot watcher re-arms it once the folder is created again.
+    let w;
     try {
-      watcher = watch(pages, settle);
+      w = watch(dir, () => {
+        // On Windows, watching a deleted directory can emit continuous rename events that starve the debounce timer.
+        // Drop the watcher immediately when its directory disappears or changes identity, then let settle() re-arm/compare.
+        if (dirId(dir) !== id) stopDir(dir);
+        settle();
+      });
     } catch {
       return;
     }
-    watcher.on('error', stopWatching);
+    watchers.set(dir, { watcher: w, id });
+    w.on('error', () => stopDir(dir));
   };
-  function stopWatching() {
+  function stopAll() {
     clearTimeout(timer);
     timer = null;
-    watcher?.close();
-    watcher = null;
+    for (const entry of watchers.values()) entry.watcher.close();
+    watchers.clear();
   }
   return {
     // The headers go out only after the page's version is recorded, so a change right after the stream opens is not missed.
     async open(file, res, headers) {
-      startWatching();
-      opening += 1;
+      const dir = dirOf(file);
+      openingIn.set(dir, (openingIn.get(dir) ?? 0) + 1);
+      startWatching(pagesRoot);
+      startWatching(dir);
       let now;
       try {
         now = await version(file);
       } finally {
-        opening -= 1;
+        const left = (openingIn.get(dir) ?? 1) - 1;
+        if (left > 0) openingIn.set(dir, left);
+        else openingIn.delete(dir);
       }
       if (res.destroyed) return stopIfIdle();
       if (!streams.has(file)) {
@@ -539,7 +628,7 @@ function liveStreams(home, pages = resolve(home, 'pages')) {
       res.write(': open\n\n'); // sends the headers now, so the browser sees the stream open
     },
     close() {
-      stopWatching();
+      stopAll();
       for (const open of streams.values()) for (const res of open) res.end();
       streams.clear();
     },
@@ -567,15 +656,22 @@ function handler(home, secret, allowedHosts, live, pages = resolve(home, 'pages'
       if (!hostAllowed(req.headers.host, allowedHosts)) return notFound(req, res);
       // Split the raw path by hand: URL would resolve dot segments (%2e%2e) before the checks below see them.
       const parts = req.url.split(/[?#]/)[0].split('/');
-      if (parts.length !== 4 || parts[0] !== '') return notFound(req, res);
-      const [, prefix, token, raw] = parts;
-      let file;
-      try {
-        file = decodeURIComponent(raw);
-      } catch {
-        return notFound(req, res);
+      if (parts.length < 4 || parts[0] !== '') return notFound(req, res);
+      const [, prefix, token, ...rawSegments] = parts;
+      if (prefix === 'v' && rawSegments.length !== 1) return notFound(req, res);
+      const decoded = [];
+      for (const raw of rawSegments) {
+        let seg;
+        try {
+          seg = decodeURIComponent(raw);
+        } catch {
+          return notFound(req, res);
+        }
+        if (!validSegment(seg)) return notFound(req, res);
+        decoded.push(seg);
       }
-      if (!validFileName(file)) return notFound(req, res);
+      const file = decoded.join('/');
+      if (prefix === 'v' ? !validFileName(file) : !validPagePath(file)) return notFound(req, res);
       // The reply state has its own write route; every other route opens a page or a stream and is GET/HEAD only.
       if (prefix === SAVE) {
         const version = await pageVersion(home, file, pages);
@@ -602,7 +698,7 @@ function handler(home, secret, allowedHosts, live, pages = resolve(home, 'pages'
       const page = LOOPBACK_HOST.test(req.headers.host) ? html.toString('utf8') : withoutUpdateNotice(html.toString('utf8'));
       const body = dir === 'pages'
         ? withLiveReload(page, eventLink({ secret }, file), {
-          save: `/${SAVE}/${token}/${encodeURIComponent(file)}`,
+          save: `/${SAVE}/${token}/${encodePath(file)}`,
           state: restorable(readState(home, token), await pageVersion(home, file, pages)) ?? undefined,
         })
         : page;

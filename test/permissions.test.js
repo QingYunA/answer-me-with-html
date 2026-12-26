@@ -282,3 +282,28 @@ test('permissions: a narration cache folder the session may neither read nor wri
   assert.equal(code, 0, err);
   assert.deepEqual(readdirSync(join(home, 'cache', 'tts')), []);
 });
+
+test('permissions: grouped render and --replace still fall back when pages/ cannot be entered, preserving private mode', { skip: SKIP }, async () => {
+  const first = await run(['render', '-', '--group', 'alpha']);
+  assert.equal(first.code, 0, first.err);
+  const earlier = first.out.match(/✓ (.+\.html)/)[1];
+  chmodSync(join(home, 'pages'), 0o000);
+  const next = await run(['render', '-', '--group', 'alpha', '--replace', earlier]);
+  assert.equal(next.code, 0, next.err);
+  const page = next.out.match(/✓ (.+\.html)/)[1];
+  assert.equal(dirname(page), join(fallback(), 'pages', 'alpha'));
+  assert.equal(statSync(page).mode & 0o777, 0o600);
+});
+
+test('permissions: temporary fallback refuses a symlinked group directory inside the temp pages folder', { skip: SKIP }, async () => {
+  chmodSync(home, 0o500);
+  const elsewhere = join(tmp, 'elsewhere');
+  mkdirSync(elsewhere, { recursive: true });
+  mkdirSync(join(fallback(), 'pages'), { recursive: true, mode: 0o700 });
+  chmodSync(fallback(), 0o700);
+  symlinkSync(elsewhere, join(fallback(), 'pages', 'alpha'));
+  const { code, err } = await run(['render', '-', '--group', 'alpha']);
+  assert.equal(code, 1, err);
+  assert.match(err, /symbolic link/);
+  assert.deepEqual(readdirSync(elsewhere), []);
+});

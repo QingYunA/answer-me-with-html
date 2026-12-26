@@ -1,7 +1,7 @@
 // am CLI: render / patch / video / export / lint / theme / list / help. main() takes injected streams and environment variables, for testing.
 
 import { parseArgs } from 'node:util';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, chmodSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, lstatSync, chmodSync, openSync, closeSync } from 'node:fs';
 import { VERSION } from './assets.js';
 import { join, resolve, relative, isAbsolute, dirname, basename, extname, sep } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -21,9 +21,10 @@ import { renderVideo } from './video/render.js';
 import { pickProvider, audioMapProvider, TtsError } from './video/tts.js';
 import { exportMp4, exportWebm, ExportError } from './video/export.js';
 import { exportPage, isHtmlPage } from './export.js';
-import { afterRender, clean, usage, mb, CLEAN } from './housekeeping.js';
+import { afterRender, clean, usage, mb, CLEAN, DATA_DIRS } from './housekeeping.js';
 import { runUpdateCheck, pageUpdate } from './update.js';
 import { amHome, pagesDir, readConfig, setConfig, resetConfig, configChoices, CONFIG_KEYS, ConfigError } from './config.js';
+import { resolveGroup, GroupError, slugText } from './group.js';
 import { ensureHome, tempHome, checkedTempHome, UnsafeTempHome } from './home.js';
 import { hasCommand, renameOver, isDenied } from './sys.js';
 import { loadMath } from './math-load.js';
@@ -41,7 +42,7 @@ const MAX_LISTED_WARNINGS = 20;
 const USAGE = `Answer me with HTML ${VERSION} — renders a Markdown draft into a single-file HTML explainer page
 
 Usage:
-  am render <file|->  [-o <file>] [--replace <page>] [--no-open] [--theme ${['auto', ...themeNames('page')].join('|')}]
+  am render <file|->  [-o <file>] [--replace <page>] [--group <name>] [--no-open] [--theme ${['auto', ...themeNames('page')].join('|')}]
                       [--template sheet|doc] [--style off|80|strict] [--mode auto|light|dark]
   am patch  <html> --panel <title> [file|-] [--from file] [--theme …] [--no-open]
                                                   replace one ## panel of an existing page and overwrite that HTML in place
@@ -246,6 +247,7 @@ export async function main(argv, io = {}) {
       options: {
         out: { type: 'string', short: 'o' },
         replace: { type: 'string' },
+        group: { type: 'string' },
         'no-open': { type: 'boolean' },
         open: { type: 'boolean' },
         theme: { type: 'string' },
@@ -358,6 +360,25 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
     fail(`✗ --replace takes a page that am render wrote (a .html file in ${pages} or ${join(tempHome(), 'pages')})`);
     return 2;
   }
+  let group = '';
+  if (!opts.out) {
+    try {
+      group = resolveGroup({ flag: opts.group, env: ctx.env, config: config.values, cwd: ctx.io.cwd ?? process.cwd() });
+    } catch (e) {
+      if (!(e instanceof GroupError)) throw e;
+      fail(`✗ ${e.message}`);
+      return 2;
+    }
+  }
+  const targetFolder = group ? join(pages, group) : pages;
+  if (group && entersDataDir(amHome(ctx.env), pages, targetFolder)) {
+    fail(`✗ Cannot group pages into "${group}" because ${targetFolder} is a data directory inside ${amHome(ctx.env)}`);
+    return 2;
+  }
+  if (group && checkInsideRoot(pages, targetFolder) === 'unsafe') {
+    fail(`✗ Cannot write the page: ${targetFolder} is outside ${pages} or uses a symbolic link`);
+    return 1;
+  }
   const { theme, mode, style } = config.values;
   await loadMath(src);
   let result;
@@ -366,13 +387,13 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   } catch (e) {
     return reportDraftError(e, src, from, ctx);
   }
-  const file = outputPath('pages', nameSource(result.meta), opts, ctx, pages);
+  const file = outputPath('pages', nameSource(result.meta), opts, ctx, targetFolder);
   if (!file) return 2;
   const written = emit(result, file, ctx, { fallback: opts.out ? undefined : 'pages', pages, modeFrom: replaced });
   if (!written) return 1;
   if (opts.out && !extname(file)) print('! -o names a file without an extension; use .html for an HTML page');
   // Delete the earlier attempt only now: a render that fails above keeps it.
-  if (replaced && replaced !== resolve(written)) removeEarlier(replaced, ctx);
+  if (replaced && replaced !== resolve(written)) removeEarlier(replaced, pages, ctx);
   keepDraft(result, src, from, ctx);
   // A page with STE, code, ref or math warnings is likely to be rendered again, so it opens only when --open asks for it.
   const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
@@ -471,12 +492,53 @@ function reportDraftError(e, src, from, ctx) {
 
 const hasRetryWarnings = (result) => result.warnings.length > 0 || (result.stats.codeWarnings ?? []).length > 0 || (result.stats.refWarnings ?? []).length > 0 || (result.stats.mathWarnings ?? []).length > 0;
 
-// The absolute path of a page, or false when arg does not name a .html file directly inside pages/ of the data directory or of the
-// temporary folder (where a page goes when the data directory is not writable). The file may be gone.
+// relative() is '' for the same folder, also for spellings that differ only in case on Windows.
+const samePath = (a, b) => relative(resolve(a), resolve(b)) === '';
+
+// True when pages_dir contains a data directory (e.g. pages_dir: ".") and a grouped target would land inside that data directory.
+const entersDataDir = (home, pages, target) => DATA_DIRS.some((d) => {
+  const dataDir = join(home, d);
+  return inside(pages, dataDir) && (samePath(target, dataDir) || inside(dataDir, target));
+});
+
+// Check whether target stays strictly inside root without traversing a symbolic link or non-directory parent.
+// Returns 'ok' when verified safe, 'denied' when a parent cannot be inspected due to permissions (so fallback can still run),
+// and 'unsafe' when target leaves root, hits a symbolic link, or traverses through a non-directory file.
+function checkInsideRoot(root, target) {
+  const base = resolve(root);
+  const full = resolve(target);
+  if (!inside(base, full)) return 'unsafe';
+  const parts = relative(base, full).split(sep);
+  let cur = base;
+  for (let i = 0; i < parts.length; i++) {
+    cur = join(cur, parts[i]);
+    let st;
+    try {
+      st = lstatSync(cur, { throwIfNoEntry: false });
+    } catch (e) {
+      if (isDenied(e)) return 'denied';
+      if (e?.code === 'ENOTDIR') return 'unsafe';
+      throw e;
+    }
+    if (st === undefined) break;
+    if (st.isSymbolicLink()) return 'unsafe';
+    if (i < parts.length - 1 && !st.isDirectory()) return 'unsafe';
+  }
+  return 'ok';
+}
+
+// The absolute path of a page, or false when arg does not name a .html file inside pages/ (or a sub-folder of it) of the data
+// directory or of the temporary folder (where a page goes when the data directory is not writable). The file may be gone.
+// A permission-denied parent returns the path so private fallback permissions (modeOf) still apply; removeEarlier re-verifies before deleting.
 function pagePath(arg, { env, io }, pages = join(amHome(env), 'pages')) {
   const path = resolve(io.cwd ?? process.cwd(), arg);
+  if (!basename(path).endsWith('.html')) return false;
+  if (entersDataDir(amHome(env), pages, path)) return false;
   const folders = [resolve(pages), resolve(tempHome(), 'pages')];
-  return folders.includes(dirname(path)) && basename(path).endsWith('.html') ? path : false;
+  return folders.some((root) => {
+    const state = checkInsideRoot(root, path);
+    return state === 'ok' || state === 'denied';
+  }) ? path : false;
 }
 
 const EXPORT_HELP = `Export a rendered page as an A4 PDF and/or PNG slices for a chat app
@@ -863,8 +925,15 @@ function writePage(file, html, env, pages = join(amHome(env), 'pages'), modeFrom
   const home = resolve(amHome(env));
   const path = resolve(file);
   if (inside(home, path)) ensureHome(home);
+  if (!inside(pages, path)) {
+    mkdirSync(dirname(file), { recursive: true });
+    return writeFileSync(file, html);
+  }
+  // Re-verify right before creating directories and writing, closing the async window after preflight checks.
+  const state = checkInsideRoot(pages, path);
+  if (state === 'unsafe') throw new UnsafePagePath(path, pages);
   mkdirSync(dirname(file), { recursive: true });
-  if (!inside(pages, path)) return writeFileSync(file, html);
+  if (checkInsideRoot(pages, path) === 'unsafe') throw new UnsafePagePath(path, pages);
   // pages_dir may be a shared folder another user can write to. The temp file has a random name and is created exclusively ('wx'
   // refuses an existing path, a planted symlink too), and only a temp file this call created is removed.
   const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
@@ -900,6 +969,13 @@ function modeOf(path) {
   }
 }
 
+class UnsafePagePath extends Error {
+  constructor(target, root) {
+    super(`${dirname(target)} is outside ${root} or uses a symbolic link`);
+    this.name = 'UnsafePagePath';
+  }
+}
+
 // Write the page where it was planned. A session that may not write there (a host sandbox that allows writes only in the workspace
 // and the temporary folder) gets the page in a private folder of the temporary folder instead, but only when fallback ('pages' or
 // 'videos') names the default location's folder: a page the user named with -o, or one patched in place, never moves. Returns
@@ -920,15 +996,26 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
     writePage(file, html, env, pageRoot, modeFrom);
     return { file };
   } catch (e) {
+    if (e instanceof UnsafePagePath) {
+      fail(`✗ Cannot write the page: ${e.message}`);
+      return null;
+    }
     if (!isDenied(e)) throw e;
     if (!(fallback && inHome)) return refuse(file, e), null;
-    const spare = join(tempHome(), fallback, basename(file));
+    const tempPages = join(tempHome(), 'pages');
+    const rel = fallback === 'pages' && inside(pageRoot, file) ? relative(resolve(pageRoot), resolve(file)) : basename(file);
+    const spare = join(tempHome(), fallback, rel);
     try {
       checkedTempHome({ create: true });
-      writePage(spare, html, env, join(tempHome(), 'pages'), modeFrom);
+      if (fallback === 'pages' && checkInsideRoot(tempPages, spare) === 'unsafe') {
+        fail(`✗ Cannot write the page: ${dirname(spare)} is outside ${tempPages} or uses a symbolic link`);
+        return null;
+      }
+      writePage(spare, html, env, tempPages, modeFrom);
       return { file: spare, notice: `  ! ${home} is not writable (${e.code}): saved in the temporary folder, which the system may clear` };
     } catch (t) {
-      if (t instanceof UnsafeTempHome) fail(`✗ Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
+      if (t instanceof UnsafePagePath) fail(`✗ Cannot write the page: ${t.message}`);
+      else if (t instanceof UnsafeTempHome) fail(`✗ Cannot write the page: ${home} is not writable (${e.code}) and ${t.dir} is not a private folder of this user. Give -o a file in a folder this session can write to`);
       else if (isDenied(t)) refuse(spare, t);
       else throw t;
       return null;
@@ -937,7 +1024,23 @@ function savePage(html, file, { fallback, inPlace, pages, modeFrom }, { fail, en
 }
 
 // The earlier page of --replace goes away once the new one is written. A folder that cannot be changed keeps it, with one line.
-function removeEarlier(file, { fail }) {
+// Re-verifies that file is still symlink-safe inside pages/ or temp pages/ so an unverified permission-denied path is never deleted.
+function removeEarlier(file, pages, { fail, env }) {
+  if (entersDataDir(amHome(env), pages, file)) {
+    fail(`! Kept the earlier page ${file} (inside a protected data directory)`);
+    return;
+  }
+  const roots = [resolve(pages), resolve(tempHome(), 'pages')];
+  const matched = roots.find((root) => inside(root, file));
+  const state = matched ? checkInsideRoot(matched, file) : 'unsafe';
+  if (state === 'denied') {
+    fail(`! Kept the earlier page ${file} (permission denied, EACCES)`);
+    return;
+  }
+  if (state !== 'ok') {
+    fail(`! Kept the earlier page ${file} (outside pages/ or uses a symbolic link)`);
+    return;
+  }
   try {
     rmSync(file, { force: true });
   } catch (e) {
@@ -1188,6 +1291,7 @@ function cmdConfig(args, { print, fail, env, themes }) {
     print(`${mark} ${k.padEnd(19)}${shown.length >= 10 ? `${shown} ` : shown.padEnd(10)}${spec.label} (${options})`);
   }
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== '0') print('Note: the AM_NO_OPEN environment variable is set and overrides the open setting.');
+  if (env.AM_GROUP && String(env.AM_GROUP).trim()) print('Note: the AM_GROUP environment variable is set and overrides the group setting.');
   print('* marks a value you changed. Change: am config set <key> <value>; reset to default: am config reset [key]');
   return 0;
 }
@@ -1280,12 +1384,7 @@ function cmdHelp(name, { print, fail }) {
 }
 
 function slug(title) {
-  const s = String(title || '').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase().replace(/^-+|-+$/g, '');
-  if (!s) return 'page';
-  if (s.length <= 24) return s;
-  const cut = s.slice(0, 24);
-  const at = cut.lastIndexOf('-');
-  return at > 0 ? cut.slice(0, at) : cut;
+  return slugText(title) || 'page';
 }
 
 function stamp(d) {
