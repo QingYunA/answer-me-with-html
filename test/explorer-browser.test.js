@@ -622,6 +622,23 @@ test('the arrow keys and Previous and Next walk the steps in order; Esc clears t
   assert.ok(await shown('.am-ex-current .am-ex-list-head'), 'the item list is back');
 });
 
+test('Previous and Next stay under the pointer from the overview through every step', { skip: SKIP, timeout: 120000 }, async () => {
+  await load('example', { height: 420 });
+  const positions = () => Promise.all(['prev', 'next'].map((key) => center(`.am-ex-current .am-steps-bar [data-steps="${key}"]`)));
+  const [prev, next] = await positions();
+  assert.equal(prev.y, next.y);
+  const walk = async ({ x, y }, names) => {
+    for (const name of names) {
+      await mouse('mousePressed', x, y);
+      await mouse('mouseReleased', x, y);
+      assert.equal(await ev(SELECTED), name);
+      assert.deepEqual(await positions(), [prev, next], name);
+    }
+  };
+  await walk(next, ['Storefront', 'Checkout API', 'Payments', 'Fulfilment']);
+  await walk(prev, ['Payments', 'Checkout API', 'Storefront']);
+});
+
 test('Play selects each step in turn every 1.6 seconds, and a click or a key press stops it', { skip: SKIP, timeout: 120000 }, async () => {
   await load('example');
   const seen = [];
