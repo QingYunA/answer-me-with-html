@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-showcase.png" alt="Six real v0.6.6 pages rendered in built-in light themes: blueprint sheet with sequence diagram and bar chart, interactive explorer, side-by-side steps flow and code walkthrough, multi-endpoint API contract diff, visual ask decision cards, and narrated explainer video player" width="100%">
+  <img src="docs/images/hero-showcase.png" alt="Eight common components rendered in the light blueprint theme: flowchart, sequence diagram, data model (ER), state machine, bar chart, API diff, steps and code, and choice cards with flowchart previews" width="100%">
 </p>
 
 Ask questions the way you always do. The agent writes a short Markdown draft, and the bundled CLI renders a single offline HTML page in about 50 ms:

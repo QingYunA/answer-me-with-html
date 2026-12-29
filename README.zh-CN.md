@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-showcase-zh.png" alt="v0.6.6 全浅色全家福：蓝图多面板与柱状图、Explorer 多层架构浏览、左右图码联动、多接口 API Diff、可视化 Ask 决策卡片，以及讲解视频播放器" width="100%">
+  <img src="docs/images/hero-showcase-zh.png" alt="blueprint 浅色风格下的 8 个常用组件：流程图、时序图、数据模型、状态机、柱状图、接口变更、步骤与代码对照、带真实配图的选项卡片" width="100%">
 </p>
 
 装好后像平时一样提问就行。Agent 只写一份简短的 Markdown 稿件，自带的 CLI 大约 50 毫秒就能排出一页离线可看的 HTML：
@@ -87,10 +87,10 @@ cp -R /tmp/answer-me-with-html/skills/answer-me-with-html ~/.claude/skills/answe
 
 ## 你会得到什么
 
-- **图解与数据图表：** `sheet` 面板、`flow`、`sequence`、`state`、`er`、`class`、`api`，以及柱状/折线/饼图 `chart` —— 坐标全部由代码计算，不靠模型猜。
-- **交互阅读与下钻：** 用 `explorer` 逐层浏览架构，用 `steps` 把流程图与代码行联动高亮，在结构变更里切换 `改前 / 变更 / 改后`。
-- **在页面上拍板回复：** 带预览缩略图的 `ask cards`、块级 `Remark` 批注、一键汇总 `Reply` 贴回给 Agent，还能用 `src=` `lines=` 直接引用本地真实代码。
-- **单文件、离线可用：** 零 CDN、零外部字体。用 `am patch` 原地改单个面板，`am export` 导出 PNG/PDF，`am serve --tailscale` 在手机上打开。
+- **常用图与图表：** `sheet` 面板、`flow` 流程图、`sequence` 时序图、`state` 状态机、`er` 数据模型、`class` 类图、`api` 接口文档，以及柱状/折线/饼图 `chart`，位置全由代码算好，不靠模型猜坐标。
+- **看细节、对代码、看改动：** 用 `explorer` 点开看下一层内容，用 `steps` 把图和代码行对应起来，在变更视图里直接切 `改前 / 变更 / 改后`。
+- **直接在页面上选和批注：** 用 `ask cards` 带图做选择，在任意面板留 `Remark` 批注，点一下 `Reply` 汇总发回给 Agent；代码块支持 `src=` `lines=` 直接读本地文件。
+- **单文件，离线就能打开：** 不依赖 CDN 和外部字体。`am patch` 只改单个面板，`am export` 导出 PNG/PDF，`am serve --tailscale` 手机也能看。
 
 <details>
 <summary>查看全部 16 个内置组件</summary>
@@ -111,7 +111,7 @@ cp -R /tmp/answer-me-with-html/skills/answer-me-with-html ~/.claude/skills/answe
 | `kv` | 元信息与图纸标题栏 |
 | `callout` | 结论、提示与警告 |
 | `ask` | 在页面上做的决定（可选预览卡片） |
-| `steps` | 图码联动或分步导读 |
+| `steps` | 把图和代码行对应起来，或按步骤讲解 |
 | 代码与表格 | 引用真实代码（`src=` `lines=`）、`ok` / `no` / `warn` 徽章、`{table sort filter}` 排序筛选 |
 
 完整语法运行 `am help <组件名>`，或查看[参考文档](docs/reference.zh-CN.md)。
