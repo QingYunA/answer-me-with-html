@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-showcase-zh.png" alt="blueprint 浅色风格下的 8 个常用组件：流程图、时序图、数据模型、状态机、柱状图、接口变更、步骤与代码对照、带真实配图的选项卡片" width="100%">
+  <img src="docs/images/hero-showcase-zh.png" alt="blueprint 浅色风格下的 8 个常用组件：流程图、时序图、数据模型、状态机、柱状图、接口变更、步骤与代码对照、带方案流程图预览的选项卡片" width="100%">
 </p>
 
 装好后像平时一样提问就行。Agent 只写一份简短的 Markdown 稿件，自带的 CLI 大约 50 毫秒就能排出一页离线可看的 HTML：
