@@ -48,7 +48,7 @@
   "license": "MIT",
   "dependencies": {
     "@dagrejs/dagre": "^3.1.5",
-    "@fontsource/bangers": "^5.3.1",
+    "@fontsource/bangers": "^6.0.1",
     "marked": "^18.4.2",
     "temml": "^0.14.0"
   },
